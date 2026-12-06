@@ -448,7 +448,8 @@ const hitLines = (hass: Hass | undefined, it: HomeTickerItem, now: number): Tick
   const name = it.text ? fillText(hass, it.text, s) : nameOfEntity(s, it.entity);
   const unit = s.attributes.unit_of_measurement as string | undefined;
   // Bei Werten ist last_changed die letzte Änderung des Werts, nicht der Moment der Überschreitung – daher ohne „seit“
-  const tail = numeric ? ` ${fmt(n, Math.abs(n) >= 100 ? 0 : 1)}${unit ? ` ${unit}` : ""}` : min >= 1 ? ` · ${sinceText(min)}` : "";
+  // Eigener Text mit Platzhaltern ({state}, {attribut}) bringt den Wert schon mit – nichts anhängen
+  const tail = numeric && it.text && /\{[a-z_.0-9]+\}/.test(it.text) ? "" : numeric ? ` ${fmt(n, Math.abs(n) >= 100 ? 0 : 1)}${unit ? ` ${unit}` : ""}` : min >= 1 ? ` · ${sinceText(min)}` : "";
   const when = new Date(s.last_changed);
   return [
     withDetail({ icon: it.icon, text: `${name}${tail}`, base: name }, {

@@ -660,6 +660,14 @@ describe("Laufband für Zuhause: stehen lassen, gruppieren, Einzelheiten", () =>
     expect(tickerLines(hassWith(ent("binary_sensor.klingel", "off", {}, 600)), items, Date.now(), undefined, new Map())).toEqual([]);
   });
 
+  it("hängt bei einer Schwelle keinen Wert an, wenn der eigene Text schon Platzhalter hat", async () => {
+    const { tickerLines } = await import("../src/util");
+    const hass = hassWith(ent("sensor.pakete", "2", { unit_of_measurement: "parcels", heute: 1 }));
+    const line = (text: string) => tickerLines(hass, [{ entity: "sensor.pakete", above: 0, text }], Date.now(), undefined, new Map())[0]?.text;
+    expect(line("Pakete: {heute} heute")).toBe("Pakete: 1 heute");
+    expect(line("Pakete")).toMatch(/^Pakete 2,0 parcels$/);
+  });
+
   it("fasst eine Gruppe zu einer Zeile zusammen: Platzhalter, Mindestanzahl, Einzelheiten je Entität", async () => {
     const hass = hassWith(fenster("bad", "Bad"), fenster("kueche", "Küche"), fenster("flur", "Flur", "off"));
     const items: HomeTickerItem[] = [{ kind: "group", entities: ["binary_sensor.bad", "binary_sensor.kueche", "binary_sensor.flur"], text: "{n} Fenster offen" }];
