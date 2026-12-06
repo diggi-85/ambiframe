@@ -155,6 +155,8 @@ export interface PageConfig {
   show_if?: Condition[];
   /** Eigenes CSS nur für diese Seite */
   css?: string;
+  /** Privat: im Gäste-Modus nicht zeigen (Kameras, Wer ist wo …) */
+  private?: boolean;
   widgets: WidgetConfig[];
 }
 
@@ -214,7 +216,7 @@ export interface TransitionConfig {
 /** auto = hell bei Tag, dunkel nach Sonnenuntergang */
 export type ThemeMode = "auto" | "light" | "dark";
 
-export type EventKind = "alarm" | "live" | "info" | "page" | "media" | "effect";
+export type EventKind = "alarm" | "live" | "info" | "page" | "media" | "effect" | "control";
 
 export interface EventConfig {
   id: string;
@@ -230,8 +232,10 @@ export interface EventConfig {
   kind: EventKind;
   camera?: string;
   title: string;
-  /** „page“: diese Seite zeigen */
+  /** „page“: diese Seite zeigen; „control“ mit action page: zu dieser Seite springen */
   page?: string;
+  /** „control“ (Taste): weiterblättern, zurück, anhalten/weiter oder zu `page` springen */
+  action?: "next" | "prev" | "pause" | "page";
   /** „media“: Darstellung des Covers und Wiederholung während der Wiedergabe (Minuten, 0 = aus) */
   /** mini: kleine Karte, bleibt sichtbar, solange etwas läuft (statt kurz beim Liedwechsel) */
   style?: "card" | "fullscreen" | "mini";
@@ -359,7 +363,11 @@ export interface HomeTickerItem {
   /** Nur auf diesen Displays (leer = auf allen) */
   displays?: string[];
   /** batteries: eine Zeile je Akku unter `below` % (Standard 15) – statt jede Entität einzeln einzutragen */
-  kind?: "batteries" | "warnings" | "group" | "music";
+  kind?: "batteries" | "warnings" | "group" | "music" | "conflicts";
+  /** Bei kind: conflicts – welche Prüfungen (fehlt = alle): Heizung im selben Bereich, Regen, niemand zu Hause */
+  checks?: ("heating" | "rain" | "away")[];
+  /** Zeile nur, wenn außerdem diese Bedingungen gelten */
+  show_if?: Condition[];
   /** Bei kind: music – kleines Cover vor der Zeile (Standard an) */
   cover?: boolean;
   /** Bei kind: group – diese Entitäten werden zu einer Zeile zusammengefasst („3 Fenster offen“) */
@@ -374,7 +382,7 @@ export interface HomeTickerItem {
   detail?: boolean;
   /** Bei kind: warnings – diese Warn-Entitäten (NINA, DWD); leer = automatisch alle gefundenen */
   warn_entities?: string[];
-  /** Bei kind: batteries nicht melden (Auto, Saugroboter …) */
+  /** Bei kind: batteries/conflicts nicht melden (Auto, Saugroboter, Gartentür …) */
   exclude?: string[];
   entity?: string;
   /** Zustand, bei dem die Zeile erscheint (fehlt = on) – entfällt, wenn above/below gesetzt ist */
@@ -473,10 +481,10 @@ export interface AmbiframeConfig {
     /** Langsames Zoomen/Schwenken der Fotos: off, soft, strong; fehlt = normal (Richtung wechselt je Foto) */
     motion?: "off" | "soft" | "strong";
   };
-  /** KI-Zusammenfassung (ai_task, bevorzugt Gemini) */
   /** Eigene Töne für Ereignisse: Name und Quelle (Link, /local/… oder media-source://…) */
   sounds?: SoundConfig[];
-  summary?: { enabled?: boolean; times?: string[]; ai_task?: string; style?: "facts" | "friendly" };
+  /** KI-Zusammenfassung (ai_task, bevorzugt Gemini) */
+  summary?: { enabled?: boolean; times?: string[]; ai_task?: string; style?: "facts" | "friendly"; /** Abend: erst Rückblick auf den Tag (Standard an) */ review?: boolean };
   displays: DisplayConfig[];
   pages: PageConfig[];
   events: EventConfig[];

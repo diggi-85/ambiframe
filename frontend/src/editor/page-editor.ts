@@ -479,7 +479,7 @@ export class AfPageEditor extends LitElement {
     this.mutate((d) => {
       d.pages = d.pages.filter((x) => x.id !== p.id);
       // Ein Moment, der nur diese Seite zeigt, hat ohne sie keinen Sinn – mit löschen, sonst lässt sich nicht speichern
-      const dropped = d.events.filter((e) => e.kind === "page" && e.page === p.id);
+      const dropped = d.events.filter((e) => (e.kind === "page" || (e.kind === "control" && e.action === "page")) && e.page === p.id);
       gone = dropped.map((e) => e.name || e.title || e.id);
       d.events = d.events.filter((e) => !dropped.includes(e));
       for (const e of d.events) if (e.page === p.id) delete e.page;

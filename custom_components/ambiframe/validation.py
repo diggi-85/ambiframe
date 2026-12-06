@@ -243,6 +243,8 @@ PAGE = vol.Schema(
         vol.Optional("motion"): MOTION,
         vol.Optional("show_if", default=list): [CONDITION],
         vol.Optional("css"): cv.string,
+        # Privat: im Gäste-Modus nicht zeigen
+        vol.Optional("private"): cv.boolean,
         vol.Optional("widgets", default=list): [WIDGET],
     },
     extra=vol.ALLOW_EXTRA,
@@ -263,6 +265,8 @@ EVENT = vol.Schema(
         vol.Optional("camera"): cv.entity_id,
         vol.Optional("title", default=""): cv.string,
         vol.Optional("page"): _ID,
+        # Art „control“ (Taste): blättern, anhalten oder zu „page“ springen
+        vol.Optional("action"): vol.In(["next", "prev", "pause", "page"]),
         vol.Optional("style"): vol.In(["card", "fullscreen", "mini"]),
         vol.Optional("interval"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
         vol.Optional("where", default=""): cv.string,
@@ -533,6 +537,8 @@ CONFIG = vol.Schema(
                     ),
                     vol.Optional("ai_task"): cv.entity_id,
                     vol.Optional("style", default="facts"): vol.In(["facts", "friendly"]),
+                    # Abend-Übersicht beginnt mit einem Rückblick auf den Tag (Tür, fertige Geräte)
+                    vol.Optional("review"): cv.boolean,
                 }
             ),
         ),
@@ -573,7 +579,7 @@ def _event_errors(event: dict[str, Any], page_ids: set[str]) -> list[str]:
             errors.append(f"{where}: „zu Zustand“ fehlt")
     if kind in EVENT_KINDS_TITLED and not event["title"]:
         errors.append(f"{where}: Titel fehlt")
-    if kind == "page":
+    if kind == "page" or (kind == "control" and event.get("action") == "page"):
         if not event.get("page"):
             errors.append(f"{where}: welche Seite soll erscheinen?")
         elif event["page"] not in page_ids:

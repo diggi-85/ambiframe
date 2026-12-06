@@ -137,6 +137,7 @@ const MOMENT_TEMPLATES: { id: string; name: string; icon: string; event: Partial
   { id: "musik", name: "Musik läuft", icon: "music", event: { kind: "media", style: "mini" } },
   { id: "geburtstag", name: "Geburtstag", icon: "sparkle", event: { kind: "effect", effect: "confetti", to: "on", title: "Alles Gute!" } },
   { id: "warnung", name: "Wetterwarnung", icon: "warning", event: { kind: "info", to: "on", title: "Wetterwarnung", icon: "warning", at_night: true } },
+  { id: "taste", name: "Taste blättert weiter", icon: "forward", event: { kind: "control", to: "*", title: "" } },
 ];
 
 /** Ohne Auslöser (bzw. Player bei Musik) lässt sich ein Moment nicht speichern */
@@ -176,6 +177,8 @@ const KIND_TEXT: Record<string, string> = {
   media: "Musik-Cover",
   effect: "Anlass-Animation",
 };
+/** Taste: was sie auf dem Display tut */
+const CONTROL_TEXT: Record<string, string> = { next: "nächste Seite", prev: "vorherige Seite", pause: "anhalten oder weiter", page: "zu „{page}“ springen" };
 
 /** Vorschau-Wetter: so tun, als wäre es draußen so */
 const WEATHER_SIM: [string, string][] = [
@@ -1758,7 +1761,11 @@ export class AmbiframeStudio extends LitElement {
             : ev.to === "off"
               ? t("Wenn {name} ausgeht", { name: who })
               : t("Wenn {name} „{state}“ meldet", { name: who, state: this.stateText(ev.entity, ev.to!) });
-    const then = t("dann {what}", { what: t(KIND_TEXT[ev.kind] ?? ev.kind) });
+    const what =
+      ev.kind === "control"
+        ? t(CONTROL_TEXT[ev.action ?? "next"], { page: this.draft?.pages.find((p) => p.id === ev.page)?.name ?? "…" })
+        : t(KIND_TEXT[ev.kind] ?? ev.kind);
+    const then = t("dann {what}", { what });
     return `${when}, ${then}${ev.sound ? t(" mit Ton") : ""}`;
   }
 

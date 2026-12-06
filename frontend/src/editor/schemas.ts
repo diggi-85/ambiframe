@@ -1251,6 +1251,7 @@ export const PAGE_FIELDS: Field[] = [
   { key: "motion.strength", label: "Deutlichkeit", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STRENGTH_OPTIONS], advanced: true },
   { key: "motion.stagger", label: "Karten nacheinander", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STAGGER_OPTIONS], advanced: true },
   { key: "show_if", label: "Nur anzeigen wenn …", type: "conditions" },
+  { key: "private", label: "Privat", type: "boolean", help: "Im Gäste-Modus nicht zeigen – z. B. Kameras oder wer wo ist. Den Gäste-Modus schaltest du im Menü des Displays (lange drücken) oder mit dem Schalter „Gäste-Modus“ in HA." },
   {
     key: "css",
     label: "Eigenes CSS (nur diese Seite)",
@@ -1267,7 +1268,11 @@ export const EVENT_KINDS: { id: EventConfig["kind"]; name: string; short: string
   { id: "page", name: "Seite zeigen (z. B. bei Bewegung)", short: "Seite", icon: "page" },
   { id: "media", name: "Musik-Cover (bei Liedwechsel)", short: "Musik-Cover", icon: "music" },
   { id: "effect", name: "Anlass (Konfetti, Feuerwerk, Herzen …)", short: "Anlass", icon: "sparkle" },
+  { id: "control", name: "Taste (blättern, anhalten, Seite holen)", short: "Taste", icon: "forward" },
 ];
+
+/** Für Tasten ohne Bedeutung: Ton, Ruhezeit, „auch nachts“ (eine Taste wirkt immer) */
+const NOT_FOR_CONTROL = ["at_night", "sound", "sound_repeat", "sound_interval", "volume", "quiet.after", "quiet.before", "quiet_action"];
 
 /** Musik-Banner (Karte oder Mini-Karte) – nicht das Vollbild */
 const banner = (v: Record<string, any>) => v.kind === "media" && v.style !== "fullscreen";
@@ -1280,7 +1285,10 @@ const corners: [string | undefined, string][] = [
 const titled = (v: Record<string, any>) => ["alarm", "live", "info"].includes(v.kind);
 const is = (...kinds: string[]) => (v: Record<string, any>) => kinds.includes(v.kind);
 
-export const eventFields = (config: AmbiframeConfig): Field[] => [
+export const eventFields = (config: AmbiframeConfig): Field[] =>
+  EVENT_FIELDS(config).map((f) => (NOT_FOR_CONTROL.includes(f.key) ? { ...f, when: (v: Record<string, any>) => v.kind !== "control" && (f.when?.(v) ?? true) } : f));
+
+const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
   { key: "name", label: "Name", type: "text" },
   { key: "enabled", label: "Aktiv", type: "boolean", default: true },
   { key: "kind", label: "Darstellung", type: "select", options: EVENT_KINDS.map((k) => [k.id, k.name] as [string, string]) },
@@ -1308,7 +1316,20 @@ export const eventFields = (config: AmbiframeConfig): Field[] => [
     help: "Keiner gewählt = alle",
     when: (v) => v.to === "*" && String(v.entity ?? "").startsWith("event."),
   },
-  { key: "page", label: "Seite", type: "select", options: [[undefined, "– wählen –"], ...config.pages.map((p) => [p.id, p.name] as [string, string])], when: is("page") },
+  {
+    key: "action",
+    label: "Aktion",
+    type: "select",
+    options: [
+      [undefined, "nächste Seite"],
+      ["prev", "vorherige Seite"],
+      ["pause", "anhalten / weiter"],
+      ["page", "zu einer Seite springen"],
+    ],
+    when: is("control"),
+    help: "Z. B. ein Drehrad oder Wandtaster (event.*, zu Zustand *) – je Aktion ein eigener Moment mit „Nur diese Ereignistypen“.",
+  },
+  { key: "page", label: "Seite", type: "select", options: [[undefined, "– wählen –"], ...config.pages.map((p) => [p.id, p.name] as [string, string])], when: (v) => v.kind === "page" || (v.kind === "control" && v.action === "page") },
   {
     key: "style",
     label: "Cover",
@@ -1933,6 +1954,14 @@ export const SUMMARY_FIELDS: Field[] = [
   },
   { key: "summary.style", label: "Stil", type: "select", options: [[undefined, "Knapp, nur Fakten"], ["friendly", "Freundlich"]], when: (v) => !!v.summary?.enabled },
   {
+    key: "summary.review",
+    label: "Abendrückblick",
+    type: "boolean",
+    default: true,
+    help: "Die Abend-Übersicht (ab 16 Uhr) beginnt mit dem Tag: wer an der Tür war, welche Geräte fertig wurden.",
+    when: (v) => !!v.summary?.enabled,
+  },
+  {
     key: "summary.ai_task",
     label: "KI",
     type: "entity",
@@ -2054,7 +2083,7 @@ export const HOME_TICKER_FIELDS: Field[] = [
     type: "list",
     addLabel: "Zeile",
     itemLabel: (it) =>
-      `${it.enabled === false ? "○ " : "● "}${it.text || (it.kind === "batteries" ? t("Schwache Akkus") : it.kind === "warnings" ? t("Warnungen") : it.kind === "group" ? t("Gruppe") : it.kind === "music" ? t("Musik") : it.entity) || t("Zeile")}`,
+      `${it.enabled === false ? "○ " : "● "}${it.text || (it.kind === "batteries" ? t("Schwache Akkus") : it.kind === "warnings" ? t("Warnungen") : it.kind === "group" ? t("Gruppe") : it.kind === "music" ? t("Musik") : it.kind === "conflicts" ? t("Passt nicht zusammen") : it.entity) || t("Zeile")}`,
     newItem: () => ({ entity: "", state: "on" }),
     fields: [
       { key: "enabled", label: "Zeigen", type: "boolean", default: true },
@@ -2062,8 +2091,31 @@ export const HOME_TICKER_FIELDS: Field[] = [
         key: "kind",
         label: "Art",
         type: "select",
-        options: [[undefined, "Eine Entität"], ["group", "Gruppe (z. B. alle offenen Fenster)"], ["batteries", "Alle schwachen Akkus"], ["warnings", "Warnungen (DWD, NINA …)"], ["music", "Musik – was gerade läuft"]],
+        options: [
+          [undefined, "Eine Entität"],
+          ["group", "Gruppe (z. B. alle offenen Fenster)"],
+          ["conflicts", "Passt nicht zusammen (Fenster offen + Heizung, Regen, niemand da)"],
+          ["batteries", "Alle schwachen Akkus"],
+          ["warnings", "Warnungen (DWD, NINA …)"],
+          ["music", "Musik – was gerade läuft"],
+        ],
       },
+      {
+        key: "checks",
+        label: "Prüfen",
+        type: "multi",
+        options: () => [
+          ["heating", "Fenster offen, Heizung im selben Bereich läuft"],
+          ["rain", "Fenster offen, es regnet"],
+          ["away", "Fenster offen, niemand zu Hause"],
+        ],
+        help: "Nichts gewählt = alle. Fenster und Türen: alle Sensoren mit Geräteklasse Fenster/Tür/Öffnung – Heizung und Fenster brauchen denselben Bereich.",
+        when: (v) => v.kind === "conflicts",
+      },
+      { key: "entities", label: "Nur diese Fenster/Türen", type: "entities", domains: ["binary_sensor"], help: "Leer = alle automatisch", when: (v) => v.kind === "conflicts" },
+      { key: "exclude", label: "Nicht melden", type: "entities", domains: ["binary_sensor"], help: "z. B. die Gartentür, die im Sommer offen steht", when: (v) => v.kind === "conflicts" },
+      { key: "after", label: "Erst nach (Minuten)", type: "number", min: 0, placeholder: "2", help: "Kurzes Lüften oder Durchgehen ist kein Hinweis wert.", when: (v) => v.kind === "conflicts" },
+      { key: "text", label: "Text (Heizung)", type: "text", placeholder: "{area}: Fenster offen, Heizung läuft", help: "{area} = Bereich", when: (v) => v.kind === "conflicts" },
       { key: "entities", label: "Player", type: "entities", domains: ["media_player"], help: "Leer = alle Player. Gruppen zeigen jeden Titel nur einmal.", when: (v) => v.kind === "music" },
       { key: "text", label: "Text", type: "text", placeholder: "{title} – {artist} · {where}", help: "{title}, {artist}, {album}, {where} (Raum)", when: (v) => v.kind === "music" },
       { key: "cover", label: "Cover zeigen", type: "boolean", default: true, when: (v) => v.kind === "music" },
@@ -2120,6 +2172,7 @@ export const HOME_TICKER_FIELDS: Field[] = [
       },
       { key: "icon", label: "Icon", type: "icon" },
       { key: "detail", label: "Antippen zeigt Einzelheiten", type: "boolean", default: true },
+      { key: "show_if", label: "Nur wenn außerdem …", type: "conditions", help: "Eigene Kombinationen – z. B. Zeile „Fenster offen“ nur, wenn auch die Heizung an ist." },
       { key: "displays", label: "Nur auf diesen Displays", type: "multi", options: () => formContext.displays, help: "Nichts gewählt = auf allen" },
     ],
   },

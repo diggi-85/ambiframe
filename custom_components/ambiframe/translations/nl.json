@@ -97,6 +97,9 @@
       }
     },
     "switch": {
+      "guest": {
+        "name": "Gastmodus"
+      },
       "pause": {
         "name": "Pauze"
       },

@@ -34,6 +34,9 @@ DEFAULT_PAUSE_MINUTES = 60
 DEFAULT_WATCHDOG_AFTER = 120
 
 
+SIGNAL_GUEST = f"{DOMAIN}_guest"
+
+
 def signal_display(display_id: str) -> str:
     """Dispatcher-Signal, wenn sich der Zustand eines Displays ändert."""
     return f"{DOMAIN}_display_{display_id}"
@@ -83,6 +86,8 @@ class DisplayHub:
         self.displays: dict[str, DisplayRuntime] = {}
         self._unsub_watchdog: CALLBACK_TYPE | None = None
         self._version: tuple[float, str] = (0.0, "")
+        # Gäste-Modus gilt für alle Displays: private Seiten werden übersprungen
+        self.guest = False
 
     def runtime(self, display_id: str) -> DisplayRuntime:
         return self.displays.setdefault(display_id, DisplayRuntime())
@@ -183,6 +188,7 @@ class DisplayHub:
             "paused": rt.paused,
             "until": rt.paused_until.isoformat() if rt.paused_until else None,
             "safe": rt.safe,
+            "guest": self.guest,
         }
 
     def safe_reason(self, display_id: str) -> str | None:
@@ -248,6 +254,14 @@ class DisplayHub:
             rt.pause_timer = async_call_later(self.hass, minutes * 60, _end)
         self.command(display_id, "pause", until=rt.paused_until.isoformat() if rt.paused_until else None)
         self._notify(display_id)
+
+    @callback
+    def set_guest(self, on: bool) -> None:
+        """Gäste-Modus an/aus – an alle Displays und den Schalter in HA."""
+        self.guest = on
+        for display_id in list(self.displays):
+            self.command(display_id, "guest", on=on)
+        async_dispatcher_send(self.hass, SIGNAL_GUEST)
 
     @callback
     def set_safe(self, display_id: str, on: bool) -> None:

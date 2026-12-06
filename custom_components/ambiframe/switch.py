@@ -1,5 +1,6 @@
 """Schalter „Pause“ (die Wiedergabeliste bleibt stehen), „Notfallmodus“ (nur Uhr, Datum, Wetter) und
-„Auf dem Fernseher“ (Display per AirPlay aufs Apple TV – nur bei Displays mit Videostream und eingetragenem Apple TV)."""
+„Auf dem Fernseher“ (Display per AirPlay aufs Apple TV – nur bei Displays mit Videostream und eingetragenem Apple TV),
+dazu einmal „Gäste-Modus“ für alle Displays (private Seiten werden übersprungen)."""
 
 from __future__ import annotations
 
@@ -10,11 +11,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import AmbiframeConfigEntry
 from .airplay import SIGNAL_AIRPLAY, async_cast_display
 from .const import SIGNAL_CONFIG_UPDATED
-from .entity import AmbiframeEntity, async_setup_display_entities, display_device
+from .entity import AmbiframeEntity, async_setup_display_entities, display_device, hub_device
+from .hub import SIGNAL_GUEST, DisplayHub
 from .store import AmbiframeStore
 from .stream import stream_resolutions
 
@@ -28,6 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry, as
     )
 
     store = entry.runtime_data
+    async_add_entities([GuestSwitch(store.hub)])
     tv_switches: dict[str, TvSwitch] = {}
 
     @callback
@@ -132,3 +136,32 @@ class TvSwitch(SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         if self._tv:
             await self.store.airplay.async_stop(self._tv)
+
+
+class GuestSwitch(SwitchEntity, RestoreEntity):
+    """Gäste-Modus für alle Displays: Seiten mit „Privat“ werden übersprungen. Übersteht einen Neustart von HA."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "guest"
+    _attr_unique_id = "ambiframe_guest"
+    _attr_icon = "mdi:account-group-outline"
+
+    def __init__(self, hub: DisplayHub) -> None:
+        self.hub = hub
+        self._attr_device_info = hub_device()
+
+    @property
+    def is_on(self) -> bool:
+        return self.hub.guest
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None and last.state == "on":
+            self.hub.set_guest(True)
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_GUEST, self.async_write_ha_state))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.hub.set_guest(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.hub.set_guest(False)

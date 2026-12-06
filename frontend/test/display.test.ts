@@ -989,3 +989,88 @@ describe("Zwei Kameras melden gleichzeitig", () => {
     expect(el.shadowRoot!.querySelectorAll(".camfull.two af-camera-view")).toHaveLength(2);
   });
 });
+
+describe("Passt nicht zusammen, Gäste-Modus, Tasten", () => {
+  const withAreas = (h: Hass): Hass =>
+    Object.assign(h, {
+      areas: { buero: { area_id: "buero", name: "Büro" }, bad: { area_id: "bad", name: "Bad" } },
+      entities: { "climate.buero": { area_id: "buero" }, "binary_sensor.fenster_buero": { area_id: "buero" }, "binary_sensor.fenster_bad": { area_id: "bad" } },
+    }) as Hass;
+
+  it("meldet offene Fenster bei laufender Heizung im selben Bereich, bei Regen und wenn niemand da ist", async () => {
+    const { tickerLines } = await import("../src/util");
+    const hass = withAreas(
+      hassWith(
+        ent("climate.buero", "heat", { hvac_action: "heating" }),
+        ent("binary_sensor.fenster_buero", "on", { device_class: "window" }, 600),
+        ent("binary_sensor.fenster_bad", "on", { device_class: "window" }, 600),
+        ent("weather.home", "rainy"),
+        ent("person.a", "not_home"),
+      ),
+    );
+    const texts = tickerLines(hass, [{ kind: "conflicts" }]).map((l) => l.text);
+    expect(texts).toEqual(["Büro: Fenster offen, Heizung läuft", "Regen – offen: Büro, Bad", "Niemand zu Hause – offen: Büro, Bad"]);
+    // nur Heizung prüfen; frisch geöffnete Fenster (unter „erst nach“) zählen nicht
+    expect(tickerLines(hass, [{ kind: "conflicts", checks: ["heating"], after: 20 }])).toEqual([]);
+    expect(tickerLines(hass, [{ kind: "conflicts", checks: ["heating"], exclude: ["binary_sensor.fenster_buero"] }])).toEqual([]);
+  });
+
+  it("zeigt eine Zeile mit show_if nur, wenn die Bedingung auch gilt", async () => {
+    const { tickerLines } = await import("../src/util");
+    const item = { entity: "binary_sensor.fenster", text: "Fenster offen", show_if: [{ condition: "state", entity: "climate.x", state: "heat" }] } as never;
+    expect(tickerLines(hassWith(ent("binary_sensor.fenster", "on"), ent("climate.x", "off")), [item])).toEqual([]);
+    expect(tickerLines(hassWith(ent("binary_sensor.fenster", "on"), ent("climate.x", "heat")), [item])[0]?.text).toBe("Fenster offen");
+  });
+
+  const pages = (cfg: AmbiframeConfig): AmbiframeConfig => {
+    const page = (id: string, extra = {}) => ({ id, name: id, duration: 30, background: { type: "none" }, palette: "normal", show_if: [], widgets: [], ...extra });
+    cfg.pages = [page("a"), page("kamera", { private: true }), page("c")] as never;
+    cfg.displays[0].playlist = [{ page: "a" }, { page: "kamera" }, { page: "c" }];
+    return cfg;
+  };
+
+  it("überspringt im Gäste-Modus private Seiten und verlässt eine gerade sichtbare", async () => {
+    const el = await mount(pages(config()));
+    el.showPage("kamera");
+    el.setGuest(true);
+    expect(el.currentPageId).toBe("c");
+    el.next();
+    el.next();
+    expect(el.currentPageId).toBe("c");
+    el.fire({ id: "bewegung", kind: "page", page: "kamera", entity: "binary_sensor.b", to: "on", title: "", enabled: true, where: "" } as EventConfig);
+    expect(el.currentPageId).toBe("c");
+    el.setGuest(false);
+    el.next();
+    el.next();
+    expect(el.currentPageId).toBe("kamera");
+  });
+
+  it("Schnellmenü listet die Seiten zum Hinspringen – im Gäste-Modus ohne private", async () => {
+    const el = await mount(pages(config()));
+    el.menu = true;
+    el.menuPages = true;
+    await el.updateComplete;
+    const names = () => [...el.shadowRoot!.querySelectorAll(".qpages button")].map((b) => b.textContent?.trim());
+    expect(names()).toEqual(["a", "kamera", "c"]);
+    el.setGuest(true);
+    await el.updateComplete;
+    expect(names()).toEqual(["a", "c"]);
+    (el.shadowRoot!.querySelectorAll(".qpages button")[1] as HTMLElement).click();
+    await el.updateComplete;
+    expect(el.currentPageId).toBe("c");
+    expect(el.shadowRoot!.querySelector(".qmenu")).toBeNull();
+  });
+
+  it("Taste blättert, springt zu einer Seite und wird nicht als Mitteilung gemerkt", async () => {
+    const key = (extra: Partial<EventConfig>) => ({ id: "taste", kind: "control", entity: "event.rad", to: "*", title: "", enabled: true, where: "", ...extra }) as EventConfig;
+    const el = await mount(pages(config()));
+    el.showPage("a");
+    el.fire(key({}));
+    expect(el.currentPageId).toBe("kamera");
+    el.fire(key({ action: "prev" }));
+    expect(el.currentPageId).toBe("a");
+    el.fire(key({ action: "page", page: "c" }));
+    expect(el.currentPageId).toBe("c");
+    expect(localStorage.length).toBe(0);
+  });
+});

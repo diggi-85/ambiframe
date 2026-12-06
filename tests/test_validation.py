@@ -566,3 +566,14 @@ def test_ticker_look_global_and_per_display() -> None:
     assert out["displays"][0]["design"]["ticker_look"] == "line"
     with pytest.raises(vol.Invalid):
         validate_config(minimal_config(design={"ticker_look": "wolke"}))
+
+
+def test_button_event_private_page_and_review() -> None:
+    """Taste (control), private Seiten und der Abendrückblick der Zusammenfassung."""
+    config = minimal_config(events=[{"id": "t", "kind": "control", "entity": "event.rad", "to": "*", "action": "prev"}])
+    config["pages"][0]["private"] = True
+    config["summary"] = {"enabled": True, "review": False}
+    result = validate_config(config)
+    assert result["events"][0]["action"] == "prev" and result["pages"][0]["private"] is True and result["summary"]["review"] is False
+    _invalid(minimal_config(events=[{"id": "t", "kind": "control", "entity": "event.rad", "to": "*", "action": "page"}]), "welche Seite")
+    _invalid(minimal_config(events=[{"id": "t", "kind": "control", "entity": "event.rad", "to": "*", "action": "jump"}]), "action")

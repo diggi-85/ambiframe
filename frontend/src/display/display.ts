@@ -290,6 +290,7 @@ export class AfDisplay extends LitElement {
     tickerDetail: { state: true },
     ask: { state: true },
     menu: { state: true },
+    menuPages: { state: true },
     toast: { state: true },
     scale: { state: true },
     night: { state: true },
@@ -374,6 +375,10 @@ export class AfDisplay extends LitElement {
   private controlOpen = false;
   /** Schnellmenü (lang auf eine freie Stelle drücken) */
   private menu = false;
+  /** Schnellmenü zeigt die Liste der Seiten zum direkten Hinspringen */
+  private menuPages = false;
+  /** Gäste-Modus (aus HA, für alle Displays): private Seiten werden übersprungen */
+  private guest = false;
   private menuTimer?: number;
   private pressTimer?: number;
   private pressAt?: { x: number; y: number };
@@ -786,7 +791,7 @@ export class AfDisplay extends LitElement {
       this.idx = (((this.idx < 0 && dir < 0 ? 0 : this.idx) + dir) % list.length + list.length) % list.length;
       const item = list[this.idx];
       const page = this.pageById(item.page);
-      if (page && checkConditions(this.hass, item.show_if, where) && checkConditions(this.hass, page.show_if, where)) {
+      if (page && !(this.guest && page.private) && checkConditions(this.hass, item.show_if, where) && checkConditions(this.hass, page.show_if, where)) {
         void this.show(page, dir < 0);
         if (this.paused) this.pausedPage = page.id;
         else this.rotationTimer = window.setTimeout(() => this.next(), hold !== undefined ? hold * 1000 * this.speed : this.pageMs(page, item.duration));
@@ -822,6 +827,29 @@ export class AfDisplay extends LitElement {
     void this.show(page);
     if (this.paused) this.pausedPage = id;
     else this.rotationTimer = window.setTimeout(() => this.next(), this.pageMs(page, i >= 0 ? list[i].duration : undefined));
+  }
+
+  /** Gäste-Modus an/aus (Befehl aus HA). Steht gerade eine private Seite, geht es gleich weiter. */
+  setGuest(on: boolean): void {
+    if (on === this.guest) return;
+    this.guest = on;
+    this.requestUpdate();
+    if (on && this.pageById(this.currentPageId)?.private && !this.fixedPage) this.next();
+  }
+
+  /** Taste (Ereignisart „control“): blättern, anhalten oder zu einer Seite springen */
+  private control(ev: EventConfig): void {
+    const a = ev.action ?? "next";
+    if (a === "next" || a === "prev") this.browse(a === "next" ? 1 : -1);
+    else if (a === "pause") void this.togglePause();
+    else if (a === "page" && ev.page) this.showPage(ev.page);
+    wakeScreen();
+  }
+
+  private async togglePause(): Promise<void> {
+    if (!this.hass || !this.display) return;
+    await this.hass.callWS({ type: "ambiframe/display/pause", display_id: this.display.id, paused: !this.paused }).catch(() => undefined);
+    this.showToast(this.paused ? t("Weiter geht's") : t("Angehalten"));
   }
 
   /** Pause: aktuelle Seite bleibt. Beim Fortsetzen läuft sie noch einmal ihre Dauer, dann geht es weiter. */
@@ -946,6 +974,9 @@ export class AfDisplay extends LitElement {
     // Bedingungen zum Zeitpunkt des Auslösens
     if (ev.only_home && !Object.values(this.hass?.states ?? {}).some((s) => s.entity_id.startsWith("person.") && s.state === "home")) return;
     if (!checkConditions(this.hass, ev.show_if, { display: this.display?.id, orientation: this.orient })) return;
+    if (ev.kind === "control") return this.control(ev);
+    // Gäste-Modus: auch Momente holen keine private Seite
+    if (ev.kind === "page" && this.guest && this.pageById(ev.page)?.private) return;
     const quiet = this.inQuiet(ev);
     if (quiet && ev.quiet_action === "skip") return;
     const allowedAtNight = ev.at_night ?? ev.kind === "alarm";
@@ -1048,6 +1079,7 @@ export class AfDisplay extends LitElement {
   testEvent(id: string): void {
     const ev = this.config?.events.find((e) => e.id === id);
     if (!ev) return;
+    if (ev.kind === "control") return this.control(ev);
     if (ev.sound && ev.kind !== "media") this.ring(ev);
     if (ev.kind === "info") this.openNotice(ev, new Date(), 102 * 60e3, 0.63);
     else if (ev.kind === "live") this.openPip(ev);
@@ -2004,6 +2036,7 @@ export class AfDisplay extends LitElement {
   private closeMenu(): void {
     clearTimeout(this.menuTimer);
     this.menu = false;
+    this.menuPages = false;
   }
 
   private fully(): FullyScreen | undefined {
@@ -2015,9 +2048,16 @@ export class AfDisplay extends LitElement {
     const f = this.fully();
     switch (id) {
       case "pause":
-        if (this.hass && this.display) {
-          await this.hass.callWS({ type: "ambiframe/display/pause", display_id: this.display.id, paused: !this.paused }).catch(() => undefined);
-          this.showToast(this.paused ? t("Weiter geht's") : t("Angehalten"));
+        await this.togglePause();
+        break;
+      case "pages":
+        this.menuPages = true;
+        break;
+      case "guest":
+        if (this.hass) {
+          const on = !this.guest;
+          await this.hass.callWS({ type: "ambiframe/guest", on }).catch(() => undefined);
+          this.showToast(on ? t("Gäste-Modus an – private Seiten sind ausgeblendet") : t("Gäste-Modus aus"));
         }
         break;
       case "next":
@@ -2059,11 +2099,14 @@ export class AfDisplay extends LitElement {
 
   private renderMenu() {
     if (!this.menu) return nothing;
+    if (this.menuPages) return this.renderMenuPages();
     const f = this.fully();
     const muted = Date.now() < this.muteUntil;
     const items: [string, string, string, boolean][] = [
       ["pause", this.paused ? "play" : "pause", this.paused ? t("Weiter abspielen") : t("Anhalten"), true],
       ["next", "forward", t("Nächste Seite"), true],
+      ["pages", "page", t("Seite wählen"), !this.fixedPage && !this.night],
+      ["guest", "person", this.guest ? t("Gäste-Modus aus") : t("Gäste-Modus"), !!this.config?.pages.some((p) => p.private)],
       ["mute", muted ? "speaker" : "mute", muted ? t("Töne an") : t("1 Stunde stumm"), true],
       ["darker", "moon", t("Dunkler"), !!f?.setScreenBrightness],
       ["brighter", "sun", t("Heller"), !!f?.setScreenBrightness],
@@ -2085,6 +2128,25 @@ export class AfDisplay extends LitElement {
               ${icon(ic)}<span>${label}</span>
             </button>`,
           )}
+      </div>
+    </div>`;
+  }
+
+  /** Seiten der Wiedergabeliste zum direkten Hinspringen (im Gäste-Modus ohne private) */
+  private renderMenuPages() {
+    const ids = [...new Set((this.display?.playlist ?? []).map((p) => p.page))];
+    const pages = ids.map((id) => this.pageById(id)).filter((p): p is PageConfig => !!p && !(this.guest && p.private));
+    const current = this.currentPageId;
+    return html`<div class="qmenu" role="dialog" aria-label=${t("Seite wählen")}>
+      <div class="qhead">
+        <button class="qclose" aria-label=${t("Zurück")} @click=${(e: Event) => (e.stopPropagation(), this.touchMenu(), (this.menuPages = false))}>${icon("back")}</button>
+        <span>${t("Seite wählen")}</span>
+        <button class="qclose" aria-label=${t("Schließen")} @click=${(e: Event) => (e.stopPropagation(), this.closeMenu())}>${icon("close")}</button>
+      </div>
+      <div class="qpages" @scroll=${() => this.touchMenu()}>
+        ${pages.map(
+          (p) => html`<button class=${p.id === current ? "on" : ""} @click=${(e: Event) => (e.stopPropagation(), this.closeMenu(), this.showPage(p.id))}>${p.name}</button>`,
+        )}
       </div>
     </div>`;
   }
@@ -2674,8 +2736,30 @@ export class AfDisplay extends LitElement {
       .qgrid button.on .ic {
         color: var(--af-accent);
       }
-      .qgrid button:active {
+      .qgrid button:active,
+      .qpages button:active {
         transform: scale(0.96);
+      }
+      .qpages {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        max-height: min(560px, 60vh);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      .qpages button {
+        padding: 16px 14px;
+        font-size: calc(17px * var(--af-fs, 1));
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: transform 0.15s var(--af-ease);
+      }
+      .qpages button.on {
+        border-color: var(--af-accent);
+        color: var(--af-accent);
       }
       .qclose {
         width: 40px;

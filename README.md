@@ -164,6 +164,8 @@ every display; each display can differ.
 - **With sound and rules:** chime, ding-dong, bell, alarm or your own sounds from HA media; quiet hours (muted or not at
   all), “only when someone is home”, any conditions, buttons and `event.*` entities.
 - **Who was at the door?** The latest doorbell and camera moments with a snapshot.
+- **Buttons:** a wall switch or scroll wheel (`event.*`) turns to the next or previous page, pauses, or brings up a
+  specific page.
 
 </details>
 
@@ -183,7 +185,7 @@ every display; each display can differ.
   collection with **German bins in their real colours** – or the yellow bag.
 - **Everyday:** kitchen timer, notice board (set from your phone), countdown, to-do and shopping list (tap to tick off).
 - **Reading:** news from any RSS/Atom feed (with logos, and every source is checked as you add it), *tagesschau in
-  100 seconds* as video, Wikipedia article and quote of the day, an **AI summary** in the morning (via `ai_task`).
+  100 seconds* as video, Wikipedia article and quote of the day, an **AI summary** in the morning (via `ai_task`) – in the evening it starts with a look back at the day.
 - **Free building blocks:** text with Jinja and Markdown, history (line, area, bars), gauge (ring/half), image, camera
   and webcam – and **any Lovelace card**.
 - **Tap actions:** every widget can toggle, run an action, show a page or a pop-up with a Lovelace card – with a
@@ -221,6 +223,8 @@ The full list with every option is under [Widgets](#widgets).
 - **Home ticker:** appears only while something applies – a window open for 20 minutes, the washing machine done, a
   battery below 15 %, a severe weather warning. Groups combine lines (“3 windows open”), and tapping a line shows the
   details.
+- **Doesn't add up:** a window open while the heating in the same room is running, while it rains or while nobody is
+  home – detected automatically. Any line can also require extra conditions.
 - **News ticker** across every page – mixed with the home ticker and the current song if you like.
 - New items join at the back – nothing you're reading jumps.
 
@@ -245,6 +249,8 @@ The full list with every option is under [Widgets](#widgets).
 - **On the TV:** as a video stream to Apple TV (AirPlay) or LG webOS – see
   [`docs/airplay-apple-tv.md`](docs/airplay-apple-tv.md).
 - **Landscape and portrait:** pages rearrange themselves in portrait; any aspect ratio without black bars.
+- **Quick menu** (long press): pause, jump straight to any page, mute, brightness, **guest mode** – pages marked
+  *private* (cameras, who is where) are skipped on every display; also a switch in HA.
 - **Night mode** with a dimmed, wandering clock. **Control mode:** a tap brings up your HA dashboard, after a minute it returns.
 - **Controllable from Home Assistant:** every display is a device with *Page*, *Pause*, *Next page*, *Reload* and
   *Connected* – ideal for automations (“car arrives home → energy page”).

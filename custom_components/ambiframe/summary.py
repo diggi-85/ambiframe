@@ -342,6 +342,27 @@ class SummaryService:
         }
         return {k: v for k, v in result.items() if v}
 
+    def _review(self, now: datetime) -> dict[str, Any]:
+        """Abendrückblick: wer heute an der Tür war (Türprotokoll) und welche Geräte heute fertig wurden (Hinweise)."""
+        today = now.date()
+
+        def local(iso: str | None) -> datetime | None:
+            when = dt_util.parse_datetime(iso or "")
+            return dt_util.as_local(when) if when else None
+
+        door = []
+        for e in self.store.doorlog.entries:
+            when = local(e.get("at"))
+            if when and when.date() == today:
+                door.append({k: v for k, v in {"um": f"{when:%H:%M}", "was": e.get("title"), "wo": e.get("where")}.items() if v})
+        done = []
+        for ev in self.store.config.get("events", []):
+            state = self.hass.states.get(ev.get("entity") or "") if ev.get("kind") == "info" and ev.get("enabled", True) else None
+            if state and ev.get("to") and state.state == ev["to"] and dt_util.as_local(state.last_changed).date() == today:
+                done.append({"um": f"{dt_util.as_local(state.last_changed):%H:%M}", "was": ev.get("title") or ev.get("name")})
+        result = {"an_der_tuer": sorted(door, key=lambda x: x["um"])[:10], "erledigt": done}
+        return {k: v for k, v in result.items() if v}
+
     async def async_collect(self, now: datetime, period: str) -> dict[str, Any]:
         weather, calendar, energy = await asyncio.gather(self._weather(now), self._calendar(now, period), self._energy(now))
         data = {
@@ -353,6 +374,7 @@ class SummaryService:
             "energie": energy,
             "auto": self._car(),
             "haus": self._home(),
+            "rueckblick_heute": self._review(now) if period == "evening" and self.settings.get("review", True) else None,
         }
         return {k: v for k, v in data.items() if v}
 
@@ -397,7 +419,12 @@ class SummaryService:
             focus = {
                 "morning": "Schwerpunkt: der heutige Tag.",
                 "midday": "Schwerpunkt: Nachmittag und Abend.",
-                "evening": "Schwerpunkt: der Abend und der morgige Tag.",
+                "evening": (
+                    "Schwerpunkt: zuerst ein kurzer Rückblick auf heute (aus 'rueckblick_heute', falls vorhanden), "
+                    "dann der Abend und der morgige Tag."
+                    if self.settings.get("review", True)
+                    else "Schwerpunkt: der Abend und der morgige Tag."
+                ),
             }[period]
             instructions = (
                 f"Du schreibst die {PERIODS[period]}-Übersicht für ein ruhiges Küchen-Display einer Familie. {focus} {style} "

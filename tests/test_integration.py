@@ -398,3 +398,28 @@ async def test_snapshot_view_rejects_foreign_names(hass: HomeAssistant, setup_am
     client = await hass_client()
     assert (await client.get("/api/ambiframe/snapshot/..%2F..%2Fsecrets.yaml")).status in (400, 404)
     assert (await client.get("/api/ambiframe/snapshot/123-fehlt.jpg")).status == 404
+
+
+async def test_guest_mode_from_display_and_switch(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """Gäste-Modus gilt für alle Displays: vom Tablet (Schnellmenü) oder vom Schalter in HA, im „hello“ enthalten."""
+    from homeassistant.helpers import entity_registry as er
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": minimal_config()})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    await client.send_json_auto_id({"type": "ambiframe/display/connect", "display_id": "kueche", "client_id": "tab"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["guest"] is False
+
+    switch = er.async_get(hass).async_get_entity_id("switch", DOMAIN, "ambiframe_guest")
+    assert switch and hass.states.get(switch).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    assert (await client.receive_json())["event"] == {"command": "guest", "on": True}
+    assert hass.states.get(switch).state == "on"
+
+    await client.send_json_auto_id({"type": "ambiframe/guest", "on": False})
+    assert (await client.receive_json())["event"] == {"command": "guest", "on": False}
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert hass.states.get(switch).state == "off"

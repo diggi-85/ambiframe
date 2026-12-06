@@ -164,6 +164,7 @@ was für alle gilt; jedes Display kann davon abweichen.
 - **Mit Ton und Regeln:** Gong, Ding-Dong, Glocke, Alarm oder eigene Töne aus HA-Medien; Ruhezeiten (stumm oder gar
   nicht), „nur wenn jemand zu Hause ist“, beliebige Bedingungen, Tasten und `event.*`-Entitäten.
 - **Wer war an der Tür?** Die letzten Klingel- und Kamera-Momente mit Standbild.
+- **Tasten:** Ein Wandtaster oder Drehrad (`event.*`) blättert vor oder zurück, hält an oder holt eine bestimmte Seite.
 
 </details>
 
@@ -184,7 +185,7 @@ was für alle gilt; jedes Display kann davon abweichen.
 - **Alltag:** Küchentimer, Pinnwand (vom Handy gesetzt), Countdown, To-do- und Einkaufsliste (Antippen hakt ab).
 - **Lesen:** Nachrichten aus jedem RSS-/Atom-Feed (mit Logo, und die Quelle wird schon beim Eintragen geprüft),
   *tagesschau in 100 Sekunden* als Video, Wikipedia-Artikel und Zitat des Tages, **KI-Zusammenfassung** am Morgen
-  (über `ai_task`).
+  (über `ai_task`) – abends beginnt sie mit einem Rückblick auf den Tag.
 - **Freie Bausteine:** Text mit Jinja und Markdown, Verlauf (Linie, Fläche, Balken), Anzeige (Ring/Halbkreis), Bild,
   Kamera und Webcam – und **jede Lovelace-Karte**.
 - **Antippen:** Jedes Widget kann schalten, eine Aktion ausführen, eine Seite oder ein Pop-up mit Lovelace-Karte
@@ -222,6 +223,8 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 - **Laufband für Zuhause:** erscheint nur, solange etwas zutrifft – Fenster seit 20 Minuten offen, Waschmaschine
   fertig, Akku unter 15 %, eine Unwetterwarnung. Gruppen fassen zusammen („3 Fenster offen“), ein Tipp auf eine Zeile
   zeigt die Einzelheiten.
+- **Passt nicht zusammen:** Fenster offen, während im selben Raum die Heizung läuft, es regnet oder niemand zu Hause
+  ist – automatisch erkannt. Jede Zeile kann außerdem eigene Bedingungen haben.
 - **Nachrichten-Laufband** über allen Seiten – auf Wunsch gemischt mit dem Band für Zuhause und dem laufenden Lied.
 - Neue Meldungen laufen hinten an – nichts, was man gerade liest, springt.
 
@@ -246,6 +249,8 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 - **Auf den Fernseher:** als Videostream an Apple TV (AirPlay) oder LG webOS – siehe
   [`docs/airplay-apple-tv.md`](docs/airplay-apple-tv.md).
 - **Quer und hoch:** Seiten ordnen sich hochkant von selbst um; jedes Seitenverhältnis ohne Balken.
+- **Schnellmenü** (lange drücken): anhalten, direkt zu jeder Seite springen, stumm, Helligkeit, **Gäste-Modus** –
+  als *privat* markierte Seiten (Kameras, wer wo ist) werden auf allen Displays übersprungen; auch als Schalter in HA.
 - **Nachtmodus** mit gedimmter, wandernder Uhr. **Bedienmodus:** Tippen holt das HA-Dashboard, nach einer Minute geht es zurück.
 - **Steuerbar aus Home Assistant:** Jedes Display ist ein Gerät mit *Seite*, *Pause*, *Nächste Seite*, *Neu laden* und
   *Verbunden* – ideal für Automationen („Auto kommt heim → Seite Energie“).

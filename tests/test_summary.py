@@ -12,3 +12,33 @@ def test_car_on_two_pages_counts_once():
     service = SummaryService.__new__(SummaryService)
     service.hass, service.store = hass, store
     assert service._car() == [{"name": "Auto", "akku_prozent": "75"}]
+
+
+def test_evening_review_lists_today_only():
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    now = dt_util.now().replace(hour=19, minute=0)
+    yesterday = now - timedelta(days=1)
+    doorlog = SimpleNamespace(
+        entries=[
+            {"at": now.replace(hour=14, minute=5).isoformat(), "title": "Klingel", "where": "Haustür"},
+            {"at": yesterday.isoformat(), "title": "Klingel", "where": "Haustür"},
+        ]
+    )
+    events = [
+        {"id": "w", "kind": "info", "entity": "sensor.wama", "to": "fertig", "title": "Wäsche fertig"},
+        {"id": "x", "kind": "info", "entity": "sensor.alt", "to": "fertig", "title": "Alt"},
+    ]
+    states = {
+        "sensor.wama": SimpleNamespace(state="fertig", last_changed=now.replace(hour=16, minute=30)),
+        "sensor.alt": SimpleNamespace(state="fertig", last_changed=yesterday),
+    }
+    service = SummaryService.__new__(SummaryService)
+    service.hass = SimpleNamespace(states=SimpleNamespace(get=states.get))
+    service.store = SimpleNamespace(config={"events": events}, doorlog=doorlog)
+    assert service._review(now) == {
+        "an_der_tuer": [{"um": "14:05", "was": "Klingel", "wo": "Haustür"}],
+        "erledigt": [{"um": "16:30", "was": "Wäsche fertig"}],
+    }

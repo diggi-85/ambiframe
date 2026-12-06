@@ -12,7 +12,8 @@ import { define } from "../widgets/base";
 type FullscreenDoc = Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element };
 type FullscreenEl = HTMLElement & { webkitRequestFullscreen?: () => void };
 type Command =
-  | { command: "hello"; version?: string; paused?: boolean; until?: string | null }
+  | { command: "hello"; version?: string; paused?: boolean; until?: string | null; guest?: boolean }
+  | { command: "guest"; on: boolean }
   | { command: "show_page"; page: string }
   | { command: "next" | "resume" | "reload" }
   | { command: "pause"; until?: string | null }
@@ -225,6 +226,8 @@ class AmbiframeDisplayPanel extends LitElement {
   private reloadTimer?: number;
   /** Pause laut HA – wird an die Anzeige weitergereicht, sobald sie da ist */
   private paused = false;
+  /** Gäste-Modus aus HA (gilt für alle Displays) */
+  private guest = false;
   /** Notfallmodus: automatisch (Grund), aus HA erzwungen oder per ?safe=1 */
   private autoSafe = "";
   private forcedSafe = false;
@@ -414,6 +417,7 @@ class AmbiframeDisplayPanel extends LitElement {
     }
     if (this.hass && this.displayId !== this.connectedTo) this.connectDisplay();
     this.disp?.setPaused(this.paused);
+    this.disp?.setGuest(this.guest);
     this.firePending();
   }
 
@@ -480,8 +484,14 @@ class AmbiframeDisplayPanel extends LitElement {
         this.forcedSafe = !!(cmd as { safe?: boolean }).safe;
         this.paused = !!cmd.paused;
         disp?.setPaused(this.paused);
+        this.guest = !!cmd.guest;
+        disp?.setGuest(this.guest);
         this.checkVersion(cmd.version);
         void this.report();
+        break;
+      case "guest":
+        this.guest = cmd.on;
+        disp?.setGuest(cmd.on);
         break;
       case "show_page":
         disp?.showPage(cmd.page);

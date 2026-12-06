@@ -37,6 +37,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_display_connect,
         ws_display_report,
         ws_display_pause,
+        ws_guest,
         ws_displays_status,
         ws_news,
         ws_news_check,
@@ -213,6 +214,16 @@ def ws_display_pause(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         store.hub.pause(msg["display_id"])
     else:
         store.hub.resume(msg["display_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/guest", vol.Required("on"): bool})
+@callback
+def ws_guest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Gäste-Modus vom Display aus (Schnellmenü) – wie der Schalter in HA, gilt für alle Displays."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    store.hub.set_guest(msg["on"])
     connection.send_result(msg["id"])
 
 

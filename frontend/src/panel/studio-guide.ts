@@ -111,6 +111,7 @@ export const EVENT_GROUPS: { id: string; title: string; keys: string[] }[] = [
     id: "look",
     title: "Darstellung",
     keys: [
+      "action",
       "page",
       "style",
       "mini_layout",

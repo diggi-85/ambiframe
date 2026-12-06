@@ -422,9 +422,55 @@ const musicLines = (hass: Hass | undefined, it: HomeTickerItem): TickerLine[] =>
   return out;
 };
 
+const RAIN = ["rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"];
+
+/**
+ * „Passt nicht zusammen“: offene Fenster/Türen, während im selben Bereich die Heizung läuft, es regnet oder
+ * niemand zu Hause ist. Fenster = binary_sensor mit device_class window/door/opening (oder `entities`).
+ */
+const conflictLines = (hass: Hass | undefined, it: HomeTickerItem, now: number): TickerLine[] => {
+  if (!hass) return [];
+  const checks = it.checks?.length ? it.checks : ["heating", "rain", "away"];
+  const after = Number(it.after ?? 2);
+  const ids = it.entities?.length
+    ? it.entities
+    : Object.keys(hass.states).filter((id) => id.startsWith("binary_sensor.") && ["window", "door", "opening"].includes(String(hass.states[id].attributes.device_class)));
+  const open = ids.filter((id) => !it.exclude?.includes(id) && hass.states[id]?.state === "on" && minutesSince(hass.states[id], now) >= after);
+  if (!open.length) return [];
+  const where = (id: string) => areaOf(hass, id) || nameOfEntity(hass.states[id], id);
+  const rows = (list: string[]) => list.map((id) => ({ name: `${where(id)} · ${nameOfEntity(hass.states[id], id)}`, value: sinceText(minutesSince(hass.states[id], now)) || t("gerade") }));
+  const line = (icon: string, text: string, list: string[]): TickerLine => {
+    const l: TickerLine = { icon: it.icon ?? icon, text, base: text, tone: "warn" };
+    return it.detail === false ? l : { ...l, detail: { title: text, rows: rows(list) } };
+  };
+  const out: TickerLine[] = [];
+  if (checks.includes("heating")) {
+    const heating = Object.keys(hass.states).filter((id) => {
+      const s = hass.states[id];
+      if (!id.startsWith("climate.") || !isAvailable(s)) return false;
+      const a = s.attributes;
+      return a.hvac_action != null ? a.hvac_action === "heating" : s.state === "heat" && Number(a.temperature) > Number(a.current_temperature);
+    });
+    const rooms = new Map<string, string[]>();
+    for (const c of heating) {
+      const area = areaOf(hass, c);
+      const hits = area ? open.filter((id) => areaOf(hass, id) === area) : [];
+      if (area && hits.length) rooms.set(area, [...new Set([...(rooms.get(area) ?? []), ...hits])]);
+    }
+    for (const [area, list] of rooms) out.push(line("mdi:radiator", (it.text || t("{area}: Fenster offen, Heizung läuft")).replace(/\{area\}/g, area), list));
+  }
+  const places = [...new Set(open.map(where))].join(", ");
+  const weather = Object.values(hass.states).find((s) => s.entity_id.startsWith("weather.") && isAvailable(s));
+  if (checks.includes("rain") && weather && RAIN.includes(weather.state)) out.push(line("mdi:weather-pouring", t("Regen – offen: {places}", { places }), open));
+  const persons = Object.values(hass.states).filter((s) => s.entity_id.startsWith("person."));
+  if (checks.includes("away") && persons.length && !persons.some((s) => s.state === "home")) out.push(line("mdi:home-export-outline", t("Niemand zu Hause – offen: {places}", { places }), open));
+  return out;
+};
+
 /** Zeilen einer einzelnen Konfigurationszeile, die jetzt zutreffen */
 const hitLines = (hass: Hass | undefined, it: HomeTickerItem, now: number): TickerLine[] => {
   const withDetail = (l: TickerLine, detail: TickerDetail): TickerLine => (it.detail === false ? l : { ...l, detail });
+  if (it.kind === "conflicts") return conflictLines(hass, it, now);
   if (it.kind === "warnings") return warningLines(hass, it.warn_entities).map((l) => ({ ...l, icon: it.icon ?? l.icon, detail: it.detail === false ? undefined : l.detail }));
   if (it.kind === "batteries") {
     const low = batteryOverview(hass, { threshold: Number(it.below ?? 15), exclude: it.exclude }).low;
@@ -490,6 +536,8 @@ export const tickerLines = (hass: Hass | undefined, items?: HomeTickerItem[], no
   const out: TickerLine[] = [];
   (items ?? []).forEach((it, idx) => {
     if (it.enabled === false || (it.displays?.length && displayId && !it.displays.includes(displayId))) return;
+    // Eigene Kombinationen: Zeile nur, wenn außerdem diese Bedingungen gelten (z. B. Fenster offen UND Heizung an)
+    if (it.show_if?.length && !checkConditions(hass, it.show_if, { display: displayId })) return;
     const lines = hitLines(hass, it, now);
     const hold = Number(it.hold) || 0;
     if (hold > 0) {
