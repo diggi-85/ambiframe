@@ -181,10 +181,6 @@ export const dockStyles = css`
     box-sizing: border-box;
     --af-fs: 0.82;
   }
-  /* Zwei Bänder übereinander wirken als eine Leiste: links ausgerichtet wie die Nachrichten */
-  .hticker.up:not(.run) {
-    justify-content: flex-start;
-  }
   /* Schwebend: abgerundete Karte mit Abstand zum Rand – Material, Rahmen und Schatten aus dem Stil */
   :host([ticker="float"]) .dock {
     left: 18px;

@@ -571,6 +571,27 @@ describe("Wer war an der Tür?", () => {
   });
 });
 
+describe("Mitteilungen (Seite)", () => {
+  it("zeigt die Mitteilungen des Displays zusammengefasst, die neueste groß mit dem Kamerabild", async () => {
+    const hass = hassOf([]);
+    const now = Date.now();
+    const store: Record<string, string> = {};
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => (store[k] = v), clear: () => undefined });
+    localStorage.setItem("ambiframe-history-", JSON.stringify([
+      { id: "bew", kind: "live", title: "Bewegung", at: now - 3600e3 },
+      { id: "bew", kind: "live", title: "Bewegung", at: now - 1800e3 },
+      { id: "klingel", kind: "alarm", title: "Es klingelt", where: "Haustür", at: now - 60e3 },
+    ]));
+    (hass as unknown as Record<string, unknown>).callWS = vi.fn(async () => [{ event: "klingel", title: "Es klingelt", at: new Date(now - 50e3).toISOString(), url: "/api/ambiframe/snapshot/k.jpg?authSig=x" }]);
+    const el = await mount("af-notifications", hass);
+    await vi.waitFor(() => expect(el.shadowRoot!.querySelector(".hero img")).toBeTruthy());
+    expect(el.shadowRoot!.querySelector(".hero img")!.getAttribute("src")).toContain("k.jpg");
+    expect(text(el)).toContain("2×");
+    el.remove();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("Warnungen (NINA alt und neu, DWD)", () => {
   // neue NINA-Integration: Binärsensor nur mit Kennung, Inhalt in eigenen Sensoren desselben Geräts mit derselben Nummer
   const ninaNeu = () => {

@@ -4,7 +4,7 @@ import { css, html, nothing, svg, type PropertyValues } from "lit";
 import { anyIcon, iconSvg } from "../icons";
 import { widgetStyles } from "../styles";
 import type { HassEntity } from "../types";
-import { ago, fmtTime, nameOf, stateOf } from "../util";
+import { ago, fmtTime, mergeHistory, nameOf, readHistory, stateOf, type HistoryEntry } from "../util";
 import { AfTickingWidget, AfWidget, define } from "./base";
 import { allOf, label, listOf, mapFor, tileOf } from "./plus";
 
@@ -674,7 +674,98 @@ class AfDoorlog extends AfTickingWidget {
   }
 }
 
+/**
+ * Mitteilungen als Seite: was auf diesem Display erschienen ist (gleiche Meldungen je Tag zusammengefasst), neueste
+ * groß mit Bild – Kamerabild aus „Wer war an der Tür?“, sonst das Bild der auslösenden Entität.
+ */
+class AfNotifications extends AfDoorlog {
+  static styles = [
+    ...AfDoorlog.styles,
+    css`
+      .hero {
+        display: grid;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .hero .pic {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        max-height: 48cqh;
+        border-radius: var(--af-radius, 14px);
+        object-fit: cover;
+        background: var(--af-surface);
+      }
+      .hero .t {
+        font-size: calc(26px * var(--af-fs, 1));
+        font-weight: 600;
+      }
+      .ph {
+        width: calc(96px * var(--af-fs, 1));
+        aspect-ratio: 4 / 3;
+        border-radius: 8px;
+        background: var(--af-surface);
+        display: grid;
+        place-items: center;
+        color: var(--af-ink-2);
+      }
+      /* Zeichen sind 1em groß (auch HAs ha-icon, im Inline-Stil) – die Schriftgröße bestimmt sie */
+      .ph {
+        font-size: calc(32px * var(--af-fs, 1));
+      }
+      .n {
+        color: var(--af-accent);
+        font-weight: 600;
+      }
+      :host {
+        container-type: size;
+      }
+    `,
+  ];
+
+  private tick?: number;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    // Das Display schreibt die Mitteilungen in den Speicher des Geräts – kurz nachsehen genügt
+    this.tick = window.setInterval(() => this.requestUpdate(), 10e3);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearInterval(this.tick);
+  }
+
+  /** Bild zur Mitteilung: Kamerabild aus der Zeit des Moments, sonst entity_picture des Auslösers */
+  private pictureOf(h: HistoryEntry): string | undefined {
+    const from = (h.first ?? h.at) - 60e3;
+    const shot = this.entries.find((e) => (e.event === h.id || e.title === h.title) && +new Date(e.at) >= from && +new Date(e.at) <= h.at + 120e3);
+    if (shot) return shot.url;
+    const ev = this.ctx?.config?.events?.find((e) => e.id === h.id);
+    return (stateOf(this.hass, ev?.entity)?.attributes.entity_picture as string | undefined) || undefined;
+  }
+
+  render() {
+    const list = mergeHistory(readHistory(this.ctx?.displayId)).slice(0, Number(this.options.max ?? 8));
+    const ic = (h: HistoryEntry) => h.icon ?? (h.kind === "alarm" ? "mdi:doorbell" : h.kind === "live" ? "mdi:cctv" : "mdi:bell-outline");
+    const sub = (h: HistoryEntry) =>
+      html`<div class="s num">${(h.count ?? 1) > 1 ? html`<span class="n">${h.count}×</span> · ` : nothing}${[h.where, `${h.first ? `${fmtTime(new Date(h.first))}–` : ""}${fmtTime(new Date(h.at))}`, ago(new Date(h.at))].filter(Boolean).join(" · ")}</div>`;
+    const thumb = (h: HistoryEntry) => {
+      const pic = this.pictureOf(h);
+      return pic ? html`<img alt="" src=${pic} loading="lazy" />` : html`<div class="ph">${anyIcon(ic(h))}</div>`;
+    };
+    if (!list.length) return html`${label(this.options, t("Mitteilungen"))}<div class="calm">${t("Keine Mitteilungen")}</div>`;
+    const [first, ...rest] = list;
+    const heroPic = this.options.photo !== false ? this.pictureOf(first) : undefined;
+    return html`${label(this.options, t("Mitteilungen"))}
+      ${heroPic ? html`<div class="hero"><img class="pic" alt="" src=${heroPic} /><div><div class="t">${first.title}</div>${sub(first)}</div></div>` : nothing}
+      <ul>
+        ${(heroPic ? rest : list).map((h) => html`<li>${thumb(h)}<div><div class="t">${h.title}</div>${sub(h)}</div></li>`)}
+      </ul>`;
+  }
+}
+
 define("af-doorlog", AfDoorlog);
+define("af-notifications", AfNotifications);
 define("af-map", AfMap);
 define("af-todo", AfTodo);
 define("af-commute", AfCommute);

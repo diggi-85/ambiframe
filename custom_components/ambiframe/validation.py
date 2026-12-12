@@ -245,6 +245,7 @@ PAGE = vol.Schema(
         vol.Optional("css"): cv.string,
         # Privat: im Gäste-Modus nicht zeigen
         vol.Optional("private"): cv.boolean,
+        vol.Optional("kids"): cv.boolean,
         vol.Optional("widgets", default=list): [WIDGET],
     },
     extra=vol.ALLOW_EXTRA,
@@ -265,6 +266,10 @@ EVENT = vol.Schema(
         vol.Optional("camera"): cv.entity_id,
         # großes Bild (Alarm, Vollbild) mit eigenem, meist dem HD-Stream – das kleine bleibt bei „camera“
         vol.Optional("camera_hd"): cv.entity_id,
+        # An der Tür antworten: Schnellantworten aus einer Auswahl-Entität (z. B. Reolink) und eigene Knöpfe
+        vol.Optional("reply_select"): cv.entity_id,
+        vol.Optional("kids"): cv.boolean,
+        vol.Optional("answers"): vol.All(cv.ensure_list, vol.Length(max=6), [ACTION]),
         vol.Optional("title", default=""): cv.string,
         vol.Optional("page"): _ID,
         # Art „control“ (Taste): blättern, anhalten oder zu „page“ springen
@@ -315,6 +320,8 @@ EVENT = vol.Schema(
         vol.Optional("quiet"): vol.Schema({vol.Optional("after"): _TIME, vol.Optional("before"): _TIME}),
         vol.Optional("quiet_action"): vol.In(["mute", "skip"]),
         vol.Optional("only_home"): cv.boolean,
+        # false = nicht in die Mitteilungszentrale
+        vol.Optional("history"): cv.boolean,
         vol.Optional("show_if"): [CONDITION],
         # to: "*" = jede Änderung; bei event.* optional nur diese Ereignistypen
         vol.Optional("event_types"): [cv.string],
@@ -436,6 +443,18 @@ DISPLAY = vol.Schema(
         # Mitteilungszentrale: Verlauf an/aus und wie weit zurück (Stunden)
         vol.Optional("history"): cv.boolean,
         vol.Optional("history_hours"): vol.All(vol.Coerce(int), vol.Range(min=1, max=168)),
+        vol.Optional("history_badge"): cv.boolean,
+        vol.Optional("kids_text_size"): vol.In(TEXT_SIZES),
+        # Selbstheilung: neu laden bei langer Trennung (Minuten, 0 = nie), vollem Speicher, nachts zur Uhrzeit
+        vol.Optional("self_heal"): vol.Schema(
+            {
+                vol.Optional("enabled"): cv.boolean,
+                vol.Optional("offline"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
+                vol.Optional("memory"): cv.boolean,
+                vol.Optional("nightly"): vol.Any("", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")),
+            }
+        ),
+        vol.Optional("history_badge_pos"): vol.In(["top-left", "top-right", "bottom-left", "bottom-right"]),
         # Videostream (Kamera-Entität), gerendert vom Puppet-Add-on – nur auf Abruf
         vol.Optional("stream"): vol.Schema(
             {

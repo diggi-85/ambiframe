@@ -23,7 +23,7 @@ export type Note = { kind: "ok" | "error"; text: string };
 const PALETTE: [string, string[]][] = [
   ["Zeit", ["clock", "date", "dayclock", "analog", "wordclock", "pixel", "countdown", "timer"]],
   ["Wetter und Natur", ["weather", "radar", "sky", "air"]],
-  ["Zuhause", ["rooms", "status", "warnings", "activity", "covers", "vacuum", "batteries", "persons", "map", "pet", "camera", "doorlog"]],
+  ["Zuhause", ["rooms", "status", "warnings", "activity", "covers", "vacuum", "batteries", "persons", "map", "pet", "camera", "doorlog", "notifications"]],
   ["Energie und Auto", ["power", "price", "consumers", "balance", "appliances", "car", "commute"]],
   ["Alltag", ["today", "agenda", "calendar", "waste", "todo", "board", "departures", "qr", "job"]],
   ["Medien und Inhalte", ["media", "news", "newsvideo", "daily", "summary", "infoline", "image", "text"]],
@@ -300,7 +300,7 @@ export class AfPageEditor extends LitElement {
   }
 
   /** Seite aus Vorlage oder Import anlegen (neue ID, in die Wiedergabe des aktuellen Displays) */
-  private importPage(src: Partial<PageConfig>, name?: string): void {
+  importPage(src: Partial<PageConfig>, name?: string): void {
     if (!Array.isArray(src.widgets)) {
       this.message = { kind: "error", text: t("Keine Seite erkannt (es fehlen „widgets“).") };
       return;
@@ -748,7 +748,8 @@ export class AfPageEditor extends LitElement {
           @select=${this.onSelect}
           @move=${this.onMove}
         ></af-canvas>
-        <h4>${t("Widget hinzufügen")}</h4>
+        <details class="sect add" ?open=${!this.page?.widgets.length || !!this.find}>
+        <summary>+ ${t("Widget hinzufügen")}</summary>
         <input
           class="find"
           type="search"
@@ -795,6 +796,7 @@ export class AfPageEditor extends LitElement {
               )}
             </div>`
           : nothing}
+        </details>
         <div class="hint keys">${t("Ziehen zum Verschieben · Punkt unten rechts zum Vergrößern · Pfeiltasten verschieben, mit ⇧ Größe · ⇧/⌘-Klick wählt mehrere · ⌘C/⌘V kopiert und fügt ein · ⌫ löscht · ⌘D dupliziert · ⌘Z rückgängig")}</div>
       </section>
       <aside class="inspector">
@@ -842,15 +844,17 @@ export class AfPageEditor extends LitElement {
               ${this.form(ALIGN_FIELDS, w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
               <h4>${t("Einstellungen")}</h4>
               ${this.form(WIDGET_FIELDS[w.type] ?? [], w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
-              ${this.advanced
-                ? html`<h4>${t("Sichtbarkeit")}</h4>
+              <details class="sect" ?open=${!!w.show_if?.length}>
+              <summary>${t("Sichtbarkeit")}<small>${w.show_if?.length ? t("{n} Bedingungen", { n: w.show_if.length }) : t("immer")}</small></summary>
               ${this.form(
                 [{ key: "show_if", label: "Nur anzeigen wenn …", type: "conditions" }],
                 { show_if: w.show_if },
                 (v) => this.updateWidget((x) => (x.show_if = v.show_if ?? []), `if-${w.id}`),
                 `if-${w.id}`,
               )}
-              <h4>${t("Darstellung")}</h4>
+              </details>
+              <details class="sect">
+              <summary>${t("Darstellung")}<small>${w.look && Object.keys(w.look).length ? t("angepasst") : t("wie die Seite")}</small></summary>
               ${this.form(
                 WIDGET_LOOK_FIELDS,
                 { look: w.look },
@@ -861,7 +865,9 @@ export class AfPageEditor extends LitElement {
                   }, `look-${w.id}`),
                 `look-${w.id}`,
               )}
-              <h4>${t("Antippen")}</h4>
+              </details>
+              <details class="sect">
+              <summary>${t("Antippen")}<small>${w.tap_action?.action || w.hold_action?.action ? t("eigene Aktion") : t("Standard")}</small></summary>
               ${this.form(
                 ACTION_FORM,
                 { tap_action: w.tap_action, hold_action: w.hold_action },
@@ -873,8 +879,8 @@ export class AfPageEditor extends LitElement {
                     }
                   }, `act-${w.id}`),
                 `act-${w.id}`,
-              )}`
-                : html`<p class="hint">${t("Bedingungen, Darstellung und Aktionen beim Antippen gibt es im Modus „Erweitert“ (oben rechts).")}</p>`}`
+              )}
+              </details>`
           : this.page
             ? html`<div class="head">
                   <span>${t("Seite")}</span>
@@ -899,6 +905,40 @@ export class AfPageEditor extends LitElement {
   }
 
   static styles = css`
+    details.sect {
+      border-top: 1px solid var(--divider-color, rgba(127, 127, 127, 0.2));
+      margin-top: 8px;
+    }
+    details.sect > summary {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 12px 0;
+      min-height: 24px;
+      font-weight: 600;
+      cursor: pointer;
+      list-style: none;
+    }
+    details.sect > summary::before {
+      content: "›";
+      display: inline-block;
+      width: 10px;
+      transition: transform 0.15s;
+    }
+    details.sect[open] > summary::before {
+      transform: rotate(90deg);
+    }
+    /* Tastenkürzel nur, wo es eine Tastatur gibt */
+    @media (hover: none) {
+      .hint.keys {
+        display: none;
+      }
+    }
+    details.sect > summary small {
+      margin-left: auto;
+      font-weight: 400;
+      color: var(--secondary-text-color);
+    }
     :host {
       display: block;
       color: var(--primary-text-color, #eee);

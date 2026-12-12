@@ -108,6 +108,9 @@
       },
       "tv": {
         "name": "Op de tv"
+      },
+      "kids": {
+        "name": "Kindermodus"
       }
     },
     "camera": {

@@ -6,14 +6,16 @@ import { LitElement, css, html, nothing } from "lit";
 import "../display/display";
 import type { AfDisplay } from "../display/display";
 import "../display/safe";
+import { deviceHealth, healthLog, logHealth, memoryUse } from "../display/health";
 import type { Hass, AmbiframeConfig } from "../types";
 import { define } from "../widgets/base";
 
 type FullscreenDoc = Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element };
 type FullscreenEl = HTMLElement & { webkitRequestFullscreen?: () => void };
 type Command =
-  | { command: "hello"; version?: string; paused?: boolean; until?: string | null; guest?: boolean }
+  | { command: "hello"; version?: string; paused?: boolean; until?: string | null; guest?: boolean; kids?: boolean }
   | { command: "guest"; on: boolean }
+  | { command: "kids"; on: boolean }
   | { command: "show_page"; page: string }
   | { command: "next" | "resume" | "reload" }
   | { command: "pause"; until?: string | null }
@@ -30,6 +32,10 @@ const CRASH_WINDOW_MS = 2 * 60e3;
 const SAFE_RETRY_MS = 15 * 60e3;
 /** So lange ohne sichtbare Seite → Notfallmodus */
 const NO_PAGE_MS = 90e3;
+/** Selbstheilung: höchstens so oft neu laden in diesem Zeitraum – sonst Schleife */
+const HEAL_MAX = 3;
+const HEAL_WINDOW_MS = 30 * 60e3;
+const HEAL_REASON = "ambiframe-heal-reason";
 
 /**
  * Display und Stream-Modus aus der Adresse: ?display=küche&stream=1 – oder als Pfad /ambiframe-display/küche/stream
@@ -183,6 +189,12 @@ class AmbiframeDisplayPanel extends LitElement {
       text-align: center;
       background: radial-gradient(ellipse 70% 60% at 50% 30%, #1d1c19, #0a0a0a);
     }
+    .pick .code {
+      font-size: 56px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      font-variant-numeric: tabular-nums;
+    }
     .pick h1 {
       margin: 0;
       font-weight: 300;
@@ -228,6 +240,7 @@ class AmbiframeDisplayPanel extends LitElement {
   private paused = false;
   /** Gäste-Modus aus HA (gilt für alle Displays) */
   private guest = false;
+  private kids = false;
   /** Notfallmodus: automatisch (Grund), aus HA erzwungen oder per ?safe=1 */
   private autoSafe = "";
   private forcedSafe = false;
@@ -254,6 +267,7 @@ class AmbiframeDisplayPanel extends LitElement {
   private enterSafe(reason: string, retryMs = SAFE_RETRY_MS): void {
     if (this.autoSafe) return;
     this.autoSafe = reason;
+    logHealth("safe", reason);
     void this.report();
     clearTimeout(this.safeTimer);
     this.safeTimer = window.setTimeout(() => this.leaveSafe(), retryMs);
@@ -272,6 +286,7 @@ class AmbiframeDisplayPanel extends LitElement {
     const err = "reason" in e ? e.reason : e.error;
     const where = `${"filename" in e ? e.filename : ""} ${(err as Error)?.stack ?? ""}`;
     if (!/ambiframe/i.test(where)) return;
+    logHealth("error", String((err as Error)?.message ?? ("message" in e ? e.message : err) ?? "Fehler"));
     const now = Date.now();
     this.errors = [...this.errors.filter((t) => now - t < CRASH_WINDOW_MS), now];
     if (this.errors.length >= CRASH_ERRORS && !this.safeReason) this.enterSafe("Anzeigefehler");
@@ -308,6 +323,52 @@ class AmbiframeDisplayPanel extends LitElement {
     window.addEventListener("error", this.onError);
     window.addEventListener("unhandledrejection", this.onError);
     this.watchTimer = window.setInterval(this.watchPage, 15e3);
+    this.healTimer = window.setInterval(this.heal, 60e3);
+    let reason = "";
+    try {
+      reason = sessionStorage.getItem(HEAL_REASON) ?? "";
+      sessionStorage.removeItem(HEAL_REASON);
+    } catch {
+      /* privates Fenster */
+    }
+    logHealth("start", reason ? `Neu gestartet: ${reason}` : "Gestartet");
+  }
+
+  private healTimer?: number;
+  private offlineSince = 0;
+
+  /**
+   * Selbstheilung (display.self_heal, Standard an): Verbindung zu HA lange weg, Speicher fast voll, nächtlicher
+   * Neustart. Lädt nur neu, wenn HA erreichbar ist (sonst bliebe eine Fehlerseite stehen), und höchstens HEAL_MAX-mal
+   * in HEAL_WINDOW_MS.
+   */
+  private heal = (): void => {
+    const cfg = this.config?.displays.find((d) => d.id === this.displayId)?.self_heal;
+    if (cfg?.enabled === false || this.streamMode) return;
+    const now = Date.now();
+    const connected = (this.hass?.connection as unknown as { connected?: boolean } | undefined)?.connected !== false;
+    this.offlineSince = connected ? 0 : this.offlineSince || now;
+    const offlineMin = Number(cfg?.offline ?? 5);
+    let reason = "";
+    if (offlineMin > 0 && this.offlineSince && now - this.offlineSince > offlineMin * 60e3) reason = t("Verbindung zu Home Assistant verloren");
+    else if (cfg?.memory !== false && (memoryUse() ?? 0) > 0.85) reason = t("Speicher fast voll");
+    else if (cfg?.nightly && new Date().toTimeString().slice(0, 5) === cfg.nightly && performance.now() > 3600e3) reason = t("Nächtlicher Neustart");
+    if (reason) void this.healReload(reason);
+  };
+
+  private async healReload(reason: string): Promise<void> {
+    const recent = healthLog().filter((l) => l.kind === "heal" && Date.now() - l.at < HEAL_WINDOW_MS).length;
+    if (recent >= HEAL_MAX) return;
+    // Nur wenn HA antwortet – ein Neuladen ohne Server ließe eine Fehlerseite ohne Rückweg stehen
+    const up = await fetch("/ambiframe_static/version.json", { cache: "no-store" }).then((r) => r.ok, () => false);
+    if (!up) return;
+    logHealth("heal", reason);
+    try {
+      sessionStorage.setItem(HEAL_REASON, reason);
+    } catch {
+      /* privates Fenster */
+    }
+    this.reloadWhenIdle();
   }
 
   disconnectedCallback(): void {
@@ -321,6 +382,7 @@ class AmbiframeDisplayPanel extends LitElement {
     window.removeEventListener("error", this.onError);
     window.removeEventListener("unhandledrejection", this.onError);
     clearInterval(this.watchTimer);
+    clearInterval(this.healTimer);
     clearTimeout(this.safeTimer);
     void this.unsub?.then((u) => u?.());
     this.unsub = undefined;
@@ -377,6 +439,20 @@ class AmbiframeDisplayPanel extends LitElement {
     return ids[0];
   }
 
+  /** Kopplungscode für die Display-Auswahl – im Studio eingeben, dann wählt HA das Display */
+  private pairCode = String(Math.floor(1000 + Math.random() * 9000));
+  private pairUnsub?: Promise<() => void>;
+
+  private waitForPair(): void {
+    if (this.pairUnsub || !this.hass?.connection?.subscribeMessage) return;
+    this.pairUnsub = this.hass.connection.subscribeMessage<{ display_id: string }>((m) => {
+      void this.pairUnsub?.then((u) => u()).catch(() => undefined);
+      this.pairUnsub = undefined;
+      if (this.config?.displays.some((d) => d.id === m.display_id)) this.choose(m.display_id);
+    }, { type: "ambiframe/pair/wait", code: this.pairCode });
+    this.pairUnsub.catch(() => (this.pairUnsub = undefined));
+  }
+
   private choose(id: string): void {
     local.set("ambiframe-display", id);
     const url = new URL(location.href);
@@ -418,6 +494,7 @@ class AmbiframeDisplayPanel extends LitElement {
     if (this.hass && this.displayId !== this.connectedTo) this.connectDisplay();
     this.disp?.setPaused(this.paused);
     this.disp?.setGuest(this.guest);
+    this.disp?.setKids(this.kids);
     this.firePending();
   }
 
@@ -458,16 +535,23 @@ class AmbiframeDisplayPanel extends LitElement {
   /** Herzschlag: aktuelle Seite und ob der Bildschirm aus ist; die Antwort enthält die installierte Version. */
   private async report(): Promise<void> {
     if (!this.hass || !this.connectedTo) return;
+    const msg = {
+      type: "ambiframe/display/report",
+      display_id: this.connectedTo,
+      client_id: CLIENT_ID,
+      page: this.disp?.currentPageId ?? null,
+      hidden: document.hidden,
+      version: VERSION,
+      safe: this.safeReason || null,
+    };
     try {
-      const res = await this.hass.callWS<{ version?: string }>({
-        type: "ambiframe/display/report",
-        display_id: this.connectedTo,
-        client_id: CLIENT_ID,
-        page: this.disp?.currentPageId ?? null,
-        hidden: document.hidden,
-        version: VERSION,
-        safe: this.safeReason || null,
-      });
+      let res: { version?: string } | undefined;
+      try {
+        res = await this.hass.callWS<{ version?: string }>({ ...msg, health: await deviceHealth() });
+      } catch {
+        // Älterer Server (z. B. nach Update noch nicht neu gestartet) kennt „health“ nicht – der Herzschlag muss trotzdem ankommen
+        res = await this.hass.callWS<{ version?: string }>(msg);
+      }
       this.checkVersion(res?.version);
     } catch {
       /* nächster Versuch beim nächsten Herzschlag */
@@ -486,12 +570,18 @@ class AmbiframeDisplayPanel extends LitElement {
         disp?.setPaused(this.paused);
         this.guest = !!cmd.guest;
         disp?.setGuest(this.guest);
+        this.kids = !!cmd.kids;
+        disp?.setKids(this.kids);
         this.checkVersion(cmd.version);
         void this.report();
         break;
       case "guest":
         this.guest = cmd.on;
         disp?.setGuest(cmd.on);
+        break;
+      case "kids":
+        this.kids = cmd.on;
+        disp?.setKids(cmd.on);
         break;
       case "show_page":
         disp?.showPage(cmd.page);
@@ -568,6 +658,7 @@ class AmbiframeDisplayPanel extends LitElement {
   }
 
   render() {
+    if (this.config && !this.displayId) this.waitForPair();
     setLang(resolveLang(effectiveConfig(this.config, this.displayId)?.design.language, this.hass?.language));
     if (this.safeReason) return html`<af-safe .hass=${this.hass} .reason=${this.safeReason} .weather=${this.safeWeather}></af-safe>`;
     if (this.error) return html`<div class="error">${this.error}</div>`;
@@ -576,6 +667,8 @@ class AmbiframeDisplayPanel extends LitElement {
         <h1>${t("Welches Display ist das?")}</h1>
         <p>${t("Die Wahl wird auf diesem Gerät gespeichert.")}</p>
         <div class="list">${this.config.displays.map((d) => html`<button @click=${() => this.choose(d.id)}>${d.name}</button>`)}</div>
+        <p>${t("Oder im Studio unter „Gerät verbinden“ diesen Code eingeben:")}</p>
+        <div class="code">${this.pairCode}</div>
       </div>`;
     }
     return html`${this.hint ? html`<div class="hint">${t("Einmal tippen für Vollbild")}</div>` : nothing}

@@ -108,6 +108,9 @@
       },
       "tv": {
         "name": "On TV"
+      },
+      "kids": {
+        "name": "Kids mode"
       }
     },
     "camera": {

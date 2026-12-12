@@ -1,0 +1,8 @@
+{
+  "items": [
+    { "file": "kinder.yaml", "kind": "page", "name": "Für Kinder", "description": "Analoge Uhr zum Uhrlesen-Lernen, Tagesuhr und Wetter – im Kinder-Modus sichtbar.", "author": "Ambiframe" },
+    { "file": "mitteilungen.yaml", "kind": "page", "name": "Mitteilungen", "description": "Die letzten Meldungen aller Displays mit Kamerabild.", "author": "Ambiframe" },
+    { "file": "fjord.yaml", "kind": "style", "name": "Fjord", "description": "Ruhiger Stil mit kühlem Nordisch-Blau, große Uhr.", "author": "Ambiframe" },
+    { "file": "waesche-fertig.yaml", "kind": "moment", "name": "Wäsche fertig", "description": "Kurze Meldung, wenn die Waschmaschine fertig ist – Auslöser danach auf deine Steckdose setzen.", "author": "Ambiframe" }
+  ]
+}

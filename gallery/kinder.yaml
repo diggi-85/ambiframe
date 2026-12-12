@@ -1,0 +1,10 @@
+ambiframe_page:
+  name: Für Kinder
+  duration: 45
+  kids: true
+  background: { type: none }
+  palette: normal
+  widgets:
+    - { id: uhr, type: analog, x: 0, y: 0, w: 6, h: 8, options: {} }
+    - { id: tag, type: dayclock, x: 6, y: 0, w: 6, h: 4, options: {} }
+    - { id: wetter, type: weather, x: 6, y: 4, w: 6, h: 4, options: { entity: weather.home } }

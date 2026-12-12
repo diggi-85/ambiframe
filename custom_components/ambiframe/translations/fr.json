@@ -108,6 +108,9 @@
       },
       "tv": {
         "name": "Sur la télévision"
+      },
+      "kids": {
+        "name": "Mode enfants"
       }
     },
     "camera": {

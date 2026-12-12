@@ -28,6 +28,7 @@ from .icloud import ICloudAlbum
 from .photosources import PhotoSources
 from .routes import RouteService
 from .doorlog import DoorLog
+from .history import History
 from .news import NewsService
 from .summary import SummaryService
 from .validation import validate_config
@@ -79,6 +80,7 @@ class AmbiframeStore:
         self.photo_sources = PhotoSources(hass)
         self.routes = RouteService(hass)
         self.doorlog = DoorLog(hass, self)
+        self.history = History(hass, lambda: self.config)
         self.summarizer = SummaryService(hass, self)
 
     async def async_load(self) -> None:
@@ -86,6 +88,7 @@ class AmbiframeStore:
         data = await self._store.async_load()
         self.previous = await self._previous.async_load()
         await self.fully.async_load()
+        await self.history.async_load()
         if data is None:
             data = validate_config(build_default_config(self.hass))
             await self._store.async_save(data)

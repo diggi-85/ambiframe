@@ -17,7 +17,7 @@ from . import AmbiframeConfigEntry
 from .airplay import SIGNAL_AIRPLAY, async_cast_display
 from .const import SIGNAL_CONFIG_UPDATED
 from .entity import AmbiframeEntity, async_setup_display_entities, display_device, hub_device
-from .hub import SIGNAL_GUEST, DisplayHub
+from .hub import SIGNAL_GUEST, SIGNAL_KIDS, DisplayHub
 from .store import AmbiframeStore
 from .stream import stream_resolutions
 
@@ -31,7 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry, as
     )
 
     store = entry.runtime_data
-    async_add_entities([GuestSwitch(store.hub)])
+    async_add_entities([GuestSwitch(store.hub), KidsSwitch(store.hub)])
     tv_switches: dict[str, TvSwitch] = {}
 
     @callback
@@ -165,3 +165,32 @@ class GuestSwitch(SwitchEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.hub.set_guest(False)
+
+
+class KidsSwitch(SwitchEntity, RestoreEntity):
+    """Kinder-Modus für alle Displays: nur Seiten „Für Kinder“, keine Kamera-Momente außer der Klingel. Übersteht einen Neustart von HA."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "kids"
+    _attr_unique_id = "ambiframe_kids"
+    _attr_icon = "mdi:teddy-bear"
+
+    def __init__(self, hub: DisplayHub) -> None:
+        self.hub = hub
+        self._attr_device_info = hub_device()
+
+    @property
+    def is_on(self) -> bool:
+        return self.hub.kids
+
+    async def async_added_to_hass(self) -> None:
+        if (last := await self.async_get_last_state()) is not None and last.state == "on":
+            self.hub.set_kids(True)
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_KIDS, self.async_write_ha_state))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self.hub.set_kids(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self.hub.set_kids(False)

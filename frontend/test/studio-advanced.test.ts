@@ -221,20 +221,30 @@ describe("Studio: Wiedergabe sortieren", () => {
   });
 });
 
-describe("Studio: Hinweis auf „Erweitert“", () => {
-  it("zeigt, wie viele Einstellungen verborgen sind, und schaltet sie mit einem Klick ein", async () => {
+describe("Studio: „Mehr“ im Formular", () => {
+  it("zeigt wenige Felder, Eingestelltes immer, den Rest unter „Mehr“ – und lange Hilfe erst über (i)", async () => {
     const { el } = await mount();
     el.setAdvanced(false);
     el.openDisplay("kueche");
     el.step = "technik";
     await el.updateComplete;
-    const more = el.shadowRoot!.querySelector("button.more") as HTMLButtonElement;
-    expect(more.textContent).toMatch(/\d/);
+    const form = [...el.shadowRoot!.querySelectorAll("af-form")].find((f) => (f as El).fields.length > 8) as El;
+    await form.updateComplete;
+    const shown = () => form.shadowRoot!.querySelectorAll(".field").length;
+    const before = shown();
+    expect(before).toBeLessThanOrEqual(6 + Object.keys(form.value).length);
+    const more = form.shadowRoot!.querySelector("button.morebtn") as HTMLButtonElement;
+    expect(more.textContent).toMatch(/\+\d/);
     more.click();
-    await el.updateComplete;
-    expect(el.advanced).toBe(true);
-    expect(el.shadowRoot!.querySelector("button.more")).toBeNull();
-    el.setAdvanced(false);
+    await form.updateComplete;
+    expect(shown()).toBeGreaterThan(before);
+    const info = form.shadowRoot!.querySelector("button.info") as HTMLButtonElement | null;
+    if (info) {
+      const helps = form.shadowRoot!.querySelectorAll(".help").length;
+      info.click();
+      await form.updateComplete;
+      expect(form.shadowRoot!.querySelectorAll(".help").length).toBe(helps + 1);
+    }
   });
 });
 

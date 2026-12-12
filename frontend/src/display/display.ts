@@ -5,12 +5,12 @@ import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { ForecastStore, PhotoProvider, preload, tallPhoto, type DisplayContext } from "../data";
 import { fontStack } from "../fonts";
-import { MDI_MAP, iconSvg } from "../icons";
+import { MDI_MAP, anyIcon, iconSvg } from "../icons";
 import { THEME_DEFS, digitFace, normalizeTheme, seasonTheme, stillStyles, themeTokens, PALETTES, dayHue, airOf, withAir, motionOf, motionVars, tickerLookOf, haThemeLook, haThemeName } from "../styles";
 import type { CardStyle, DisplayConfig, EventConfig, Hass, HassEntity, PageConfig, Photo, TapAction, TransitionConfig, AmbiframeConfig, WidgetConfig } from "../types";
 import { triggered } from "../events";
 import { playSound, stopSound } from "../sound";
-import { checkCondition, checkConditions, customStyle, duration, effectiveConfig, fmt, fmtTime, type TickerDetail } from "../util";
+import { checkCondition, checkConditions, customStyle, duration, effectiveConfig, fmt, fmtTime, mergeHistory, type HistoryEntry, type TickerDetail } from "../util";
 import { define } from "../widgets/base";
 import "../widgets/media";
 import { BASE, gridFor, layoutOf, type Grid, type Orientation, type Pos } from "./grid";
@@ -96,15 +96,6 @@ interface Chip {
   at: Date;
   /** Zeitpunkt (ms), ab dem die Erinnerung verschwindet; fehlt = bis angetippt */
   until?: number;
-}
-/** Eintrag der Mitteilungszentrale (was auf diesem Display erschienen ist) */
-interface HistoryEntry {
-  id: string;
-  kind: string;
-  icon?: string;
-  title: string;
-  where?: string;
-  at: number;
 }
 /** Ein Ereignis zeigt eine Seite anstelle der Wiedergabeliste. */
 interface Takeover {
@@ -284,6 +275,7 @@ export class AfDisplay extends LitElement {
     chips: { state: true },
     chipsOpen: { state: true },
     historyOpen: { state: true },
+    historyFilter: { state: true },
     controlOpen: { state: true },
     controlLeft: { state: true },
     popup: { state: true },
@@ -366,6 +358,7 @@ export class AfDisplay extends LitElement {
   private history: HistoryEntry[] = [];
   private historyLoaded = "";
   private historyOpen = false;
+  private historyFilter: "all" | "door" | "camera" | "info" = "all";
   private historyTimer?: number;
   private chipsTimer?: number;
   /** Mini-Karte: aktueller Titel (Ereignis|Titel) und seit wann er gezeigt wird; ob sie gerade zu sehen ist */
@@ -379,6 +372,7 @@ export class AfDisplay extends LitElement {
   private menuPages = false;
   /** Gäste-Modus (aus HA, für alle Displays): private Seiten werden übersprungen */
   private guest = false;
+  private kids = false;
   private menuTimer?: number;
   private pressTimer?: number;
   private pressAt?: { x: number; y: number };
@@ -455,6 +449,8 @@ export class AfDisplay extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.resize?.disconnect();
+    void this.historyUnsub?.then((u) => u()).catch(() => undefined);
+    this.historyUnsub = undefined;
     for (const t of [this.menuTimer, this.pressTimer, this.rotationTimer, this.alarmTimer, this.pipTimer, this.noticeTimer, this.takeoverTimer, this.mediaTimer, this.mediaQueue, this.popupTimer, this.tickerDetailTimer, this.toastTimer]) clearTimeout(t);
     for (const t of [this.shiftTimer, this.controlTimer, this.mediaTicker, this.mediaPoll, this.miniTicker, this.ringTimer]) clearInterval(t);
   }
@@ -618,6 +614,7 @@ export class AfDisplay extends LitElement {
 
   protected updated(): void {
     this.updateScreenOff();
+    this.subscribeHistory();
     // Höhe der Laufbänder unten – Bildunterschriften der Seite rücken darüber
     const look = this.eink ? "bar" : tickerLookOf(this.theme, this.display?.design?.ticker_look ?? this.config?.design.ticker_look);
     this.dock.afterUpdate(look);
@@ -631,7 +628,7 @@ export class AfDisplay extends LitElement {
     const c = { ...ht.colors, ...(design?.accent && { accent: design.accent }), ...PALETTES[design?.palette ?? ""]?.[this.mode], ...design?.colors?.[this.mode] };
     const mix = (color: string | undefined, pct: number) => (color ? `color-mix(in srgb, ${color} ${pct}%, transparent)` : undefined);
     // Lesbarkeit: kleinere Texte größer, gedämpfte Schrift kräftiger (Display vor Design)
-    const size = this.display?.text_size ?? design?.text_size ?? "normal";
+    const size = (this.kids && this.display?.kids_text_size) || (this.display?.text_size ?? design?.text_size ?? "normal");
     set("--af-fs", size === "large" ? "1.15" : size === "xlarge" ? "1.3" : size === "far" ? "1.6" : undefined);
     // aus der Ferne: Kleingedrucktes entfällt (widgetStyles) · Zahlen und Balken ohne Bewegung, wenn abgeschaltet
     set("--af-far", size === "far" ? "1" : undefined);
@@ -795,7 +792,7 @@ export class AfDisplay extends LitElement {
       this.idx = (((this.idx < 0 && dir < 0 ? 0 : this.idx) + dir) % list.length + list.length) % list.length;
       const item = list[this.idx];
       const page = this.pageById(item.page);
-      if (page && !(this.guest && page.private) && checkConditions(this.hass, item.show_if, where) && checkConditions(this.hass, page.show_if, where)) {
+      if (page && this.pageAllowed(page) && checkConditions(this.hass, item.show_if, where) && checkConditions(this.hass, page.show_if, where)) {
         void this.show(page, dir < 0);
         if (this.paused) this.pausedPage = page.id;
         else this.rotationTimer = window.setTimeout(() => this.next(), hold !== undefined ? hold * 1000 * this.speed : this.pageMs(page, item.duration));
@@ -831,6 +828,21 @@ export class AfDisplay extends LitElement {
     void this.show(page);
     if (this.paused) this.pausedPage = id;
     else this.rotationTimer = window.setTimeout(() => this.next(), this.pageMs(page, i >= 0 ? list[i].duration : undefined));
+  }
+
+  /** Gäste- und Kinder-Modus: private Seiten nie; im Kinder-Modus nur Seiten „Für Kinder“, falls es welche gibt */
+  private pageAllowed(page: PageConfig): boolean {
+    if ((this.guest || this.kids) && page.private) return false;
+    return !this.kids || page.kids === true || !this.config?.pages.some((p) => p.kids);
+  }
+
+  /** Kinder-Modus an/aus (Befehl aus HA) */
+  setKids(on: boolean): void {
+    if (on === this.kids) return;
+    this.kids = on;
+    this.requestUpdate();
+    const cur = this.pageById(this.currentPageId);
+    if (on && cur && !this.pageAllowed(cur) && !this.fixedPage) this.next();
   }
 
   /** Gäste-Modus an/aus (Befehl aus HA). Steht gerade eine private Seite, geht es gleich weiter. */
@@ -980,7 +992,9 @@ export class AfDisplay extends LitElement {
     if (!checkConditions(this.hass, ev.show_if, { display: this.display?.id, orientation: this.orient })) return;
     if (ev.kind === "control") return this.control(ev);
     // Gäste-Modus: auch Momente holen keine private Seite
-    if (ev.kind === "page" && this.guest && this.pageById(ev.page)?.private) return;
+    if (ev.kind === "page" && ev.page && this.pageById(ev.page) && !this.pageAllowed(this.pageById(ev.page)!)) return;
+    // Kinder-Modus: Kamera-Momente nur, wenn so eingestellt – die Klingel (alarm) bleibt
+    if (this.kids && (ev.kids ?? ev.kind !== "live") === false) return;
     const quiet = this.inQuiet(ev);
     if (quiet && ev.quiet_action === "skip") return;
     const allowedAtNight = ev.at_night ?? ev.kind === "alarm";
@@ -1111,7 +1125,7 @@ export class AfDisplay extends LitElement {
     const e = this.effect;
     if (!e) return nothing;
     const title = e.ev.title ?? "";
-    return html`<div class="effect" @click=${() => ((this.effect = undefined), this.requestUpdate())}>
+    return html`<div class="effect ${title ? "titled" : ""}" @click=${() => ((this.effect = undefined), this.requestUpdate())}>
       <af-ambient .type=${e.ev.effect ?? "confetti"} .strength=${3} .speed=${"normal"}></af-ambient>
       ${title ? html`<div class="effect-title display">${title}${e.ev.where ? html`<small>${e.ev.where}</small>` : nothing}</div>` : nothing}
     </div>`;
@@ -1409,6 +1423,15 @@ export class AfDisplay extends LitElement {
     </div>`;
   }
 
+  /** Glocke mit Zahl der neuen Mitteilungen oben links – Antippen öffnet die Mitteilungszentrale */
+  private renderBadge() {
+    if (this.preview || this.alarm || this.historyOpen || this.display?.history === false || this.display?.history_badge === false) return nothing;
+    const n = this.unread;
+    // keyed: bei jeder neuen Mitteilung entsteht die Glocke neu – so schwingt sie einmal kurz an
+    const pos = this.display?.history_badge_pos ?? "top-left";
+    return n ? keyed(n, html`<button class="hbadge ${pos}" data-history="1" aria-label=${t("Mitteilungen")}>${icon("bell")}<span class="num">${n > 99 ? "99+" : n}</span></button>`) : nothing;
+  }
+
   private renderChips() {
     if (!this.chips.length || this.alarm) return nothing;
     const chip = (c: Chip) => html`<div class="chip" data-id=${c.id}>${icon(c.icon)}<span>${c.text}</span><span class="faint num">${fmtTime(c.at)}</span></div>`;
@@ -1466,8 +1489,31 @@ export class AfDisplay extends LitElement {
     return `ambiframe-history-${this.display?.id ?? ""}`;
   }
 
+  /** HA führt die Mitteilungen für alle Displays (ab 1.1) – abonnieren und in den Gerätespeicher spiegeln */
+  private historyUnsub?: Promise<() => void>;
+  /** true, sobald HA die gemeinsame Liste geschickt hat – dann meldet das Display nur noch an HA */
+  private sharedHistory = false;
+
+  private subscribeHistory(): void {
+    if (this.historyUnsub || this.preview || !this.display || !this.hass?.connection?.subscribeMessage) return;
+    this.historyUnsub = this.hass.connection.subscribeMessage<{ entries: HistoryEntry[]; seen: number }>(
+      (m) => {
+        this.sharedHistory = true;
+        this.history = m.entries;
+        this.historyLoaded = this.historyKey;
+        writeLocal(this.historyKey, JSON.stringify(m.entries));
+        writeLocal(this.seenKey, String(m.seen));
+        this.requestUpdate();
+      },
+      { type: "ambiframe/history/subscribe" },
+    );
+    // Ältere HA-Seite ohne den Befehl: beim Gerätespeicher bleiben
+    this.historyUnsub.catch(() => undefined);
+  }
+
   /** Bisherige Mitteilungen dieses Displays (überlebt ein Neuladen), nur innerhalb von history_hours */
   private loadHistory(): HistoryEntry[] {
+    if (this.sharedHistory) return this.history;
     if (this.historyLoaded === this.historyKey) return this.history;
     this.historyLoaded = this.historyKey;
     try {
@@ -1480,23 +1526,56 @@ export class AfDisplay extends LitElement {
 
   private pruneHistory(): HistoryEntry[] {
     const since = Date.now() - (this.display?.history_hours ?? 24) * 3600e3;
-    this.history = this.history.filter((h) => h.at >= since).slice(-100);
+    // Alarme (Klingel) bleiben immer; von allem anderen die neuesten 100 – Bewegung verdrängt die Klingel nicht mehr
+    const minor = this.history.filter((h) => h.at >= since && h.kind !== "alarm").slice(-100);
+    this.history = this.history.filter((h) => h.at >= since && (h.kind === "alarm" || minor.includes(h))).slice(-300);
     return this.history;
+  }
+
+  private get seenKey(): string {
+    return `${this.historyKey}-seen`;
+  }
+
+  /** Einträge seit dem letzten Öffnen der Mitteilungszentrale */
+  private get unread(): number {
+    const seen = Number(readLocal(this.seenKey) ?? 0);
+    return this.loadHistory().filter((h) => h.at > seen).length;
   }
 
   /** Ereignis in den Verlauf schreiben (nicht in Vorschauen, nicht bei abgeschaltetem Verlauf) */
   private remember(ev: EventConfig): void {
-    if (this.preview || this.display?.history === false) return;
+    if (this.preview || this.display?.history === false || ev.history === false) return;
+    if (this.sharedHistory && this.display) {
+      // HA fasst zusammen (auch dieselbe Meldung von mehreren Displays) und schickt allen die neue Liste
+      const title = ev.title || ev.name || ev.chip || ev.id;
+      void this.hass?.callWS({ type: "ambiframe/history/add", display_id: this.display.id, entry: { id: ev.id, kind: ev.kind, title, icon: ev.icon ?? null, where: ev.where || null } }).catch(() => undefined);
+      return;
+    }
     this.loadHistory();
+    const now = Date.now();
     const title = ev.title || ev.name || ev.chip || ev.id;
-    this.history = [...this.history, { id: ev.id, kind: ev.kind, icon: ev.icon, title, where: ev.where || undefined, at: Date.now() }];
+    // Derselbe Moment – oder ein anderer mit gleichem Titel (zwei Bewegungsmelder „Bewegung“) – innerhalb von 15 min
+    const prev = this.history.map((h) => h.id === ev.id || (h.title === title && h.kind === ev.kind)).lastIndexOf(true);
+    const p = this.history[prev];
+    if (p && now - p.at < 15 * 60e3) {
+      // Wiederholung: vorhandene Zeile hochzählen und nach oben holen statt eine neue anzulegen; Orte sammeln
+      const where = [...new Set([...(p.where ?? "").split(", "), ev.where ?? ""].filter(Boolean))].join(", ") || undefined;
+      this.history = [...this.history.filter((_, i) => i !== prev), { ...p, title, where, count: (p.count ?? 1) + 1, first: p.first ?? p.at, at: now }];
+    } else this.history = [...this.history, { id: ev.id, kind: ev.kind, icon: ev.icon, title, where: ev.where || undefined, at: now }];
     this.pruneHistory();
     writeLocal(this.historyKey, JSON.stringify(this.history));
+    this.requestUpdate();
   }
 
   private openHistory(open: boolean): void {
     clearTimeout(this.historyTimer);
     this.historyOpen = open;
+    this.historyFilter = "all";
+    if (open) {
+      writeLocal(this.seenKey, String(Date.now()));
+      // Gelesen gilt für alle Displays
+      if (this.sharedHistory) void this.hass?.callWS({ type: "ambiframe/history/seen" }).catch(() => undefined);
+    }
     this.toggleChips(false);
     if (open) this.historyTimer = window.setTimeout(() => (this.historyOpen = false), 60e3);
   }
@@ -1504,7 +1583,11 @@ export class AfDisplay extends LitElement {
   /** Liste wie die Mitteilungszentrale bei iOS: neueste oben, nach Tagen gruppiert */
   private renderHistory() {
     if (!this.historyOpen) return nothing;
-    const list = [...this.loadHistory()].reverse();
+    const group = (h: HistoryEntry) => (h.kind === "alarm" ? "door" : h.kind === "live" ? "camera" : "info");
+    const all = mergeHistory(this.loadHistory());
+    const groups = (["door", "camera", "info"] as const).filter((g) => all.some((h) => group(h) === g));
+    const list = this.historyFilter === "all" ? all : all.filter((h) => group(h) === this.historyFilter);
+    const names = { all: t("Alle"), door: t("Tür"), camera: t("Kameras"), info: t("Hinweise") };
     const day = (at: number) => {
       const d = new Date(at);
       const today = new Date();
@@ -1517,6 +1600,9 @@ export class AfDisplay extends LitElement {
         <span>${t("Mitteilungen")}</span>
         <button class="qclose" data-hclose="1" aria-label=${t("Schließen")}>${icon("close")}</button>
       </div>
+      ${groups.length > 1
+        ? html`<div class="hfilter">${(["all", ...groups] as const).map((g) => html`<button class=${this.historyFilter === g ? "on" : ""} data-hfilter=${g}>${names[g]}</button>`)}</div>`
+        : nothing}
       <div class="hlist">
         ${list.length
           ? list.map((h) => {
@@ -1525,13 +1611,13 @@ export class AfDisplay extends LitElement {
               last = label;
               return html`${head}<div class="hrow">
                   ${icon(h.icon ?? (h.kind === "alarm" ? "bell" : h.kind === "live" ? "camera" : "info"))}
-                  <div class="htext"><div>${h.title}</div>${h.where ? html`<div class="faint">${h.where}</div>` : nothing}</div>
-                  <span class="faint num">${fmtTime(new Date(h.at))}</span>
+                  <div class="htext"><div>${h.title}${(h.count ?? 1) > 1 ? html` <span class="hcount num">${h.count}×</span>` : nothing}</div>${h.where ? html`<div class="faint">${h.where}</div>` : nothing}</div>
+                  <span class="faint num">${h.first ? `${fmtTime(new Date(h.first))}–` : ""}${fmtTime(new Date(h.at))}</span>
                 </div>`;
             })
           : html`<div class="hempty">${t("Keine Mitteilungen")}</div>`}
       </div>
-      ${list.length ? html`<button class="hclear" data-hclear="1">${t("Verlauf leeren")}</button>` : nothing}
+      ${all.length ? html`<button class="hclear" data-hclear="1">${t("Verlauf leeren")}</button>` : nothing}
     </div>`;
   }
 
@@ -1702,9 +1788,15 @@ export class AfDisplay extends LitElement {
     // Mitteilungszentrale: schließen, leeren; Antippen daneben schließt
     if (this.historyOpen) {
       if (path.some((el) => el.dataset?.hclear)) {
+        if (this.sharedHistory) void this.hass?.callWS({ type: "ambiframe/history/clear" }).catch(() => undefined);
         this.history = [];
         writeLocal(this.historyKey, "[]");
         this.requestUpdate();
+        return;
+      }
+      const f = path.find((el) => el.dataset?.hfilter)?.dataset?.hfilter;
+      if (f) {
+        this.historyFilter = f as typeof this.historyFilter;
         return;
       }
       if (path.some((el) => el.dataset?.hclose) || !path.some((el) => el.classList?.contains("hcenter"))) this.openHistory(false);
@@ -1729,7 +1821,11 @@ export class AfDisplay extends LitElement {
       return;
     }
     if (this.tickerDetail) return this.closeTickerDetail(); // Antippen irgendwo schließt
-    if (this.alarm) return this.closeAlarm();
+    if (this.alarm) {
+      const btn = path.find((el) => el.dataset?.reply !== undefined || el.dataset?.answer !== undefined);
+      if (btn) return void this.answer(btn);
+      return this.closeAlarm();
+    }
     if (this.notice) return this.closeNotice();
     if (this.media && (this.media.style === "fullscreen" || hit("mcard"))) return this.closeMedia();
     const snz = path.find((el) => el.dataset?.snooze);
@@ -1752,6 +1848,35 @@ export class AfDisplay extends LitElement {
     return keyed(o.seq, html`<div class="timer"><i style="background:${color};animation-duration:${o.secs}s"></i></div>`);
   }
 
+  /** An der Tür antworten: Schnellantworten und eigene Knöpfe */
+  private renderAnswers(ev: EventConfig) {
+    const replies = ev.reply_select ? ((this.hass?.states[ev.reply_select]?.attributes.options as string[] | undefined) ?? []).slice(0, 6) : [];
+    const own = ev.answers ?? [];
+    if (!replies.length && !own.length) return nothing;
+    return html`<div class="answers">
+      ${replies.map((o) => html`<button data-reply=${o}>${anyIcon("mdi:message-reply-text-outline")}<span>${o}</span></button>`)}
+      ${own.map((a, i) => html`<button data-answer=${i}>${a.icon ? anyIcon(a.icon) : nothing}<span>${a.name ?? a.title ?? t("Aktion")}</span></button>`)}
+    </div>`;
+  }
+
+  private async answer(el: HTMLElement): Promise<void> {
+    const ev = this.alarm?.ev;
+    if (!ev) return;
+    this.holdAlarm();
+    if (el.dataset.reply !== undefined && ev.reply_select) {
+      if (this.preview) return this.showToast(`${t("Vorschau")}: ${el.dataset.reply}`);
+      try {
+        await this.hass?.callService(ev.reply_select.split(".")[0], "select_option", { entity_id: ev.reply_select, option: el.dataset.reply });
+        this.showToast(t("Antwort wird abgespielt: {text}", { text: el.dataset.reply }));
+      } catch {
+        this.showToast(t("Antwort ging nicht"));
+      }
+      return;
+    }
+    const a = ev.answers?.[Number(el.dataset.answer)];
+    if (a) await this.onAction(new CustomEvent("af-action", { detail: { action: a } }));
+  }
+
   private renderAlarm() {
     const a = this.alarm;
     if (!a) return nothing;
@@ -1763,7 +1888,7 @@ export class AfDisplay extends LitElement {
         : html`<div class="plain"></div>`}
       <div class="msg">
         <div class="bell">${icon(a.ev.icon ?? "bell")}</div>
-        <div><h1 class="display">${a.ev.title}</h1><p class="num">${[a.ev.where, fmtTime(a.at)].filter(Boolean).join(" · ")}</p></div>
+        <div><h1 class="display">${a.ev.title}</h1><p class="num">${[a.ev.where, fmtTime(a.at)].filter(Boolean).join(" · ")}</p>${this.renderAnswers(a.ev)}</div>
       </div>
       <div class="hint">${t("Tippen zum Schließen")}</div>
       ${this.renderTimer(a, "var(--af-alert)")}
@@ -2064,6 +2189,13 @@ export class AfDisplay extends LitElement {
           this.showToast(on ? t("Gäste-Modus an – private Seiten sind ausgeblendet") : t("Gäste-Modus aus"));
         }
         break;
+      case "kids":
+        if (this.hass) {
+          const on = !this.kids;
+          await this.hass.callWS({ type: "ambiframe/kids", on }).catch(() => undefined);
+          this.showToast(on ? t("Kinder-Modus an") : t("Kinder-Modus aus"));
+        }
+        break;
       case "next":
         this.browse(1);
         break;
@@ -2111,6 +2243,7 @@ export class AfDisplay extends LitElement {
       ["next", "forward", t("Nächste Seite"), true],
       ["pages", "page", t("Seite wählen"), !this.fixedPage && !this.night],
       ["guest", "person", this.guest ? t("Gäste-Modus aus") : t("Gäste-Modus"), !!this.config?.pages.some((p) => p.private)],
+      ["kids", "person", this.kids ? t("Kinder-Modus aus") : t("Kinder-Modus"), !!this.config?.pages.some((p) => p.kids)],
       ["mute", muted ? "speaker" : "mute", muted ? t("Töne an") : t("1 Stunde stumm"), true],
       ["darker", "moon", t("Dunkler"), !!f?.setScreenBrightness],
       ["brighter", "sun", t("Heller"), !!f?.setScreenBrightness],
@@ -2139,7 +2272,7 @@ export class AfDisplay extends LitElement {
   /** Seiten der Wiedergabeliste zum direkten Hinspringen (im Gäste-Modus ohne private) */
   private renderMenuPages() {
     const ids = [...new Set((this.display?.playlist ?? []).map((p) => p.page))];
-    const pages = ids.map((id) => this.pageById(id)).filter((p): p is PageConfig => !!p && !(this.guest && p.private));
+    const pages = ids.map((id) => this.pageById(id)).filter((p): p is PageConfig => !!p && this.pageAllowed(p));
     const current = this.currentPageId;
     return html`<div class="qmenu" role="dialog" aria-label=${t("Seite wählen")}>
       <div class="qhead">
@@ -2216,7 +2349,7 @@ export class AfDisplay extends LitElement {
             .orientation=${this.orient}
           ></af-page>`,
       )}
-      ${this.renderChips()} ${this.dock.render()}
+      ${this.renderChips()} ${this.renderBadge()} ${this.dock.render()}
       ${this.renderEffect()} ${this.renderMini()} ${this.renderMedia()} ${this.renderPip()} ${this.renderPopup()} ${this.renderTickerDetail()} ${this.renderNotice()} ${this.renderAlarm()}
       ${this.renderAsk()} ${this.renderToast()} ${this.renderNav()} ${this.renderMenu()} ${this.renderHistory()}
     </div>
@@ -2451,6 +2584,12 @@ export class AfDisplay extends LitElement {
         position: absolute;
         inset: 0;
       }
+      /* mit Titel tritt die Seite deutlich zurück – sonst konkurriert die Uhr mit dem Glückwunsch */
+      .effect.titled {
+        background: color-mix(in srgb, var(--af-bg) 55%, transparent);
+        -webkit-backdrop-filter: blur(10px);
+        backdrop-filter: blur(10px);
+      }
       .effect-title {
         position: relative;
         text-align: center;
@@ -2669,6 +2808,86 @@ export class AfDisplay extends LitElement {
         padding: 40px 0;
         text-align: center;
         color: var(--af-ink-3);
+      }
+      .hbadge {
+        position: absolute;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px 8px 11px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--af-chip);
+        color: var(--af-ink);
+        font: 600 17px / 1 var(--af-sans);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+      }
+      .hbadge.top-left {
+        top: 30px;
+        left: 40px;
+      }
+      .hbadge.top-right {
+        top: 30px;
+        right: 40px;
+      }
+      .hbadge.bottom-left {
+        bottom: 70px;
+        left: 40px;
+      }
+      .hbadge.bottom-right {
+        bottom: 70px;
+        right: 40px;
+      }
+      .hbadge .ic {
+        width: 20px;
+        height: 20px;
+        transform-origin: 50% 10%;
+        animation: af-bell 1.4s ease-in-out 0.3s 2;
+      }
+      .hbadge {
+        animation: af-bell-in 0.4s ease-out;
+      }
+      @keyframes af-bell {
+        0%, 60%, 100% { transform: rotate(0); }
+        10% { transform: rotate(14deg); }
+        20% { transform: rotate(-12deg); }
+        30% { transform: rotate(8deg); }
+        40% { transform: rotate(-5deg); }
+        50% { transform: rotate(2deg); }
+      }
+      @keyframes af-bell-in {
+        from { opacity: 0; transform: scale(0.85); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .hbadge,
+        .hbadge .ic {
+          animation: none;
+        }
+      }
+      .hfilter {
+        display: flex;
+        gap: 8px;
+        padding: 0 4px 10px;
+        flex-wrap: wrap;
+      }
+      .hfilter button {
+        border: 1px solid var(--af-line);
+        background: none;
+        color: var(--af-ink-2);
+        border-radius: 999px;
+        padding: 6px 14px;
+        font: 500 15px / 1 var(--af-sans);
+      }
+      .hfilter button.on {
+        background: var(--af-accent);
+        border-color: var(--af-accent);
+        color: var(--af-on-accent, #fff);
+      }
+      .hcount {
+        color: var(--af-ink-2);
+        font-weight: 600;
       }
       .hcenter .hclear,
       .hcenter .qclose {
@@ -3047,6 +3266,33 @@ export class AfDisplay extends LitElement {
         margin: 12px 0 0;
         font-size: calc(24px * var(--af-fs, 1));
         color: var(--af-ink-2);
+      }
+      .alarm .answers {
+        margin-top: 20px;
+        max-width: calc(100vw - 260px);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .alarm .answers button {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 56px;
+        padding: 0 22px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--af-ink) 25%, transparent);
+        background: color-mix(in srgb, var(--af-bg) 55%, transparent);
+        backdrop-filter: blur(12px);
+        color: var(--af-ink);
+        font: inherit;
+        font-size: calc(19px * var(--af-fs, 1));
+        cursor: pointer;
+      }
+      .alarm .answers ha-icon,
+      .alarm .answers svg {
+        width: 1.2em;
+        height: 1.2em;
       }
       .alarm .hint {
         position: absolute;

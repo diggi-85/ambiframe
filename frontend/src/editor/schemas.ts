@@ -546,6 +546,11 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "attribute", label: "Attribut mit der Liste", type: "text", placeholder: "automatisch" },
     LABEL,
   ],
+  notifications: [
+    { key: "max", label: "Höchstens", type: "number", min: 1, max: 30, placeholder: "8" },
+    { key: "photo", label: "Großes Bild der neuesten", type: "boolean", default: true, help: "Kamerabild (Klingel, Bewegung) oder Bild der Entität, sonst ein Zeichen." },
+    LABEL,
+  ],
   doorlog: [
     { key: "max", label: "Höchstens", type: "number", min: 1, max: 20, placeholder: "4", help: "HA merkt sich die letzten 20 Klingel- und Kamera-Momente mit Bild." },
     LABEL,
@@ -731,6 +736,10 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "lock", label: "Schloss", type: "entity", domains: ["lock"] },
     { key: "limit", label: "Ladelimit", type: "entity", domains: ["number", "sensor"] },
     { key: "inside_temp", label: "Innentemperatur", type: "entity", domains: ["sensor"] },
+    { key: "outside_temp", label: "Außentemperatur", type: "entity", domains: ["sensor"] },
+    { key: "odometer", label: "Kilometerstand", type: "entity", domains: ["sensor"] },
+    { key: "tires", label: "Reifendruck", type: "entities", domains: ["sensor"], help: "Vier Sensoren (vorne links, vorne rechts, hinten links, hinten rechts); psi wird in bar umgerechnet" },
+    { key: "image", label: "Bild", type: "text", placeholder: "/local/auto.png", help: "Eigenes Bild statt des Symbols, z. B. aus /config/www" },
   ],
   persons: [
     LABEL,
@@ -1251,6 +1260,7 @@ export const PAGE_FIELDS: Field[] = [
   { key: "motion.strength", label: "Deutlichkeit", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STRENGTH_OPTIONS], advanced: true },
   { key: "motion.stagger", label: "Karten nacheinander", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STAGGER_OPTIONS], advanced: true },
   { key: "show_if", label: "Nur anzeigen wenn …", type: "conditions" },
+  { key: "kids", label: "Für Kinder", type: "boolean", help: "Im Kinder-Modus laufen nur Seiten mit diesem Haken. Den Kinder-Modus schaltest du im Menü des Displays (lange drücken) oder mit dem Schalter „Kinder-Modus“ in HA." },
   { key: "private", label: "Privat", type: "boolean", help: "Im Gäste-Modus nicht zeigen – z. B. Kameras oder wer wo ist. Den Gäste-Modus schaltest du im Menü des Displays (lange drücken) oder mit dem Schalter „Gäste-Modus“ in HA." },
   {
     key: "css",
@@ -1431,6 +1441,35 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
     help: "Leer = wie oben. Tipp: oben den Stream in Standardauflösung, hier den in Hochauflösung – das kleine Bild startet schneller und schont das WLAN.",
   },
   {
+    key: "kids",
+    label: "Auch im Kinder-Modus",
+    type: "select",
+    options: [
+      [undefined, "Standard (Kamera-Momente nicht)"],
+      [true, "ja"],
+      [false, "nein"],
+    ],
+  },
+  {
+    key: "reply_select",
+    label: "Schnellantworten",
+    type: "entity",
+    domains: "select input_select".split(" "), // als Text: die Übersetzungsprüfung hielte ["a", "b"] für eine Beschriftung
+    when: is("alarm"),
+    help: "Jede Option wird ein Knopf im Klingel-Bild – z. B. Reolink „Schnellantwort-Nachricht abspielen“ (Nachrichten in der Reolink-App aufnehmen).",
+  },
+  {
+    key: "answers",
+    label: "Knöpfe an der Tür",
+    type: "list",
+    when: is("alarm"),
+    addLabel: "Knopf hinzufügen",
+    itemLabel: (it) => it.name || it.perform || it.entity || t("Knopf"),
+    newItem: () => ({ action: "toggle" }),
+    fields: [{ key: "name", label: "Name", type: "text", placeholder: "z. B. Tür öffnen" }, { key: "icon", label: "Symbol", type: "text", placeholder: "mdi:door-open" }, ...ACTION_FIELDS],
+    help: "Erscheinen unten im Klingel-Bild. Antippen führt die Aktion aus und hält das Bild offen. Für den Türöffner „Vorher nachfragen“ einschalten.",
+  },
+  {
     key: "effect",
     label: "Animation",
     type: "select",
@@ -1575,6 +1614,7 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
   },
   { key: "only_home", label: "Nur wenn jemand zu Hause ist", type: "boolean", help: "Mindestens eine Person (person.*) ist „home“." },
   { key: "show_if", label: "Nur wenn außerdem …", type: "conditions" },
+  { key: "history", label: "In den Mitteilungen", type: "boolean", default: true, help: "Aus für häufige Meldungen wie Bewegung. Wiederholungen innerhalb von 15 Minuten sind ohnehin eine Zeile." },
 ];
 
 export const displayFields = (config: AmbiframeConfig): Field[] => [
@@ -1660,6 +1700,32 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
     help: "Benachrichtigung in Home Assistant, wenn sich das Display so lange nicht meldet – verschwindet von selbst, sobald es wieder da ist. Ausgeschalteter Bildschirm zählt nicht.",
   },
   {
+    key: "self_heal.enabled",
+    label: "Selbstheilung",
+    type: "boolean",
+    default: true,
+    help: "Das Display lädt sich selbst neu, wenn etwas hängt – nur wenn Home Assistant erreichbar ist, höchstens 3-mal in 30 Minuten. Jede Maßnahme steht unter „Zustand“.",
+  },
+  {
+    key: "self_heal.offline",
+    label: "Neu laden nach Verbindungsverlust (min)",
+    type: "number",
+    min: 0,
+    max: 1440,
+    placeholder: "5",
+    help: "0 = nie",
+    when: (v) => v.self_heal?.enabled !== false,
+  },
+  { key: "self_heal.memory", label: "Neu laden, wenn der Speicher fast voll ist", type: "boolean", default: true, when: (v) => v.self_heal?.enabled !== false },
+  {
+    key: "self_heal.nightly",
+    label: "Nächtlicher Neustart um",
+    type: "text",
+    placeholder: "aus, z. B. 03:30",
+    help: "Hält ältere Tablets frisch. Uhrzeit als HH:MM, leer = aus.",
+    when: (v) => v.self_heal?.enabled !== false,
+  },
+  {
     key: "screen_off.away",
     label: "Bildschirm aus, wenn alle weg sind",
     type: "entities",
@@ -1688,6 +1754,19 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
     help: "Wie Mitteilungen bei iOS: ein Stapel mit Zahl, Antippen klappt ihn auf.",
   },
   { key: "history", label: "Mitteilungszentrale", type: "boolean", default: true, help: "Verlauf der Ereignisse – im Schnellmenü (lange drücken) unter „Mitteilungen“." },
+  { key: "history_badge", label: "Glocke für neue Mitteilungen", type: "boolean", default: true, help: "Mit Zahl, bis die Mitteilungen angesehen wurden; schwingt bei jeder neuen kurz an.", when: (v) => v.history !== false },
+  {
+    key: "history_badge_pos",
+    label: "Ecke der Glocke",
+    type: "select",
+    options: [
+      [undefined, "oben links"],
+      ["top-right", "oben rechts"],
+      ["bottom-left", "unten links"],
+      ["bottom-right", "unten rechts"],
+    ],
+    when: (v) => v.history !== false && v.history_badge !== false,
+  },
   {
     key: "history_hours",
     label: "Verlauf reicht zurück",
@@ -1719,6 +1798,17 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
     options: [
       [undefined, "wie alle Displays"],
       ["normal", "normal"],
+      ["large", "groß (+15 %)"],
+      ["xlarge", "sehr groß (+30 %)"],
+      ["far", "aus der Ferne (+60 %, ohne Kleingedrucktes)"],
+    ],
+  },
+  {
+    key: "kids_text_size",
+    label: "Textgröße im Kinder-Modus",
+    type: "select",
+    options: [
+      [undefined, "wie sonst"],
       ["large", "groß (+15 %)"],
       ["xlarge", "sehr groß (+30 %)"],
       ["far", "aus der Ferne (+60 %, ohne Kleingedrucktes)"],
@@ -2043,7 +2133,7 @@ export const MOTION_FIELDS: Field[] = [
 
 /** Nachrichten-Laufband über allen Seiten (Alle Displays → Laufbänder) */
 export const NEWS_BAND_FIELDS: Field[] = [
-  { key: "design.news_band.enabled", label: "Auf allen Seiten zeigen", type: "boolean", help: "Läuft am unteren Rand – unabhängig davon, welche Seite gerade zu sehen ist. Pro Display abschaltbar (Technik → Nachrichten-Laufband)." },
+  { key: "design.news_band.enabled", label: "Auf allen Seiten zeigen", type: "boolean", help: "Läuft am unteren Rand – unabhängig davon, welche Seite gerade zu sehen ist. Pro Display abschaltbar (Display → Inhalte → Laufband)." },
   {
     key: "design.news_band.feeds",
     label: "Quellen",
@@ -2108,7 +2198,7 @@ export const HOME_TICKER_FIELDS: Field[] = [
     type: "list",
     addLabel: "Zeile",
     itemLabel: (it) =>
-      `${it.enabled === false ? "○ " : "● "}${it.text || (it.kind === "batteries" ? t("Schwache Akkus") : it.kind === "warnings" ? t("Warnungen") : it.kind === "group" ? t("Gruppe") : it.kind === "music" ? t("Musik") : it.kind === "conflicts" ? t("Passt nicht zusammen") : it.entity) || t("Zeile")}`,
+      `${it.text || (it.kind === "batteries" ? t("Schwache Akkus") : it.kind === "warnings" ? t("Warnungen") : it.kind === "group" ? t("Gruppe") : it.kind === "music" ? t("Musik") : it.kind === "conflicts" ? t("Passt nicht zusammen") : it.kind === "history" ? t("Letzte Mitteilungen") : it.entity) || t("Zeile")}`,
     newItem: () => ({ entity: "", state: "on" }),
     fields: [
       { key: "enabled", label: "Zeigen", type: "boolean", default: true },
@@ -2123,6 +2213,7 @@ export const HOME_TICKER_FIELDS: Field[] = [
           ["batteries", "Alle schwachen Akkus"],
           ["warnings", "Warnungen (DWD, NINA …)"],
           ["music", "Musik – was gerade läuft"],
+          ["history", "Letzte Mitteilungen des Displays"],
         ],
       },
       {
@@ -2185,6 +2276,7 @@ export const HOME_TICKER_FIELDS: Field[] = [
         help: "Die Zeile bleibt so lange stehen, auch wenn der Zustand schon vorbei ist – z. B. 2 bei „Bewegung erkannt“ oder der Klingel.",
         when: (v) => v.kind !== "warnings" && v.kind !== "music",
       },
+      { key: "minutes", label: "Wie weit zurück (Minuten)", type: "number", min: 1, placeholder: "60", when: (v) => v.kind === "history" },
       { key: "below", label: "Melden unter (%)", type: "number", min: 1, max: 100, placeholder: "15", when: (v) => v.kind === "batteries" },
       { key: "exclude", label: "Nicht melden", type: "entities", domains: ["sensor", "binary_sensor"], when: (v) => v.kind === "batteries" },
       {
@@ -2357,6 +2449,23 @@ const w = (id: string, type: string, x: number, y: number, ww: number, h: number
 
 export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) => Omit<PageConfig, "id" | "name"> }[] = [
   { id: "leer", name: "Leere Seite", build: () => ({ duration: 30, background: { type: "none" }, palette: "normal", widgets: [] }) },
+  {
+    id: "mitteilungen",
+    name: "Mitteilungen",
+    build: () => ({ duration: 30, background: { type: "none" }, palette: "normal", widgets: [w("mitteilungen", "notifications", 0, 0, 12, 8, {})] }),
+  },
+  {
+    id: "kinder",
+    name: "Für Kinder",
+    // Uhr lesen lernen, Tagesablauf und Wetter – im Kinder-Modus sichtbar
+    build: (hass) => ({
+      duration: 45,
+      kids: true,
+      background: { type: "none" },
+      palette: "normal",
+      widgets: [w("uhr", "analog", 0, 0, 6, 8, {}), w("tag", "dayclock", 6, 0, 6, 4, {}), w("wetter", "weather", 6, 4, 6, 4, { entity: firstOf(hass, "weather") })],
+    }),
+  },
   {
     id: "wortuhr",
     name: "Wortuhr",

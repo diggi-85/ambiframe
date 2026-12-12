@@ -1,3 +1,4 @@
+import { tickerLines } from "../src/util";
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url": "http://localhost:8123/ambiframe"}
 // Anzeige im (nachgebildeten) Browser: Laufband, Erinnerungen und Stapel, Mitteilungszentrale, Töne, Mini-Karte,
@@ -154,6 +155,72 @@ describe("Mitteilungszentrale", () => {
     localStorage.setItem("ambiframe-history-test", JSON.stringify([{ id: "alt", kind: "info", title: "Alt", at: Date.now() - 30 * 3600e3 }]));
     const el = await mount(config({ history_hours: 24 }));
     expect(el.loadHistory()).toHaveLength(0);
+  });
+});
+
+describe("Mitteilungszentrale aufgeräumt", () => {
+  it("fasst Wiederholungen zusammen, Bewegung verdrängt die Klingel nicht, Glocke zählt Neues", async () => {
+    localStorage.clear();
+    const el = await mount(config({}, []));
+    const motion = info({ id: "bewegung", kind: "live", title: "Bewegung" });
+    el.remember({ ...motion, kind: "alarm", id: "klingel", title: "Es klingelt" });
+    for (let i = 0; i < 5; i++) el.remember(motion);
+    expect(el.loadHistory().map((h: { title: string; count?: number }) => [h.title, h.count ?? 1])).toEqual([["Es klingelt", 1], ["Bewegung", 5]]);
+    el.remember(info({ id: "bewegung2", kind: "live", title: "Bewegung", where: "Garten" }));
+    expect(el.loadHistory().filter((h: { title: string }) => h.title === "Bewegung")[0].count).toBe(6);
+    for (let i = 0; i < 150; i++) el.remember(info({ id: `x${i}`, title: `Meldung ${i}` }));
+    expect(el.loadHistory().some((h: { id: string }) => h.id === "klingel")).toBe(true);
+    el.remember(info({ id: "still", history: false }));
+    expect(el.loadHistory().some((h: { id: string }) => h.id === "still")).toBe(false);
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".hbadge .num")?.textContent).toBe("99+");
+    el.openHistory(true);
+    await el.updateComplete;
+    expect(el.unread).toBe(0);
+    expect(tickerLines(undefined, [{ kind: "history" }], Date.now(), "test")).toHaveLength(5);
+  });
+});
+
+describe("An der Tür antworten", () => {
+  it("zeigt Schnellantworten und eigene Knöpfe, Antippen spielt ab statt zu schließen", async () => {
+    const calls: unknown[][] = [];
+    const hass = hassWith(ent("select.tuer_antwort", "unknown", { options: ["Komme gleich", "Bitte abstellen"] }));
+    (hass as unknown as Record<string, unknown>).callService = vi.fn(async (...a: unknown[]) => void calls.push(a));
+    const ev = { id: "klingel", kind: "alarm", title: "Es klingelt", trigger: { entity: "binary_sensor.x", to: "on" }, reply_select: "select.tuer_antwort", answers: [{ action: "perform", perform: "lock.open", entity: "lock.tuer", name: "Tür öffnen" }] } as unknown as EventConfig;
+    const el = await mount(config({}, [ev]), hass);
+    el.openAlarm(ev);
+    await el.updateComplete;
+    const btns = [...(el.renderRoot as ShadowRoot).querySelectorAll<HTMLElement>(".answers button")];
+    expect(btns.map((b) => b.textContent?.trim())).toEqual(["Komme gleich", "Bitte abstellen", "Tür öffnen"]);
+    btns[1].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls[0]).toEqual(["select", "select_option", { entity_id: "select.tuer_antwort", option: "Bitte abstellen" }]);
+    expect(el.alarm).toBeTruthy();
+    btns[2].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls[1]).toEqual(["lock", "open", { entity_id: "lock.tuer" }]);
+  });
+});
+
+describe("Mitteilungen gemeinsam für alle Displays", () => {
+  it("übernimmt die Liste von HA und meldet neue Momente, gelesen und leeren an HA", async () => {
+    localStorage.clear();
+    const calls: Record<string, unknown>[] = [];
+    let push: (m: unknown) => void = () => undefined;
+    const hass = hassWith();
+    (hass as unknown as Record<string, unknown>).callWS = vi.fn(async (m: Record<string, unknown>) => (calls.push(m), null));
+    (hass as unknown as Record<string, unknown>).connection = { subscribeMessage: async (cb: (m: unknown) => void) => ((push = cb), () => undefined) };
+    const el = await mount(config({}, []), hass);
+    await new Promise((r) => setTimeout(r, 0));
+    push({ entries: [{ id: "klingel", kind: "alarm", title: "Es klingelt", at: Date.now() }], seen: 0 });
+    await el.updateComplete;
+    expect(el.loadHistory()).toHaveLength(1);
+    expect(el.unread).toBe(1);
+    el.remember(info({ id: "waesche", title: "Wäsche" }));
+    expect(calls.at(-1)).toMatchObject({ type: "ambiframe/history/add", display_id: "test", entry: { id: "waesche", title: "Wäsche" } });
+    expect(el.loadHistory()).toHaveLength(1); // erst die Antwort von HA ändert die Liste
+    el.openHistory(true);
+    expect(calls.at(-1)).toMatchObject({ type: "ambiframe/history/seen" });
   });
 });
 
@@ -1088,6 +1155,24 @@ describe("Passt nicht zusammen, Gäste-Modus, Tasten", () => {
     el.next();
     el.next();
     expect(el.currentPageId).toBe("kamera");
+  });
+
+  it("zeigt im Kinder-Modus nur Seiten „Für Kinder“ und keine Kamera-Momente, die Klingel bleibt", async () => {
+    const cfg = pages(config());
+    (cfg.pages[2] as { kids?: boolean }).kids = true;
+    const el = await mount(cfg);
+    el.showPage("a");
+    el.setKids(true);
+    expect(el.currentPageId).toBe("c");
+    el.next();
+    expect(el.currentPageId).toBe("c");
+    el.fire({ id: "cam", kind: "live", camera: "camera.x", entity: "binary_sensor.b", to: "on", title: "Bewegung", enabled: true, where: "" } as EventConfig);
+    expect(el.pip).toBeFalsy();
+    el.fire({ id: "klingel", kind: "alarm", entity: "binary_sensor.k", to: "on", title: "Es klingelt", enabled: true, where: "" } as EventConfig);
+    expect(el.alarm).toBeTruthy();
+    el.setKids(false);
+    el.next();
+    expect(el.currentPageId).toBe("a");
   });
 
   it("Schnellmenü listet die Seiten zum Hinspringen – im Gäste-Modus ohne private", async () => {

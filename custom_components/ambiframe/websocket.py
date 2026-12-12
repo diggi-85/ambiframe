@@ -9,10 +9,11 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, TemplateError
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import TrackTemplate, TrackTemplateResult, async_track_template_result
 from homeassistant.helpers.template import Template
 
+from .history import SIGNAL_HISTORY
 from .const import DATA_WS_REGISTERED, DOMAIN, LANGUAGES, PLACEHOLDERS, SIGNAL_CONFIG_UPDATED
 from .daily import ARTICLE_LANGUAGES, QUOTE_SOURCES
 from .defaults import build_default_config
@@ -38,6 +39,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_display_report,
         ws_display_pause,
         ws_guest,
+        ws_kids,
         ws_displays_status,
         ws_news,
         ws_news_check,
@@ -52,6 +54,12 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_summary_generate,
         ws_template_subscribe,
         ws_config_previous,
+        ws_history_subscribe,
+        ws_history_add,
+        ws_history_seen,
+        ws_history_clear,
+        ws_pair_wait,
+        ws_pair_assign,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -191,6 +199,8 @@ async def ws_display_connect(hass: HomeAssistant, connection: websocket_api.Acti
         vol.Optional("hidden", default=False): bool,
         vol.Optional("version"): str,
         vol.Optional("safe"): vol.Any(str, None),
+        # Gerätezustand für die Zustand-Seite (Akku, Speicher, Protokoll …)
+        vol.Optional("health"): dict,
     }
 )
 @websocket_api.async_response
@@ -198,7 +208,7 @@ async def ws_display_report(hass: HomeAssistant, connection: websocket_api.Activ
     """Herzschlag eines Displays: aktuelle Seite, Bildschirm an/aus; Antwort enthält die installierte Version."""
     if (store := _display_store(hass, connection, msg)) is None:
         return
-    store.hub.report(msg["display_id"], msg["client_id"], msg.get("page"), msg["hidden"], msg.get("version"), msg.get("safe"))
+    store.hub.report(msg["display_id"], msg["client_id"], msg.get("page"), msg["hidden"], msg.get("version"), msg.get("safe"), msg.get("health"))
     connection.send_result(msg["id"], {"version": await store.hub.async_frontend_version()})
 
 
@@ -224,6 +234,16 @@ def ws_guest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     if (store := _store(hass, connection, msg)) is None:
         return
     store.hub.set_guest(msg["on"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/kids", vol.Required("on"): bool})
+@callback
+def ws_kids(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Kinder-Modus vom Display aus (Schnellmenü) – wie der Schalter in HA, gilt für alle Displays."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    store.hub.set_kids(msg["on"])
     connection.send_result(msg["id"])
 
 
@@ -452,3 +472,89 @@ def ws_config_previous(hass: HomeAssistant, connection: websocket_api.ActiveConn
     """Die Fassung vor dem letzten Speichern – zum Zurückholen im Editor."""
     if (store := _store(hass, connection, msg)) is not None:
         connection.send_result(msg["id"], store.previous)
+
+
+# ───────── Mitteilungszentrale (gemeinsam für alle Displays) ─────────
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/history/subscribe"})
+@callback
+def ws_history_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Liste und „gelesen bis“ sofort und nach jeder Änderung – alle Displays zeigen denselben Stand."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+
+    @callback
+    def forward(state: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], state))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_HISTORY, forward)
+    connection.send_result(msg["id"])
+    forward(store.history.state())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/history/add",
+        vol.Required("display_id"): str,
+        vol.Required("entry"): vol.Schema(
+            {
+                vol.Required("id"): vol.All(str, vol.Length(max=100)),
+                vol.Required("kind"): vol.All(str, vol.Length(max=20)),
+                vol.Required("title"): vol.All(str, vol.Length(max=200)),
+                vol.Optional("icon"): vol.Any(None, vol.All(str, vol.Length(max=100))),
+                vol.Optional("where"): vol.Any(None, vol.All(str, vol.Length(max=200))),
+            }
+        ),
+    }
+)
+@callback
+def ws_history_add(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if (store := _display_store(hass, connection, msg)) is not None:
+        store.history.add(msg["entry"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/history/seen"})
+@callback
+def ws_history_seen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if (store := _store(hass, connection, msg)) is not None:
+        store.history.mark_seen()
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/history/clear"})
+@callback
+def ws_history_clear(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if (store := _store(hass, connection, msg)) is not None:
+        store.history.clear()
+        connection.send_result(msg["id"])
+
+
+# ───────── Kopplung: Gerät ohne Display zeigt einen Code, das Studio weist ihm ein Display zu ─────────
+
+SIGNAL_PAIR = f"{DOMAIN}_pair"
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/pair/wait", vol.Required("code"): vol.Match(r"^\d{4}$")})
+@callback
+def ws_pair_wait(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    code = msg["code"]
+
+    @callback
+    def forward(got: str, display_id: str) -> None:
+        if got == code:
+            connection.send_message(websocket_api.event_message(msg["id"], {"display_id": display_id}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_PAIR, forward)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "ambiframe/pair/assign", vol.Required("code"): vol.Match(r"^\d{4}$"), vol.Required("display_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_pair_assign(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if _display_store(hass, connection, msg) is not None:
+        async_dispatcher_send(hass, SIGNAL_PAIR, msg["code"], msg["display_id"])
+        connection.send_result(msg["id"])

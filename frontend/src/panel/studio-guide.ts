@@ -147,30 +147,6 @@ export const EVENT_GROUPS: { id: string; title: string; keys: string[] }[] = [
 /** Gruppe eines Feldes (für die Suche) */
 export const eventGroupOf = (key: string): string | undefined => EVENT_GROUPS.find((g) => g.keys.includes(key))?.id;
 
-/** Eine Zeile je Gruppe: was ist eingestellt? */
-export const eventGroupSummary = (id: string, ev: EventConfig, trigger: string): string => {
-  if (id === "trigger") return trigger;
-  if (id === "sound") return ev.sound ? [ev.sound, ev.volume != null ? `${ev.volume} %` : "", ev.sound_repeat === "loop" ? t("bis angetippt") : ""].filter(Boolean).join(" · ") : t("ohne Ton");
-  if (id === "time") return [ev.duration ? `${ev.duration} s` : t("Standarddauer"), ev.cooldown ? t("Pause {n} s", { n: ev.cooldown }) : ""].filter(Boolean).join(" · ");
-  if (id === "limits") {
-    const parts = [
-      ev.quiet?.after || ev.quiet?.before ? t("Ruhezeit {from}–{to}", { from: ev.quiet?.after ?? "…", to: ev.quiet?.before ?? "…" }) : "",
-      ev.only_home ? t("nur wenn jemand zu Hause ist") : "",
-      ev.at_night ? t("auch nachts") : "",
-      ev.show_if?.length ? t("{n} Bedingungen", { n: ev.show_if.length }) : "",
-    ].filter(Boolean);
-    return parts.length ? parts.join(" · ") : t("keine Einschränkungen");
-  }
-  // Darstellung
-  if (ev.kind === "live") return [ev.open_full ? t("gleich Vollbild") : ev.pip_size === "small" ? t("klein") : ev.pip_size === "large" ? t("groß") : t("normal"), ev.title].filter(Boolean).join(" · ");
-  if (ev.kind === "media")
-    return ev.style === "fullscreen"
-      ? t("Vollbild")
-      : ev.style === "mini"
-        ? [t(ev.mini_layout === "pill" ? "Pille" : ev.mini_layout === "cover" ? "Großes Cover" : ev.mini_layout === "bar" ? "Leiste über die ganze Breite" : "Karte"), ev.mini_full ? t("Vollbild beim Liedwechsel") : ""].filter(Boolean).join(" + ")
-        : t("Karte beim Liedwechsel");
-  return ev.title || "–";
-};
 
 /* ───────── Gruppen im Aussehen ───────── */
 

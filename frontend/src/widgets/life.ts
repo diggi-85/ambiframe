@@ -86,7 +86,7 @@ const isOn = (s?: HassEntity) => s?.state === "on";
 
 /**
  * Auto. Optionen: name, battery, range, charging, plugged, charger_power, time_full, location (device_tracker),
- * lock, limit, inside_temp.
+ * lock, limit, inside_temp, outside_temp, odometer, tires (Reifendruck, 4 Sensoren), image (eigenes Bild statt Symbol).
  */
 class AfCar extends AfTickingWidget {
   static styles = [
@@ -111,6 +111,18 @@ class AfCar extends AfTickingWidget {
         font-size: 64px;
         color: var(--af-accent);
         margin-top: 22px;
+      }
+      .photo {
+        display: block;
+        width: 100%;
+        max-height: 34%;
+        object-fit: contain;
+        border-radius: 14px;
+        margin-top: 12px;
+      }
+      .tires {
+        display: inline-flex;
+        gap: 10px;
       }
       .main {
         display: flex;
@@ -185,7 +197,7 @@ class AfCar extends AfTickingWidget {
 
   protected watched() {
     const o = this.options;
-    return [o.battery, o.range, o.charging, o.plugged, o.charger_power, o.time_full, o.location, o.lock, o.limit, o.inside_temp];
+    return [o.battery, o.range, o.charging, o.plugged, o.charger_power, o.time_full, o.location, o.lock, o.limit, o.inside_temp, o.outside_temp, o.odometer, ...(o.tires ?? [])];
   }
 
   render() {
@@ -201,6 +213,10 @@ class AfCar extends AfTickingWidget {
     const full = parseDate(valueOf(h, o.time_full));
     const lock = stateOf(h, o.lock);
     const inside = numberOf(h, o.inside_temp);
+    const outside = numberOf(h, o.outside_temp);
+    const odo = numberOf(h, o.odometer);
+    // Reifendruck in bar; Tesla meldet oft psi (Werte über 10)
+    const tires = ((o.tires ?? []) as string[]).map((e) => numberOf(h, e)).filter((v): v is number => v != null).map((v) => (v > 10 ? v * 0.0689476 : v));
     let place = placeOf(h, tracker?.state);
     const home = stateOf(h, "zone.home");
     if (tracker && tracker.state !== "home" && home && tracker.attributes.latitude != null) {
@@ -216,7 +232,7 @@ class AfCar extends AfTickingWidget {
         <div class="label">${o.name ?? t("Auto")}</div>
         ${tracker ? html`<div class="place">${anyIcon("pin")}${place}</div>` : nothing}
       </div>
-      <div class="car">${anyIcon("car")}</div>
+      ${o.image ? html`<img class="photo" src=${o.image} alt="" />` : html`<div class="car">${anyIcon("car")}</div>`}
       <div class="main">
         <div class="pct display num">${fmt(pct, 0)}<small>%</small></div>
         ${km != null ? html`<div class="km display num">${fmt(km, 0)}<small>km</small></div>` : nothing}
@@ -230,6 +246,9 @@ class AfCar extends AfTickingWidget {
         ${lock ? html`<span>${anyIcon(lock.state === "locked" ? "lock" : "unlock")}${lock.state === "locked" ? t("Verriegelt") : t("Offen")}</span>` : nothing}
         ${inside != null ? html`<span>${anyIcon("thermo")}${t("Innen {temp}°", { temp: fmt(inside, 0) })}</span>` : nothing}
         ${limit != null ? html`<span>${t("Ladelimit {n} %", { n: fmt(limit, 0) })}</span>` : nothing}
+        ${outside != null ? html`<span>${t("Außen {temp}°", { temp: fmt(outside, 0) })}</span>` : nothing}
+        ${odo != null ? html`<span>${fmt(odo, 0)} km</span>` : nothing}
+        ${tires.length ? html`<span class="tires">${anyIcon("car")}${tires.map((v) => fmt(v, 1)).join(" · ")} bar</span>` : nothing}
       </div>`;
   }
 }

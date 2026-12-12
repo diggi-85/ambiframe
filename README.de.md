@@ -36,9 +36,9 @@ und tritt danach wieder zurück.
 
 <table>
   <tr>
-    <td width="25%" valign="top"><b>🖼️ Schön statt laut</b><br><sub>32 Stile, jeder hell und dunkel, mit geprüftem Kontrast. Vom Galerie-Passepartout bis zur Neon-Arcade – jede Seite wie aus einem Guss.</sub></td>
+    <td width="25%" valign="top"><b>🖼️ Schön statt laut</b><br><sub>33 Stile, jeder hell und dunkel, mit geprüftem Kontrast. Vom Galerie-Passepartout bis zur Neon-Arcade – jede Seite wie aus einem Guss.</sub></td>
     <td width="25%" valign="top"><b>🔔 Meldet sich, wenn es zählt</b><br><sub>Klingel mit Livebild, Wäsche fertig, Musik, Geburtstag mit Konfetti – „Momente“ unterbrechen die Anzeige und verschwinden wieder.</sub></td>
-    <td width="25%" valign="top"><b>🎛️ Einrichten ohne YAML</b><br><sub>Das Studio mit Live-Vorschau: Display wählen, Inhalte, Aussehen, Momente – fertig. Ein Assistent baut beim ersten Start alles aus deinen Geräten.</sub></td>
+    <td width="25%" valign="top"><b>🎛️ Einrichten ohne YAML</b><br><sub>Das Studio mit Live-Vorschau – am Computer oder am Handy: Inhalte, Aussehen, Momente, Gerät. Ein Assistent baut beim ersten Start alles aus deinen Geräten.</sub></td>
     <td width="25%" valign="top"><b>🏠 Ganz deins</b><br><sub>Läuft komplett in deinem Home Assistant und steckt in jedem Backup. Kein Konto, kein Abo, keine fremde Cloud.</sub></td>
   </tr>
 </table>
@@ -47,11 +47,11 @@ und tritt danach wieder zurück.
 
 <table>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/klingel.jpg" alt="Klingel: Livebild der Haustür im Vollbild"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/klingel.jpg" alt="Klingel: Livebild der Haustür im Vollbild mit Antwort-Knöpfen"></td>
     <td width="50%"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/musik-cover.jpg" alt="Läuft gerade: Cover und Farben passend zum Album"></td>
   </tr>
   <tr>
-    <td align="center"><b>Es klingelt.</b> Die Haustür erscheint sofort im Vollbild – auf allen Displays, über eine einzige Kamera-Verbindung.</td>
+    <td align="center"><b>Es klingelt.</b> Die Haustür erscheint sofort im Vollbild – auf allen Displays, über eine einzige Kamera-Verbindung. Antworten mit einem Tippen: Schnellantwort, Licht, Tür.</td>
     <td align="center"><b>Läuft gerade.</b> Beim Liedwechsel das Cover – auf Wunsch nimmt der ganze Bildschirm die Farben des Albums an.</td>
   </tr>
   <tr>
@@ -96,7 +96,7 @@ und tritt danach wieder zurück.
   </tr>
 </table>
 
-### 32 Stile – ein Klick
+### 33 Stile – ein Klick
 
 <p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/stile.jpg" alt="Dieselbe Wetterseite in neun Stilen: Ambiframe, Glas, Daheim, Editorial, Pixel, Bauhaus, Lobby, Swiss Grid und Bilderbuch"></p>
 
@@ -110,8 +110,8 @@ und tritt danach wieder zurück.
 2. **Integration hinzufügen** – *Einstellungen → Geräte & Dienste → Integration hinzufügen → Ambiframe*.
 3. **Assistent folgen** – In der Seitenleiste **Ambiframe** öffnen. Der Assistent fragt nach Ort, Inhalten, Momenten und
    Fotos und baut aus deinen Geräten eine fertige Startkonfiguration: Wetter, Räume nach Bereichen, Müllkalender.
-4. **Tablet verbinden** – Die Adresse des Displays aus dem Studio kopieren und auf dem Tablet öffnen
-   (am besten in [Fully Kiosk Browser](https://www.fully-kiosk.com)). Fertig.
+4. **Tablet verbinden** – Im Studio unter **Gerät** den QR-Code mit dem Tablet scannen oder die angezeigte Adresse
+   öffnen (am besten in [Fully Kiosk Browser](https://www.fully-kiosk.com)). Fertig.
 
 Auf iPad und iPhone geht es auch ohne Fully: die Karte `custom:ambiframe-card` in ein Dashboard legen und die HA-App
 im Kiosk-Modus öffnen.
@@ -120,20 +120,31 @@ im Kiosk-Modus öffnen.
 
 ![Studio: Aussehen eines Displays mit Live-Vorschau](https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/studio-display.jpg)
 
-Kein YAML, kein Raten. Das Studio denkt vom Display aus und stellt fünf einfache Fragen:
+Kein YAML, kein Raten – und keine Wand aus Einstellungen. Links läuft groß die Vorschau, rechts stehen die
+Einstellungen in vier Reitern:
 
-| Schritt | Frage | Was du einstellst |
+| Reiter | Frage | Was du einstellst |
 |---|---|---|
-| **Ort & Gerät** | Wo hängt es? | Ort (setzt passende Vorgaben), Gerät (Fully, Browser oder HA-App) mit Adresse zum Kopieren |
-| **Inhalte** | Was soll es zeigen? | Seiten der Wiedergabeliste, Reihenfolge per Ziehen, Dauer, „Wann?“ (z. B. nur morgens) und die Nacht |
-| **Aussehen** | Wie soll es wirken? | Stil, Hell/Dunkel, Farben, Kacheln, Hintergrund-Animation, Bewegung |
-| **Momente** | Wann soll etwas passieren? | Klingel, Bewegung, Wäsche fertig, Musik, Geburtstag … mit **▶ Testen** und eigenen Tönen |
-| **Technik** | Steuerung, Ton, Fernseher | Bedienmodus, Neustart-Taste, Offline-Meldung, Töne, Videostream zum Fernseher |
+| **Inhalte** | Was soll es zeigen? | Seiten der Wiedergabeliste, Reihenfolge per Ziehen, Dauer, „Wann?“ (z. B. nur morgens), die Laufbänder dieses Displays und die Nacht |
+| **Aussehen** | Wie soll es wirken? | Oben Stil und Hell/Dunkel; darunter zugeklappt Farben, Kacheln, Hintergrund-Animation, Bewegung, Schrift und Fotos – jeweils mit einer Zeile, was eingestellt ist |
+| **Momente** | Wann soll etwas passieren? | Klingel, Bewegung, Wäsche fertig, Musik, Geburtstag … jeweils in drei Schritten – **Wann? · Was? · Wie?** – mit **▶ Testen** und eigenen Tönen |
+| **Gerät** | Wo hängt es? | Tablet per **QR-Code oder Kopplungscode** verbinden, Bedienmodus, Neustart-Taste, Offline-Meldung, Selbstheilung, Töne, Videostream zum Fernseher |
 
-Rechts läuft immer die **Vorschau mit deinen echten Daten**: Seiten durchblättern, Hell/Dunkel/Nacht umschalten, Wetter
-simulieren (Sonne, Regen, Schnee, Wind) und Momente testen – ohne etwas zu speichern. **↶ ↷** nimmt jeden Schritt
-zurück, und oben zeigt Ambiframe, wenn etwas fehlt – **Zeigen** springt direkt an die Stelle. **Alle Displays** hält,
-was für alle gilt; jedes Display kann davon abweichen.
+Die **Vorschau läuft immer mit deinen echten Daten**: Seiten durchblättern, Hell/Dunkel/Nacht umschalten, Wetter
+simulieren und Momente testen – ohne etwas zu speichern. Ein **Gerät** wählen (iPad, Galaxy Tab, Fire, Shelly Wall
+Display, NSPanel Pro, Fernseher …) zeigt den genauen Bildschirm, auf Wunsch **mehrere nebeneinander**.
+
+- **Ruhige Formulare:** Jeder Abschnitt zeigt die wenigen wichtigen Einstellungen und alles, was du schon geändert hast –
+  der Rest wartet unter **Mehr**, lange Erklärungen hinter **(i)**.
+- **Für alle oder nur hier:** **Alle Displays** hält, was überall gilt. In einem Display zeigt jede Einstellung den
+  gemeinsamen Wert; **Nur hier anders** gibt ihm einen eigenen, **↺** holt den gemeinsamen zurück.
+- **Jede Einstellung finden** mit **⌘K** (oder der Lupe) – springt direkt ins Feld.
+- **↶ ↷** nimmt jeden Schritt zurück; der Punkt oben zeigt, wenn etwas fehlt oder ein Gerät Probleme hat.
+- **Auch am Handy:** Reiter wie in einer App, die Vorschau bleibt beim Scrollen im Blick, große Tippflächen.
+- **Galerie:** Seiten, Stile und Momente übernehmen, die andere geteilt haben – oder eigene als Datei speichern und
+  teilen (im Menü **…**).
+
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/studio-handy.jpg" alt="Das Studio am Handy: Reiter oben, die Vorschau bleibt im Blick" width="300"></p>
 
 <table>
   <tr>
@@ -142,7 +153,7 @@ was für alle gilt; jedes Display kann davon abweichen.
   </tr>
   <tr>
     <td align="center"><b>Seiteneditor.</b> Widgets ziehen, vergrößern, ausrichten – mit Hilfslinien, Mehrfachauswahl, ⌘C/⌘V und eigenen Vorlagen.</td>
-    <td align="center"><b>Momente.</b> Fertige Vorlagen, Auslöser aus deinen Entitäten vorgeschlagen, mit einem Klick testen.</td>
+    <td align="center"><b>Momente.</b> Fertige Vorlagen, Auslöser aus deinen Entitäten vorgeschlagen, in drei Schritten eingerichtet, mit einem Klick getestet.</td>
   </tr>
 </table>
 
@@ -155,7 +166,8 @@ was für alle gilt; jedes Display kann davon abweichen.
   Antippen vergrößert, Ecke, Größe und Form einstellbar. Alle Displays teilen sich **eine** Verbindung zur Kamera
   (wichtig bei Kameras, die nur wenige erlauben, z. B. Tapo); bis das Livebild läuft, steht das letzte Standbild da.
 - **Hinweise:** erst eine Karte, dann eine kleine Erinnerung oben rechts – etwa „Wäsche fertig“. Mehrere stapeln sich
-  wie Mitteilungen auf dem iPhone; die **Mitteilungszentrale** zeigt, was los war, nach Tagen gruppiert.
+  wie Mitteilungen auf dem iPhone; die **Mitteilungszentrale** zeigt, was los war, nach Tagen gruppiert – und zwar auf
+  allen Displays gleich: auf einem gelesen, überall gelesen.
 - **Musik:** Cover beim Liedwechsel als Karte, Vollbild, Leiste, Pille oder Mini-Karte – auch Mini *und* kurz Vollbild.
   Auf Wunsch nimmt der ganze Bildschirm die Farben des Albums an.
 - **Seite zeigen:** Ein Bewegungsmelder schlägt an, die passende Seite erscheint – solange er an ist, mit Nachlauf,
@@ -163,6 +175,9 @@ was für alle gilt; jedes Display kann davon abweichen.
 - **Anlässe:** Konfetti, Feuerwerk, Herzen, Glitzer … mit großem Titel – z. B. „Alles Gute!“ aus dem Geburtstagskalender.
 - **Mit Ton und Regeln:** Gong, Ding-Dong, Glocke, Alarm oder eigene Töne aus HA-Medien; Ruhezeiten (stumm oder gar
   nicht), „nur wenn jemand zu Hause ist“, beliebige Bedingungen, Tasten und `event.*`-Entitäten.
+- **An der Tür antworten:** Knöpfe direkt im Klingelbild – eine Schnellantwort aus einer Auswahl-Entität (z. B. die
+  aufgenommenen Nachrichten von Reolink) oder eigene Aktionen wie *Tür öffnen*, *Licht* oder ein Skript. Antippen hält
+  das Bild offen.
 - **Wer war an der Tür?** Die letzten Klingel- und Kamera-Momente mit Standbild.
 - **Tasten:** Ein Wandtaster oder Drehrad (`event.*`) blättert vor oder zurück, hält an oder holt eine bestimmte Seite.
 
@@ -196,9 +211,9 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>🎨 Aussehen – 32 Stile, Animationen, Bewegung</b></summary>
+<summary><b>🎨 Aussehen – 33 Stile, Animationen, Bewegung</b></summary>
 
-- **32 Stile, jeder hell und dunkel:** **Ambiframe** (der Stil der Marke und Standard: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein), Ruhig, **Klar** (wie StandBy), Glas, Aurora, Editorial, Pixel, Arcade, Cockpit,
+- **33 Stile, jeder hell und dunkel:** **Ambiframe** (der Stil der Marke und Standard: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein), Ruhig, **Klar** (wie StandBy), Glas, Aurora, Editorial, Pixel, Arcade, Cockpit,
   Daheim, Wohn-App, Axel, Klartext, Fallblatt, Bauhaus, Soft-UI, Boho, Landhaus, **Galerie**, **Papier**, **E-Ink**
   (für E-Paper-Displays), Art déco, Terminal, Verspielt, **Leitsystem**, **Swiss Grid**, **Rams**, **Lobby**,
   **Bilderbuch** (für Kinder), **Hemma Glas** und **Hemma Schlicht** (passend zum Dashboard [Hemma](https://github.com/willsanderson/Hemma), folgen live dessen Theme-Farben) – und **Jahreszeiten**, das von selbst wechselt: Frühling bis Winter, Weihnachten,
@@ -251,11 +266,17 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 - **Quer und hoch:** Seiten ordnen sich hochkant von selbst um; jedes Seitenverhältnis ohne Balken.
 - **Schnellmenü** (lange drücken): anhalten, direkt zu jeder Seite springen, stumm, Helligkeit, **Gäste-Modus** –
   als *privat* markierte Seiten (Kameras, wer wo ist) werden auf allen Displays übersprungen; auch als Schalter in HA.
+- **Kinder-Modus** (Schnellmenü oder Schalter in HA): nur Seiten *für Kinder*, Kamera-Momente aus außer der Klingel
+  (je Moment einstellbar), auf Wunsch größere Schrift – mit fertiger Seitenvorlage *Für Kinder*.
 - **Nachtmodus** mit gedimmter, wandernder Uhr. **Bedienmodus:** Tippen holt das HA-Dashboard, nach einer Minute geht es zurück.
 - **Steuerbar aus Home Assistant:** Jedes Display ist ein Gerät mit *Seite*, *Pause*, *Nächste Seite*, *Neu laden* und
   *Verbunden* – ideal für Automationen („Auto kommt heim → Seite Energie“).
-- **Läuft von selbst weiter:** Hängt ein Display, startet Ambiframe es neu; nach einem Update laden sich alle Displays
-  selbst – nie mitten in einer Klingel.
+- **Läuft von selbst weiter:** Verliert ein Display die Verbindung, hängt es oder wird der Speicher knapp, lädt
+  Ambiframe es neu – nur wenn Home Assistant erreichbar ist, höchstens dreimal in einer halben Stunde, auf Wunsch jede
+  Nacht. Nach einem Update laden sich alle Displays selbst – nie mitten in einer Klingel. Die Ansicht **Zustand** im
+  Studio zeigt jedes Gerät: online, Version, Akku, Speicher, Neustarts und die letzten Fehler.
+- **In Sekunden verbunden:** QR-Code scannen oder den Code, den ein neues Tablet anzeigt, im Studio eingeben – ohne
+  Tippen am Tablet.
 - **Lesbar von weit weg:** Fernseiten mit einer einzigen, riesigen Information.
 - **Vier Sprachen:** Deutsch, Englisch, Niederländisch, Französisch – Oberfläche, Studio und KI-Zusammenfassung.
 - Alles wird **in Home Assistant gespeichert** und ist Teil jedes Backups.
@@ -280,8 +301,10 @@ Oder von Hand:
 
 ### Das Tablet einrichten
 
-1. In der Seitenleiste **Ambiframe** öffnen, das Display wählen (oder **+ Display hinzufügen**) und unter
-   **Ort & Gerät** seine Adresse kopieren, z. B. `http://homeassistant.local:8123/ambiframe-display?display=ambiframe`.
+1. In der Seitenleiste **Ambiframe** öffnen, das Display wählen (oder **+ Display hinzufügen**) und den Reiter **Gerät**
+   öffnen. Den **QR-Code** mit dem Tablet scannen oder die Adresse kopieren, z. B.
+   `http://homeassistant.local:8123/ambiframe-display?display=ambiframe`. Zeigt das Tablet schon die Display-Auswahl mit
+   einem **vierstelligen Code**, gibst du stattdessen diesen Code im Studio ein.
 2. Auf dem Tablet (empfohlen: [Fully Kiosk Browser](https://www.fully-kiosk.com)) als Start-URL eintragen und einmal
    anmelden – am besten mit einem eigenen HA-Benutzer ohne Admin-Rechte.
 3. Optional in Fully die *JavaScript-Schnittstelle* aktivieren: Dann weckt Ambiframe den Bildschirm bei Momenten.
@@ -317,7 +340,7 @@ Inhalte, die du selbst wählst – etwa Nachrichten-Feeds, das Regenradar, Platz
 <details>
 <summary><b>Muss ich YAML können?</b></summary>
 
-Nein. Alles geht im Studio mit Live-Vorschau. Wer möchte, findet unter *Erweitert* die ganze Konfiguration als YAML –
+Nein. Alles geht im Studio mit Live-Vorschau. Wer möchte, schaltet im Menü **…** *Erweitert* ein und sieht die ganze Konfiguration als YAML –
 siehe [Für Fortgeschrittene](#für-fortgeschrittene).
 
 </details>
@@ -346,6 +369,8 @@ displays:
     name: Wohnzimmer
     playlist: [{ page: foto }, { page: wetter, duration: 20 }]
     watchdog: { notify: 30 }    # HA-Benachrichtigung nach 30 min offline
+    self_heal: { enabled: true, offline: 10, nightly: "04:00" }   # nach 10 min offline und jede Nacht neu laden
+    kids_text_size: xlarge      # größere Schrift im Kinder-Modus
     night: { entity: input_boolean.nachtruhe, page: nacht }
     control: { enabled: true, dashboard: /lovelace/0, idle: 60 }
 
@@ -367,6 +392,9 @@ events:
     title: Es klingelt
     where: Haustür
     hold_after: 30              # nach dem Klingeln noch 30 s stehen lassen
+    reply_select: select.haustuer_schnellantwort   # Schnellantworten im Bild
+    answers:                    # eigene Knöpfe im Bild (bis zu 6)
+      - { action: perform, perform: lock.open, data: { entity_id: lock.haustuer }, title: Tür öffnen, confirm: true }
 
   - id: esstisch
     kind: page                  # Seite zeigen statt Overlay
@@ -475,7 +503,7 @@ show_if:
 ```
 
 Bedingungen gelten für Seiten, Widgets und **einzelne Einträge der Wiedergabeliste** (`playlist[].show_if`) –
-so zeigt ein Display morgens andere Seiten als abends (Editor: *Wiedergabe → Wann?*).
+so zeigt ein Display morgens andere Seiten als abends (Studio: *Inhalte → Wann?*).
 
 ## Entwicklung
 

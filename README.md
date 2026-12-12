@@ -36,9 +36,9 @@ back again.
 
 <table>
   <tr>
-    <td width="25%" valign="top"><b>🖼️ Beautiful, not busy</b><br><sub>32 styles, each light and dark, with checked contrast. From a gallery mount to a neon arcade – every page looks of a piece.</sub></td>
+    <td width="25%" valign="top"><b>🖼️ Beautiful, not busy</b><br><sub>33 styles, each light and dark, with checked contrast. From a gallery mount to a neon arcade – every page looks of a piece.</sub></td>
     <td width="25%" valign="top"><b>🔔 Speaks up when it matters</b><br><sub>Doorbell with live video, laundry done, music, a birthday with confetti – “moments” interrupt the display and then fade away.</sub></td>
-    <td width="25%" valign="top"><b>🎛️ Set up without YAML</b><br><sub>The Studio with a live preview: pick a display, contents, look, moments – done. A wizard builds everything from your devices on first start.</sub></td>
+    <td width="25%" valign="top"><b>🎛️ Set up without YAML</b><br><sub>The Studio with a live preview – on the computer or your phone: contents, look, moments, device. A wizard builds everything from your devices on first start.</sub></td>
     <td width="25%" valign="top"><b>🏠 All yours</b><br><sub>Runs entirely inside your Home Assistant and is part of every backup. No account, no subscription, no third-party cloud.</sub></td>
   </tr>
 </table>
@@ -47,11 +47,11 @@ back again.
 
 <table>
   <tr>
-    <td width="50%"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/doorbell.jpg" alt="Doorbell: live picture of the front door in full screen"></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/doorbell.jpg" alt="Doorbell: live picture of the front door in full screen with reply buttons"></td>
     <td width="50%"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/music-cover.jpg" alt="Now playing: cover art and colours matching the album"></td>
   </tr>
   <tr>
-    <td align="center"><b>Someone's at the door.</b> The front door appears in full screen right away – on every display, over a single camera connection.</td>
+    <td align="center"><b>Someone's at the door.</b> The front door appears in full screen right away – on every display, over a single camera connection. Answer with one tap: a quick reply, the light, the door.</td>
     <td align="center"><b>Now playing.</b> The cover on every song change – and if you like, the whole screen takes on the album's colours.</td>
   </tr>
   <tr>
@@ -96,7 +96,7 @@ back again.
   </tr>
 </table>
 
-### 32 styles – one click
+### 33 styles – one click
 
 <p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/styles.jpg" alt="The same weather page in nine styles: Ambiframe, Glass, At Home, Editorial, Pixel, Bauhaus, Lobby, Swiss Grid and Picture book"></p>
 
@@ -110,7 +110,7 @@ back again.
 2. **Add the integration** – *Settings → Devices & services → Add integration → Ambiframe*.
 3. **Follow the wizard** – Open **Ambiframe** in the sidebar. The wizard asks about the room, contents, moments and
    photos, and builds a ready-to-go configuration from your devices: weather, rooms by area, waste calendar.
-4. **Connect the tablet** – Copy the display's address from the Studio and open it on the tablet
+4. **Connect the tablet** – In the Studio under **Device**, scan the QR code with the tablet or open the address shown
    (ideally in [Fully Kiosk Browser](https://www.fully-kiosk.com)). Done.
 
 On iPad and iPhone it works without Fully too: put the `custom:ambiframe-card` card on a dashboard and open the HA app
@@ -120,20 +120,31 @@ in kiosk mode.
 
 ![Studio: the look of a display with live preview](https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/studio-display.jpg)
 
-No YAML, no guessing. The Studio thinks from the display and asks five simple questions:
+No YAML, no guessing – and no wall of settings. The preview runs large on the left, the settings sit in four tabs
+on the right:
 
-| Step | Question | What you set |
+| Tab | Question | What you set |
 |---|---|---|
-| **Location & device** | Where does it hang? | Room (sets sensible defaults), device (Fully, browser or HA app) with an address to copy |
-| **Contents** | What should it show? | Pages in the playlist, order by dragging, duration, “When?” (e.g. mornings only) and the night |
-| **Look** | How should it feel? | Style, light/dark, colours, tiles, ambient animation, motion |
-| **Moments** | When should something happen? | Doorbell, motion, laundry done, music, birthday … with **▶ Test** and your own sounds |
-| **Technical** | Control, sound, TV | Control mode, restart button, offline alert, sounds, video stream to the TV |
+| **Contents** | What should it show? | Pages in the playlist, order by dragging, duration, “When?” (e.g. mornings only), the tickers on this display and the night |
+| **Look** | How should it feel? | Style and light/dark at the top; colours, tiles, ambient animation, motion, fonts and photos folded underneath, each with a one-line summary |
+| **Moments** | When should something happen? | Doorbell, motion, laundry done, music, birthday … each in three steps – **When? · What? · How?** – with **▶ Test** and your own sounds |
+| **Device** | Where does it hang? | Connect a tablet by **QR code or pairing code**, control mode, restart button, offline alert, self-healing, sounds, video stream to the TV |
 
-On the right the **preview always runs with your real data**: flip through pages, switch light/dark/night, simulate the
-weather (sun, rain, snow, wind) and test moments – without saving anything. **↶ ↷** undoes any step, and at the top
-Ambiframe tells you when something is missing – **Show** jumps straight to it. **All displays** holds what applies to
-every display; each display can differ.
+The **preview always runs with your real data**: flip through pages, switch light/dark/night, simulate the weather and
+test moments – without saving anything. Pick a **device** (iPad, Galaxy Tab, Fire, Shelly Wall Display, NSPanel Pro, TV
+…) to see the exact screen, or **several side by side**.
+
+- **Calm forms:** each section shows the few settings that matter plus everything you have already changed – the rest
+  waits under **More**, long explanations behind **(i)**.
+- **All displays, or only here:** **All displays** holds what applies everywhere. On a single display every setting
+  shows the shared value; **Only here** gives it its own, **↺** returns to the shared one.
+- **Find any setting** with **⌘K** (or the magnifier) – it jumps straight to the field.
+- **↶ ↷** undoes any step; the dot at the top tells you when something is missing or a device is unwell.
+- **On your phone, too:** tabs like an app, the preview stays in view while you scroll, large tap targets.
+- **Gallery:** take over pages, styles and moments others have shared – or save your own as a file to share
+  (in the **…** menu).
+
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/studio-phone.jpg" alt="The Studio on a phone: tabs at the top, the preview stays in view" width="300"></p>
 
 <table>
   <tr>
@@ -142,7 +153,7 @@ every display; each display can differ.
   </tr>
   <tr>
     <td align="center"><b>Page editor.</b> Drag, resize and align widgets – with guides, multi-select, ⌘C/⌘V and your own templates.</td>
-    <td align="center"><b>Moments.</b> Ready-made templates, triggers suggested from your entities, tested with one click.</td>
+    <td align="center"><b>Moments.</b> Ready-made templates, triggers suggested from your entities, set up in three steps and tested with one click.</td>
   </tr>
 </table>
 
@@ -157,7 +168,8 @@ every display; each display can differ.
   video does not start on a device, snapshots follow every few seconds and the live picture is retried. A second camera
   (`camera_hd`, e.g. the high-resolution stream) can be used for the large picture, the standard stream for the small one.
 - **Notices:** first a card, then a small reminder in the top right – like “Laundry done”. Several stack up like
-  notifications on an iPhone; the **notification centre** shows what happened, grouped by day.
+  notifications on an iPhone; the **notification centre** shows what happened, grouped by day – and it's the same on
+  every display: read on one, read on all.
 - **Music:** the cover on every song change as a card, full screen, bar, pill or mini card – even mini *and* briefly
   full screen. If you like, the whole screen takes on the album's colours.
 - **Show a page:** a motion sensor triggers and the right page appears – as long as it stays on, with hold time,
@@ -165,6 +177,8 @@ every display; each display can differ.
 - **Occasions:** confetti, fireworks, hearts, glitter … with a big title – e.g. “Happy birthday!” from a birthday calendar.
 - **With sound and rules:** chime, ding-dong, bell, alarm or your own sounds from HA media; quiet hours (muted or not at
   all), “only when someone is home”, any conditions, buttons and `event.*` entities.
+- **Answer at the door:** buttons right in the doorbell picture – a quick reply from a select entity (e.g. Reolink's
+  recorded messages) or your own actions such as *Open door*, *Light* or a script. Tapping keeps the picture open.
 - **Who was at the door?** The latest doorbell and camera moments with a snapshot.
 - **Buttons:** a wall switch or scroll wheel (`event.*`) turns to the next or previous page, pauses, or brings up a
   specific page.
@@ -198,9 +212,9 @@ The full list with every option is under [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>🎨 Look – 32 styles, animations, motion</b></summary>
+<summary><b>🎨 Look – 33 styles, animations, motion</b></summary>
 
-- **32 styles, each light and dark:** **Ambiframe** (the brand's own style and the default: ink and paper, fine rounded frames, a single point of amber light), Calm, **Clear** (like StandBy), Glass, Aurora, Editorial, Pixel, Arcade, Cockpit,
+- **33 styles, each light and dark:** **Ambiframe** (the brand's own style and the default: ink and paper, fine rounded frames, a single point of amber light), Calm, **Clear** (like StandBy), Glass, Aurora, Editorial, Pixel, Arcade, Cockpit,
   At Home, Home App, Axel, Clear text, Split-flap, Bauhaus, Soft UI, Boho, Country house, **Gallery**, **Paper**,
   **E-Ink** (for e-paper displays), Art Deco, Terminal, Playful, **Wayfinding**, **Swiss Grid**, **Rams**, **Lobby**,
   **Picture book** (for children), **Hemma Glass** and **Hemma Minimal** (to match the [Hemma](https://github.com/willsanderson/Hemma) dashboard, following its theme colors, background and font live), **Like my HA theme** (takes the colors of any Home Assistant theme) – and **Seasons**, which changes by itself: spring to winter, Christmas, New Year's
@@ -253,11 +267,16 @@ The full list with every option is under [Widgets](#widgets).
 - **Landscape and portrait:** pages rearrange themselves in portrait; any aspect ratio without black bars.
 - **Quick menu** (long press): pause, jump straight to any page, mute, brightness, **guest mode** – pages marked
   *private* (cameras, who is where) are skipped on every display; also a switch in HA.
+- **Kids mode** (quick menu or a switch in HA): only pages marked *for kids*, camera moments off except the doorbell
+  (adjustable per moment), larger text if you like – with a ready-made *For kids* page.
 - **Night mode** with a dimmed, wandering clock. **Control mode:** a tap brings up your HA dashboard, after a minute it returns.
 - **Controllable from Home Assistant:** every display is a device with *Page*, *Pause*, *Next page*, *Reload* and
   *Connected* – ideal for automations (“car arrives home → energy page”).
-- **Keeps itself running:** if a display hangs, Ambiframe restarts it; after an update every display reloads itself –
-  never in the middle of a doorbell.
+- **Keeps itself running:** if a display loses its connection, hangs or runs short of memory, Ambiframe reloads it – only
+  when Home Assistant is reachable, at most three times in half an hour, optionally every night. After an update every
+  display reloads itself – never in the middle of a doorbell. The **Health** view in the Studio shows every device:
+  online, version, battery, memory, restarts and its latest errors.
+- **Connect in seconds:** scan a QR code, or enter the code a new tablet shows in the Studio – no typing on the tablet.
 - **Readable from afar:** distance pages with one single, huge piece of information.
 - **Four languages:** English, German, Dutch, French – interface, Studio and AI summary.
 - Everything is **stored in Home Assistant** and is part of every backup.
@@ -282,8 +301,9 @@ Copy `custom_components/ambiframe` to `/config/custom_components/`, restart, add
 
 ### Setting up the tablet
 
-1. Open **Ambiframe** in the sidebar, choose the display (or **+ Add display**) and copy its address under
-   **Location & device**, e.g. `http://homeassistant.local:8123/ambiframe-display?display=ambiframe`.
+1. Open **Ambiframe** in the sidebar, choose the display (or **+ Add display**) and open the **Device** tab. Scan the
+   **QR code** with the tablet or copy the address, e.g. `http://homeassistant.local:8123/ambiframe-display?display=ambiframe`.
+   If the tablet already shows the display picker with a **four-digit code**, enter that code in the Studio instead.
 2. Enter it as the start URL on the tablet (recommended: [Fully Kiosk Browser](https://www.fully-kiosk.com)) and sign in
    once – ideally with a separate HA user without admin rights.
 3. Optionally enable the *JavaScript interface* in Fully: Ambiframe then wakes the screen for moments.
@@ -319,7 +339,7 @@ choose yourself – news feeds, the rain radar, placeholder photos or a shared a
 <details>
 <summary><b>Do I need to know YAML?</b></summary>
 
-No. Everything is done in the Studio with a live preview. If you want, *Advanced* shows the whole configuration as YAML –
+No. Everything is done in the Studio with a live preview. If you want, switch on *Advanced* in the **…** menu to see the whole configuration as YAML –
 see [For advanced users](#for-advanced-users).
 
 </details>
@@ -348,6 +368,8 @@ displays:
     name: Living room
     playlist: [{ page: photo }, { page: weather, duration: 20 }]
     watchdog: { notify: 30 }    # HA notification after 30 min offline
+    self_heal: { enabled: true, offline: 10, nightly: "04:00" }   # reload after 10 min offline and every night
+    kids_text_size: xlarge      # larger text in kids mode
     night: { entity: input_boolean.night, page: night }
     control: { enabled: true, dashboard: /lovelace/0, idle: 60 }
 
@@ -370,6 +392,9 @@ events:
     title: Someone is at the door
     where: Front door
     hold_after: 30              # keep it on screen for 30 s after the ring
+    reply_select: select.front_door_quick_reply   # quick replies in the picture
+    answers:                    # your own buttons in the picture (up to 6)
+      - { action: perform, perform: lock.open, data: { entity_id: lock.front_door }, title: Open door, confirm: true }
 
   - id: dining_table
     kind: page                  # show a page instead of an overlay
@@ -478,7 +503,7 @@ show_if:
 ```
 
 Conditions apply to pages, widgets and **individual playlist entries** (`playlist[].show_if`) – so a display can show
-different pages in the morning than in the evening (editor: *Playback → When?*).
+different pages in the morning than in the evening (Studio: *Contents → When?*).
 
 ## Development
 

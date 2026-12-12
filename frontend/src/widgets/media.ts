@@ -1,4 +1,5 @@
 // Kamera (nativer HA-Stream mit MJPEG-Rückfall) und „HA-Karte“ (beliebige Lovelace-Karte)
+import { countStall } from "../display/health";
 import { t } from "../i18n";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { widgetStyles } from "../styles";
@@ -355,6 +356,7 @@ export class AfCameraView extends LitElement {
   }
 
   private stall(): void {
+    countStall();
     clearInterval(this.watch);
     this.watch = undefined;
     this.stalled = true;

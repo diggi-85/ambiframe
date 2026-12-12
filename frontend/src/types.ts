@@ -157,6 +157,8 @@ export interface PageConfig {
   css?: string;
   /** Privat: im Gäste-Modus nicht zeigen (Kameras, Wer ist wo …) */
   private?: boolean;
+  /** Im Kinder-Modus zeigen (gibt es solche Seiten, laufen im Kinder-Modus nur sie) */
+  kids?: boolean;
   widgets: WidgetConfig[];
 }
 
@@ -233,6 +235,12 @@ export interface EventConfig {
   camera?: string;
   /** Kamera fürs große Bild (Alarm, Vollbild) – z. B. der HD-Stream; das kleine Bild nimmt `camera` (Standardauflösung) */
   camera_hd?: string;
+  /** An der Tür antworten: Optionen dieser Auswahl-Entität (select/input_select, z. B. Reolink-Schnellantwort) als Knöpfe */
+  reply_select?: string;
+  /** Im Kinder-Modus auslösen? Standard: ja, außer Kamera-Momente (live) */
+  kids?: boolean;
+  /** Eigene Knöpfe im Klingel-Bild (Tür öffnen, Licht, Skript …) */
+  answers?: (TapAction & { name?: string; icon?: string })[];
   title: string;
   /** „page“: diese Seite zeigen; „control“ mit action page: zu dieser Seite springen */
   page?: string;
@@ -295,6 +303,8 @@ export interface EventConfig {
   quiet_action?: "mute" | "skip";
   /** Nur, wenn mindestens eine Person zu Hause ist */
   only_home?: boolean;
+  /** false = nicht in die Mitteilungszentrale schreiben (z. B. häufige Bewegung) */
+  history?: boolean;
   /** Weitere Bedingungen zum Zeitpunkt des Auslösens */
   show_if?: Condition[];
   /** to: "*" = jede Änderung; bei event.*-Entitäten optional nur diese Ereignistypen */
@@ -317,10 +327,14 @@ export interface DisplayConfig {
   events: "all" | string[];
   /** Diese Taste drücken, wenn sich das Display `after` Sekunden nicht meldet (z. B. Fully „Start-URL laden“) */
   watchdog?: { button?: string; after?: number; notify?: number };
+  /** Selbstheilung: neu laden, wenn die Verbindung zu HA lange weg ist (Minuten, 0 = nie), der Speicher fast voll ist, und nachts zur Uhrzeit „HH:MM“ */
+  self_heal?: { enabled?: boolean; offline?: number; memory?: boolean; nightly?: string };
   /** Pause endet nach so vielen Minuten (0 = nie, Standard 60) */
   pause_minutes?: number;
   /** Lesbarkeit für dieses Display; fehlt = wie Design */
   text_size?: TextSize;
+  /** Textgröße im Kinder-Modus */
+  kids_text_size?: TextSize;
   contrast?: "normal" | "high";
   /** Abweichend vom Haupt-Design (fehlt ein Wert, gilt das Design) */
   design?: DisplayDesign;
@@ -341,6 +355,10 @@ export interface DisplayConfig {
   /** Mitteilungszentrale: Verlauf der Ereignisse (fehlt = an) und wie weit er zurückreicht (Stunden, Standard 24) */
   history?: boolean;
   history_hours?: number;
+  /** Glocke mit Zahl neuer Mitteilungen oben links (fehlt = an) */
+  history_badge?: boolean;
+  /** Ecke der Glocke (fehlt = oben links) */
+  history_badge_pos?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
   /** Dezente Pfeile unten links/rechts zum Blättern; fehlt = an, wenn das Display bedient wird */
   nav?: boolean;
   /** OLED-Schutz: Anzeige wandert alle paar Minuten um wenige Pixel */
@@ -365,7 +383,9 @@ export interface HomeTickerItem {
   /** Nur auf diesen Displays (leer = auf allen) */
   displays?: string[];
   /** batteries: eine Zeile je Akku unter `below` % (Standard 15) – statt jede Entität einzeln einzutragen */
-  kind?: "batteries" | "warnings" | "group" | "music" | "conflicts";
+  kind?: "batteries" | "warnings" | "group" | "music" | "conflicts" | "history";
+  /** Bei kind: history – Mitteilungen der letzten so vielen Minuten (Standard 60) */
+  minutes?: number;
   /** Bei kind: conflicts – welche Prüfungen (fehlt = alle): Heizung im selben Bereich, Regen, niemand zu Hause */
   checks?: ("heating" | "rain" | "away")[];
   /** Zeile nur, wenn außerdem diese Bedingungen gelten */

@@ -203,6 +203,12 @@ export class AfForm extends LitElement {
     pickers: { state: true },
     advanced: { type: Boolean },
     highlight: { attribute: false },
+    essentials: { type: Number },
+    more: { state: true },
+    openHelp: { state: true },
+    openItems: { state: true },
+    inherit: { attribute: false },
+    unlocked: { state: true },
   };
 
   hass?: Hass;
@@ -212,11 +218,30 @@ export class AfForm extends LitElement {
   advanced = true;
   /** Schlüssel eines Felds, das angesteuert werden soll (Suche nach Einstellungen) */
   highlight = "";
+  /** So viele Felder zeigt das Formular gleich – der Rest (und alles „Erweiterte“) liegt unter „Mehr“. Eingestellte Felder bleiben immer sichtbar. */
+  essentials = 6;
+  /** „Mehr“ aufgeklappt */
+  more = false;
+  /** Felder mit aufgeklapptem Hilfetext (i) */
+  openHelp = new Set<string>();
+  /** Aufgeklappte Listeneinträge, je Liste ihre Nummern */
+  openItems = new Map<string, Set<number>>();
+  /** Gemeinsame Werte („wie alle Displays“): gesetzt = jedes Feld zeigt den gemeinsamen Wert, „Nur hier anders“ gibt es frei */
+  inherit?: Record<string, any>;
+  /** Felder, die per „Nur hier anders“ freigegeben sind, aber noch keinen eigenen Wert haben */
+  unlocked = new Set<string>();
 
   protected updated(changed: Map<string, unknown>): void {
     if (!changed.has("highlight") || !this.highlight) return;
     const field = this.renderRoot.querySelector<HTMLElement>(`.field[data-key="${CSS.escape(this.highlight)}"]`);
-    if (!field) return;
+    if (!field) {
+      // Gesuchtes Feld liegt unter „Mehr“: aufklappen und noch einmal versuchen
+      if (!this.more && this.fields.some((f) => f.key === this.highlight)) {
+        this.more = true;
+        void this.updateComplete.then(() => this.updated(new Map([["highlight", ""]])));
+      }
+      return;
+    }
     // zugeklappte Abschnitte („Töne“, „Videostream“) öffnen, dann hinscrollen und kurz aufleuchten lassen
     const details = this.closest("details");
     if (details) details.open = true;
@@ -289,43 +314,80 @@ export class AfForm extends LitElement {
   }
 
   private renderList(f: Extract<Field, { type: "list" }>, items: any[], onChange: (items: any[]) => void) {
+    // Ab drei Einträgen zugeklappt – sonst wird z. B. das Laufband eine endlose Liste
+    const open = this.openItems.get(f.key) ?? new Set(items.length < 3 ? items.map((_, i) => i) : []);
+    const setOpen = (next: Set<number>) => (this.openItems = new Map(this.openItems).set(f.key, next));
+    const toggle = (i: number) => {
+      const next = new Set(open);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      setOpen(next);
+    };
     const move = (i: number, d: number) => {
       const next = [...items];
       const [x] = next.splice(i, 1);
       next.splice(i + d, 0, x);
+      // offene Einträge wandern mit
+      setOpen(new Set([...open].map((n) => (n === i ? i + d : n === i + d ? i : n))));
       onChange(next);
     };
+    const remove = (i: number) => {
+      setOpen(new Set([...open].filter((n) => n !== i).map((n) => (n > i ? n - 1 : n))));
+      onChange(items.filter((_, j) => j !== i));
+    };
+    const onOff = f.fields.some((x) => x.key === "enabled" && x.type === "boolean");
     // Ältere Konfigurationen speichern Einträge als reinen Text (z. B. Quellen: "tagesschau") – als { value } bearbeiten,
     // sonst zerlegt setPath den Text beim ersten Tippen in Buchstaben ("0": "t", "1": "a" …)
     const asItem = (item: any) => (typeof item === "string" ? { value: item } : (item ?? {}));
     return html`<div class="list">
       ${items.map(asItem).map(
-        (item, i) => html`<div class="item">
+        (item, i) => html`<div class="item ${open.has(i) ? "open" : ""} ${onOff && item.enabled === false ? "off" : ""}">
           <div class="item-head">
-            <span>${t(f.itemLabel?.(item, i) ?? `#${i + 1}`)}</span>
+            <button class="item-title" aria-expanded=${open.has(i) ? "true" : "false"} @click=${() => toggle(i)}>
+              <span class="chev">›</span><span>${t(f.itemLabel?.(item, i) ?? `#${i + 1}`)}</span>
+            </button>
             <span class="tools">
+              ${onOff
+                ? html`<label class="switch small" title=${t("Zeigen")}
+                    ><input
+                      type="checkbox"
+                      .checked=${item.enabled !== false}
+                      @change=${(e: Event) => onChange(items.map((x, j) => (j === i ? { ...asItem(x), enabled: (e.target as HTMLInputElement).checked } : x)))}
+                    /><span></span
+                  ></label>`
+                : nothing}
               <button title=${t("nach oben")} ?disabled=${i === 0} @click=${() => move(i, -1)}>↑</button>
               <button title=${t("nach unten")} ?disabled=${i === items.length - 1} @click=${() => move(i, 1)}>↓</button>
-              <button title=${t("entfernen")} @click=${() => onChange(items.filter((_, j) => j !== i))}>✕</button>
+              <button title=${t("entfernen")} @click=${() => remove(i)}>✕</button>
             </span>
           </div>
-          <af-form
+          ${open.has(i)
+            ? html`<af-form
             .hass=${this.hass}
             .advanced=${this.advanced}
             .fields=${f.fields}
             .value=${item}
             @value-changed=${(e: CustomEvent) => onChange(items.map((x, j) => (j === i ? e.detail.value : x)))}
-          ></af-form>
+          ></af-form>`
+            : nothing}
         </div>`,
       )}
-      <button class="add" @click=${() => onChange([...items, f.newItem?.() ?? {}])}>+ ${t(f.addLabel ?? "Hinzufügen")}</button>
+      <button
+        class="add"
+        @click=${() => {
+          setOpen(new Set([...open, items.length]));
+          onChange([...items, f.newItem?.() ?? {}]);
+        }}
+      >+ ${t(f.addLabel ?? "Hinzufügen")}</button>
     </div>`;
   }
 
   private renderField(f: Field): TemplateResult | typeof nothing {
-    if (f.when && !f.when(this.value)) return nothing;
-    if (!this.advanced && isAdvanced(f)) return nothing;
-    const v = getPath(this.value, f.key);
+    const ownV = getPath(this.value, f.key);
+    // „wie alle Displays“: ohne eigenen Wert steht der gemeinsame Wert gesperrt da
+    const shared = !!this.inherit && f.type !== "list" && f.type !== "conditions";
+    const locked = shared && ownV === undefined && !this.unlocked.has(f.key);
+    const v = locked ? getPath(this.inherit, f.key) : ownV;
     let control: TemplateResult;
     switch (f.type) {
       case "text": {
@@ -474,16 +536,76 @@ export class AfForm extends LitElement {
         break;
     }
     const wide = ["list", "object", "autolist", "yaml", "conditions", "textarea", "entities"].includes(f.type);
-    return html`<div class="field ${wide ? "wide" : ""}" data-key=${f.key}>
-      ${f.label ? html`<label class="lbl">${t(f.label)}</label>` : nothing}
-      <div class="ctl">${control}</div>
-      ${f.help ? html`<div class="help">${t(f.help)}</div>` : nothing}
+    // Kurze Hilfe steht gleich da, lange erst über (i) – so bleibt das Formular ruhig
+    const help = f.help ? t(f.help) : "";
+    const short = help.length <= 70;
+    const open = short || this.openHelp.has(f.key);
+    const scope = shared
+      ? locked
+        ? html`<button class="scope" title=${t("Gilt für alle Displays – hier einen eigenen Wert einstellen")} @click=${() => (this.unlocked = new Set(this.unlocked).add(f.key))}>
+            ${t("Nur hier anders")}
+          </button>`
+        : html`<button
+            class="scope own"
+            title=${t("Eigenen Wert entfernen – wieder wie alle Displays")}
+            @click=${() => {
+              const next = new Set(this.unlocked);
+              next.delete(f.key);
+              this.unlocked = next;
+              this.set(f.key, undefined);
+            }}
+          >
+            ${t("nur hier")} ↺
+          </button>`
+      : nothing;
+    return html`<div class="field ${wide ? "wide" : ""} ${locked ? "locked" : ""}" data-key=${f.key}>
+      ${f.label
+        ? html`<label class="lbl"
+            >${t(f.label)}${help && !short
+              ? html`<button
+                  class="info ${open ? "on" : ""}"
+                  aria-expanded=${open ? "true" : "false"}
+                  aria-label=${t("Hilfe")}
+                  title=${t("Hilfe")}
+                  @click=${(e: Event) => {
+                    e.preventDefault();
+                    const s = new Set(this.openHelp);
+                    if (s.has(f.key)) s.delete(f.key);
+                    else s.add(f.key);
+                    this.openHelp = s;
+                  }}
+                >i</button>`
+              : nothing}</label
+          >`
+        : nothing}
+      <div class="ctl">${control}${scope}</div>
+      ${help && open ? html`<div class="help">${help}</div>` : nothing}
       ${f.type === "text" && f.check === "feed" ? html`<af-feed-check .hass=${this.hass} .feed=${v ?? ""}></af-feed-check>` : nothing}
     </div>`;
   }
 
   render() {
-    return html`${this.datalists()}${this.fields.map((f) => this.renderField(f))}`;
+    const shown = this.fields.filter((f) => !f.when || f.when(this.value));
+    // Wichtig: zuerst die Felder ohne „Erweitert“ bis zur Grenze, dazu alles, was schon eingestellt ist
+    let room = this.essentials;
+    const set = (f: Field) => getPath(this.value, f.key) !== undefined;
+    const front = new Set(
+      shown.filter((f) => {
+        if (set(f)) return true;
+        if (isAdvanced(f) && !this.advanced) return false;
+        return room-- > 0;
+      }),
+    );
+    const rest = shown.filter((f) => !front.has(f));
+    // „Erweitert“ im Menü zeigt alles aufgeklappt
+    const open = this.more || this.advanced;
+    return html`${this.datalists()}${shown.filter((f) => front.has(f)).map((f) => this.renderField(f))}
+    ${rest.length
+      ? html`<button class="morebtn" aria-expanded=${open ? "true" : "false"} @click=${() => (this.more = !this.more)}>
+            <span>${open ? t("Weniger") : t("Mehr")}</span><small>${open ? "" : rest.slice(0, 3).map((f) => t(f.label)).filter(Boolean).join(", ") + (rest.length > 3 ? " …" : "")}</small><b>${open ? "–" : `+${rest.length}`}</b>
+          </button>
+          ${open ? html`<div class="moreset">${rest.map((f) => this.renderField(f))}</div>` : nothing}`
+      : nothing}`;
   }
 
   static styles = css`
@@ -500,7 +622,7 @@ export class AfForm extends LitElement {
       padding: 8px 0;
     }
     .field.wide {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     /* gefunden über „Einstellung suchen“ */
     .field.hl {
@@ -522,7 +644,113 @@ export class AfForm extends LitElement {
       grid-column: 1 / -1;
       color: var(--secondary-text-color);
       font-size: 12px;
+      line-height: 1.45;
       margin-top: -2px;
+    }
+    .lbl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .info {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      border-radius: 50%;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
+      background: none;
+      color: var(--secondary-text-color);
+      font: 600 11px/1 Georgia, serif;
+      font-style: italic;
+      padding: 0;
+      cursor: pointer;
+    }
+    .info.on {
+      background: var(--primary-color);
+      border-color: var(--primary-color);
+      color: var(--text-primary-color, #000);
+    }
+    /* „Nur hier anders“: gemeinsamer Wert gedämpft, eigener Wert mit Knopf zum Zurücksetzen */
+    .field.locked .ctl > :not(.scope) {
+      opacity: 0.55;
+    }
+    .ctl:has(> .scope) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ctl:has(> .scope) > :not(.scope) {
+      flex: 1 1 160px;
+      min-width: 0;
+    }
+    .field.locked .ctl {
+      pointer-events: none;
+    }
+    .scope {
+      pointer-events: auto;
+      flex: none;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
+      border-radius: 999px;
+      background: none;
+      color: var(--secondary-text-color);
+      font: inherit;
+      font-size: 12px;
+      padding: 6px 12px;
+      min-height: 32px;
+      cursor: pointer;
+    }
+    .scope.own {
+      border-color: var(--primary-color);
+      color: var(--primary-color);
+    }
+    /* „Mehr“: weitere Felder dieses Abschnitts */
+    .morebtn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      margin: 6px 0 2px;
+      padding: 10px 12px;
+      min-height: 44px;
+      border: 1px dashed var(--divider-color, rgba(127, 127, 127, 0.3));
+      border-radius: 10px;
+      background: none;
+      color: var(--primary-text-color);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .morebtn small {
+      flex: 1;
+      min-width: 0;
+      color: var(--secondary-text-color);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .morebtn b {
+      font-weight: 600;
+      color: var(--secondary-text-color);
+    }
+    .moreset {
+      border-left: 2px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+      padding-left: 12px;
+      margin-top: 4px;
+    }
+    /* Schmal (Handy, enge Spalte): Beschriftung über dem Feld */
+    :host {
+      container-type: inline-size;
+    }
+    @container (max-width: 430px) {
+      .field {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+      }
+      input,
+      select {
+        min-height: 42px;
+      }
     }
     input,
     select,
@@ -620,9 +848,52 @@ export class AfForm extends LitElement {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       font-size: 13px;
       color: var(--secondary-text-color);
       padding: 4px 0;
+    }
+    .item-title {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 0;
+      background: none;
+      padding: 6px 0;
+      min-height: 36px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--primary-text-color);
+      text-align: left;
+      cursor: pointer;
+    }
+    .item-title span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .item-title .chev {
+      flex: none;
+      width: 10px;
+      transition: transform 0.15s;
+    }
+    .item.open .item-title .chev {
+      transform: rotate(90deg);
+    }
+    .item.off .item-title {
+      color: var(--secondary-text-color);
+    }
+    .item .tools {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+    }
+    .switch.small {
+      transform: scale(0.85);
+      margin-right: 4px;
     }
     .tools button,
     .chip button,

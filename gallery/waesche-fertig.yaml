@@ -1,0 +1,11 @@
+ambiframe_moment:
+  name: Wäsche fertig
+  enabled: true
+  kind: info
+  entity: binary_sensor.washing_machine_running
+  from: "on"
+  to: "off"
+  icon: washer
+  title: Waschmaschine fertig
+  chip: Wäsche fertig
+  where: ""

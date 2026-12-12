@@ -35,6 +35,7 @@ DEFAULT_WATCHDOG_AFTER = 120
 
 
 SIGNAL_GUEST = f"{DOMAIN}_guest"
+SIGNAL_KIDS = f"{DOMAIN}_kids"
 
 
 def signal_display(display_id: str) -> str:
@@ -56,6 +57,8 @@ class Client:
     hidden: bool = False
     # Warum das Gerät gerade im Notfallmodus ist (None = normal)
     safe: str | None = None
+    # Gerätezustand aus dem letzten Herzschlag (Akku, Speicher, Laufzeit, Protokoll)
+    health: dict[str, Any] | None = None
 
 
 @dataclass
@@ -88,6 +91,7 @@ class DisplayHub:
         self._version: tuple[float, str] = (0.0, "")
         # Gäste-Modus gilt für alle Displays: private Seiten werden übersprungen
         self.guest = False
+        self.kids = False
 
     def runtime(self, display_id: str) -> DisplayRuntime:
         return self.displays.setdefault(display_id, DisplayRuntime())
@@ -157,7 +161,7 @@ class DisplayHub:
 
     @callback
     def report(
-        self, display_id: str, client_id: str, page: str | None, hidden: bool, version: str | None, safe: str | None = None
+        self, display_id: str, client_id: str, page: str | None, hidden: bool, version: str | None, safe: str | None = None, health: dict[str, Any] | None = None
     ) -> None:
         rt = self.runtime(display_id)
         now = dt_util.utcnow()
@@ -167,6 +171,9 @@ class DisplayHub:
             client.hidden = hidden
             client.version = version
             client.safe = safe
+            if health is not None:
+                # Größe begrenzen – das Protokoll kommt vom Gerät
+                client.health = {**health, "log": list(health.get("log") or [])[-15:]}
         rt.last_seen = now
         if page:
             rt.page = page
@@ -189,6 +196,7 @@ class DisplayHub:
             "until": rt.paused_until.isoformat() if rt.paused_until else None,
             "safe": rt.safe,
             "guest": self.guest,
+            "kids": self.kids,
         }
 
     def safe_reason(self, display_id: str) -> str | None:
@@ -213,6 +221,8 @@ class DisplayHub:
                         "version": c.version,
                         "hidden": c.hidden,
                         "safe": c.safe,
+                        "health": c.health,
+                        "connected": c.connected.isoformat(),
                         "last_seen": c.last_seen.isoformat(),
                     }
                     for c in rt.clients.values()
@@ -262,6 +272,14 @@ class DisplayHub:
         for display_id in list(self.displays):
             self.command(display_id, "guest", on=on)
         async_dispatcher_send(self.hass, SIGNAL_GUEST)
+
+    @callback
+    def set_kids(self, on: bool) -> None:
+        """Kinder-Modus an/aus – an alle Displays und den Schalter in HA."""
+        self.kids = on
+        for display_id in list(self.displays):
+            self.command(display_id, "kids", on=on)
+        async_dispatcher_send(self.hass, SIGNAL_KIDS)
 
     @callback
     def set_safe(self, display_id: str, on: bool) -> None:

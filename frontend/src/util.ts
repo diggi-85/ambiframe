@@ -467,9 +467,32 @@ const conflictLines = (hass: Hass | undefined, it: HomeTickerItem, now: number):
   return out;
 };
 
+/** Letzte Mitteilungen des Displays (Mitteilungszentrale im Speicher des Geräts), neueste zuerst, höchstens 5 */
+const historyLines = (it: HomeTickerItem, now: number, displayId?: string): TickerLine[] => {
+  let list: { kind: string; icon?: string; title: string; at: number; count?: number }[] = [];
+  try {
+    list = JSON.parse(localStorage.getItem(`ambiframe-history-${displayId ?? ""}`) ?? "[]");
+  } catch {
+    return [];
+  }
+  const since = now - (Number(it.minutes) || 60) * 60e3;
+  // Gleiche Titel zu einer Zeile (Zahl addiert, Zeit der letzten)
+  const merged: typeof list = [];
+  for (const h of list.filter((h) => h.at >= since).reverse()) {
+    const same = merged.find((x) => x.title === h.title);
+    if (same) same.count = (same.count ?? 1) + (h.count ?? 1);
+    else merged.push({ ...h });
+  }
+  return merged.slice(0, 5).map((h) => {
+    const base = `${h.title}${(h.count ?? 1) > 1 ? ` ${h.count}×` : ""}`;
+    return { icon: h.icon ?? (h.kind === "alarm" ? "mdi:doorbell" : h.kind === "live" ? "mdi:cctv" : it.icon ?? "mdi:bell-outline"), text: `${base} · ${ago(new Date(h.at))}`, base: h.title };
+  });
+};
+
 /** Zeilen einer einzelnen Konfigurationszeile, die jetzt zutreffen */
-const hitLines = (hass: Hass | undefined, it: HomeTickerItem, now: number): TickerLine[] => {
+const hitLines = (hass: Hass | undefined, it: HomeTickerItem, now: number, displayId?: string): TickerLine[] => {
   const withDetail = (l: TickerLine, detail: TickerDetail): TickerLine => (it.detail === false ? l : { ...l, detail });
+  if (it.kind === "history") return historyLines(it, now, displayId);
   if (it.kind === "conflicts") return conflictLines(hass, it, now);
   if (it.kind === "warnings") return warningLines(hass, it.warn_entities).map((l) => ({ ...l, icon: it.icon ?? l.icon, detail: it.detail === false ? undefined : l.detail }));
   if (it.kind === "batteries") {
@@ -538,7 +561,7 @@ export const tickerLines = (hass: Hass | undefined, items?: HomeTickerItem[], no
     if (it.enabled === false || (it.displays?.length && displayId && !it.displays.includes(displayId))) return;
     // Eigene Kombinationen: Zeile nur, wenn außerdem diese Bedingungen gelten (z. B. Fenster offen UND Heizung an)
     if (it.show_if?.length && !checkConditions(hass, it.show_if, { display: displayId })) return;
-    const lines = hitLines(hass, it, now);
+    const lines = hitLines(hass, it, now, displayId);
     const hold = Number(it.hold) || 0;
     if (hold > 0) {
       const seen = new Set<string>();
@@ -722,4 +745,42 @@ export const batteryOverview = (hass: Hass | undefined, o: BatteryOptions = {}):
 export const videoRatio = (e: Event): void => {
   const v = e.target as HTMLVideoElement;
   if (v.videoWidth && v.videoHeight) v.style.setProperty("--ar", String(v.videoWidth / v.videoHeight));
+};
+
+/** Eintrag der Mitteilungszentrale (was auf einem Display erschienen ist) */
+export interface HistoryEntry {
+  id: string;
+  kind: string;
+  icon?: string;
+  title: string;
+  where?: string;
+  at: number;
+  /** Wiederholungen innerhalb von 15 min sind eine Zeile: wie oft, und wann das erste Mal */
+  count?: number;
+  first?: number;
+}
+
+/** Mitteilungen eines Displays aus dem Speicher des Geräts (älteste zuerst) */
+export const readHistory = (displayId?: string): HistoryEntry[] => {
+  try {
+    return JSON.parse(localStorage.getItem(`ambiframe-history-${displayId ?? ""}`) ?? "[]") as HistoryEntry[];
+  } catch {
+    return [];
+  }
+};
+
+/** Neueste zuerst; gleiche Meldungen (außer Alarmen, deren Uhrzeit zählt) je Tag zu einer Zeile, Orte gesammelt */
+export const mergeHistory = (list: HistoryEntry[]): HistoryEntry[] => {
+  const out: HistoryEntry[] = [];
+  const places = (...w: (string | undefined)[]) => [...new Set(w.flatMap((x) => (x ?? "").split(", ")).filter(Boolean))].join(", ") || undefined;
+  for (const h of [...list].reverse()) {
+    const same = h.kind !== "alarm" && out.find((x) => x.kind === h.kind && x.title === h.title && new Date(x.at).toDateString() === new Date(h.at).toDateString());
+    if (!same) out.push({ ...h });
+    else {
+      same.count = (same.count ?? 1) + (h.count ?? 1);
+      same.first = h.first ?? h.at;
+      same.where = places(same.where, h.where);
+    }
+  }
+  return out;
 };

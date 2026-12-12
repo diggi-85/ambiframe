@@ -33,5 +33,7 @@ $PY $S/readme-mosaic.py $O/$(n stile styles).jpg "${files[@]}"
 rm -rf "$T"
 
 snap $O/studio-display.jpg "$(q '&view=studio&studio=wohnzimmer&step=aussehen')" "window.ambiframeDev.el.setAdvanced(false);" 1600 1000
-snap $O/$(n studio-momente studio-moments).jpg "$(q '&view=studio&studio=wohnzimmer&step=momente')" "window.ambiframeDev.el.setAdvanced(false);" 1600 1000
-snap $O/$(n seiteneditor page-editor).jpg "$(q '&view=studio')" "const st=window.ambiframeDev.el; st.setAdvanced(false); st.openDisplay('wohnzimmer'); st.step='inhalte'; st.openPage('foto');" 1600 1000
+snap $O/$(n studio-momente studio-moments).jpg "$(q '&view=studio&studio=wohnzimmer&step=momente')" "const st=window.ambiframeDev.el; st.setAdvanced(false); st.openEvent=st.draft.events[0].id; st.momentTab='was'; st.requestUpdate();" 1600 1000
+# Studio am Handy: Reiter oben, Vorschau läuft mit
+snap $O/$(n studio-handy studio-phone).jpg "$(q '&view=studio&studio=wohnzimmer&step=aussehen')" "window.ambiframeDev.el.setAdvanced(false);" 390 844
+snap $O/$(n seiteneditor page-editor).jpg "$(q '&view=studio')" "const st=window.ambiframeDev.el; st.setAdvanced(false); st.openDisplay('wohnzimmer'); st.step='inhalte'; st.openPage('foto'); await st.updateComplete; const pe=st.renderRoot.querySelector('af-page-editor'); pe.widgetId=pe.page.widgets[0].id;" 1600 1000
