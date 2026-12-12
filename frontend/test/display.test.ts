@@ -277,6 +277,38 @@ describe("Kamera live", () => {
     expect(el.shadowRoot!.querySelector("ha-camera-stream")).not.toBeNull();
     expect(el.shadowRoot!.querySelector("img[src*='camera_proxy_stream']")).toBeNull();
   });
+
+  it("läuft das Video auf dem Gerät nicht an: Standbild statt grauer Fläche, Standbilder im Takt, später neuer Versuch", async () => {
+    vi.useFakeTimers();
+    try {
+      if (!customElements.get("ha-camera-stream")) customElements.define("ha-camera-stream", class extends HTMLElement {});
+      const el = document.createElement("af-camera-view") as El;
+      el.hass = hassWith(cam);
+      el.entity = "camera.einfahrt";
+      document.body.appendChild(el);
+      await el.updateComplete;
+      await el.updateComplete;
+      const player = el.shadowRoot!.querySelector("ha-camera-stream")!;
+      // HAs Player hat ein <video> im eigenen Shadow-DOM, das nie ein Bild bekommt
+      player.attachShadow({ mode: "open" }).appendChild(document.createElement("video"));
+      vi.advanceTimersByTime(5000);
+      expect(player.classList.contains("playing")).toBe(false);
+      vi.advanceTimersByTime(12000);
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector("ha-camera-stream")).toBeNull();
+      const first = el.shadowRoot!.querySelectorAll("img")[1]?.getAttribute("src");
+      expect(first).toContain("/api/camera_proxy/camera.einfahrt?token=abc&t=");
+      vi.advanceTimersByTime(3100);
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelectorAll("img")[1]?.getAttribute("src")).not.toBe(first);
+      vi.advanceTimersByTime(60000);
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector("ha-camera-stream")).not.toBeNull();
+      el.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Kachel-Stil", () => {
@@ -961,6 +993,19 @@ describe("Akku-Kamera schonen", () => {
     expect(el.shadowRoot!.querySelector(".camfull")).not.toBeNull();
     expect(cam()).toBe(before); // derselbe Stream, nicht neu verbunden
     vi.useRealTimers();
+  });
+});
+
+describe("Kamera in groß", () => {
+  it("kleines Bild mit „camera“, Vollbild mit „camera_hd“", async () => {
+    const ev = { id: "tuer", kind: "live", entity: "binary_sensor.tuer", to: "on", title: "Tür", camera: "camera.tuer_sd", camera_hd: "camera.tuer_hd", enabled: true } as EventConfig;
+    const el = await mount(config({}, [ev]));
+    el.testEvent("tuer");
+    await el.updateComplete;
+    expect((el.shadowRoot!.querySelector(".pip af-camera-view") as unknown as { entity: string }).entity).toBe("camera.tuer_sd");
+    (el as unknown as { fullPip: () => void }).fullPip();
+    await el.updateComplete;
+    expect((el.shadowRoot!.querySelector(".camfull af-camera-view") as unknown as { entity: string }).entity).toBe("camera.tuer_hd");
   });
 });
 

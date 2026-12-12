@@ -36,7 +36,7 @@ back again.
 
 <table>
   <tr>
-    <td width="25%" valign="top"><b>🖼️ Beautiful, not busy</b><br><sub>30 styles, each light and dark, with checked contrast. From a gallery mount to a neon arcade – every page looks of a piece.</sub></td>
+    <td width="25%" valign="top"><b>🖼️ Beautiful, not busy</b><br><sub>32 styles, each light and dark, with checked contrast. From a gallery mount to a neon arcade – every page looks of a piece.</sub></td>
     <td width="25%" valign="top"><b>🔔 Speaks up when it matters</b><br><sub>Doorbell with live video, laundry done, music, a birthday with confetti – “moments” interrupt the display and then fade away.</sub></td>
     <td width="25%" valign="top"><b>🎛️ Set up without YAML</b><br><sub>The Studio with a live preview: pick a display, contents, look, moments – done. A wizard builds everything from your devices on first start.</sub></td>
     <td width="25%" valign="top"><b>🏠 All yours</b><br><sub>Runs entirely inside your Home Assistant and is part of every backup. No account, no subscription, no third-party cloud.</sub></td>
@@ -96,7 +96,7 @@ back again.
   </tr>
 </table>
 
-### 30 styles – one click
+### 32 styles – one click
 
 <p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/en/styles.jpg" alt="The same weather page in nine styles: Ambiframe, Glass, At Home, Editorial, Pixel, Bauhaus, Lobby, Swiss Grid and Picture book"></p>
 
@@ -153,7 +153,9 @@ every display; each display can differ.
 
 - **Doorbell and cameras:** full screen with live video (`alarm`) or picture-in-picture (`live`) – two cameras side by
   side, tap to enlarge, corner, size and shape adjustable. All displays share **one** connection to the camera
-  (important for cameras that allow only a few, e.g. Tapo); until the live picture runs, the last snapshot shows.
+  (important for cameras that allow only a few, e.g. Tapo); until the live picture runs, the last snapshot shows. If the
+  video does not start on a device, snapshots follow every few seconds and the live picture is retried. A second camera
+  (`camera_hd`, e.g. the high-resolution stream) can be used for the large picture, the standard stream for the small one.
 - **Notices:** first a card, then a small reminder in the top right – like “Laundry done”. Several stack up like
   notifications on an iPhone; the **notification centre** shows what happened, grouped by day.
 - **Music:** the cover on every song change as a card, full screen, bar, pill or mini card – even mini *and* briefly
@@ -196,12 +198,12 @@ The full list with every option is under [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>🎨 Look – 30 styles, animations, motion</b></summary>
+<summary><b>🎨 Look – 32 styles, animations, motion</b></summary>
 
-- **30 styles, each light and dark:** **Ambiframe** (the brand's own style and the default: ink and paper, fine rounded frames, a single point of amber light), Calm, **Clear** (like StandBy), Glass, Aurora, Editorial, Pixel, Arcade, Cockpit,
+- **32 styles, each light and dark:** **Ambiframe** (the brand's own style and the default: ink and paper, fine rounded frames, a single point of amber light), Calm, **Clear** (like StandBy), Glass, Aurora, Editorial, Pixel, Arcade, Cockpit,
   At Home, Home App, Axel, Clear text, Split-flap, Bauhaus, Soft UI, Boho, Country house, **Gallery**, **Paper**,
   **E-Ink** (for e-paper displays), Art Deco, Terminal, Playful, **Wayfinding**, **Swiss Grid**, **Rams**, **Lobby**,
-  **Picture book** (for children) – and **Seasons**, which changes by itself: spring to winter, Christmas, New Year's
+  **Picture book** (for children), **Hemma Glass** and **Hemma Minimal** (to match the [Hemma](https://github.com/willsanderson/Hemma) dashboard, following its theme colors, background and font live), **Like my HA theme** (takes the colors of any Home Assistant theme) – and **Seasons**, which changes by itself: spring to winter, Christmas, New Year's
   Eve, Valentine's Day, Easter, Halloween. Every style meets a checked minimum contrast.
 - **Light and dark by the sun** – with a soft cross-fade – or fixed, per display.
 - **Colour palettes** (Nordic, Vampire, Mocha, Retro, Night city) or **Course of the day**: colours drift with the time.
@@ -364,6 +366,7 @@ events:
     to: "on"
     kind: alarm                 # alarm | live | info | page | media | effect
     camera: camera.front_door
+    camera_hd: camera.front_door_hd   # optional: large picture with the HD stream
     title: Someone is at the door
     where: Front door
     hold_after: 30              # keep it on screen for 30 s after the ring
@@ -426,7 +429,7 @@ events:
 | `job` | `title`, `progress`, `remaining`, `end`, `layer`, `layers`, `status`, `temps` (e.g. 3D printer) |
 | `qr` | `ssid`, `password`, `encryption`, `hidden`, `show_password`, `hint` or `image` |
 | `news` | `variant` (`list`/`ticker`, default: large image), `feeds`, `interval`, `max`, `speed` |
-| `newsvideo` | The latest *tagesschau in 100 Sekunden*, muted and looping, with the current headlines beside or below it (on e-ink only the preview image). For private, non-commercial use only, as tagesschau allows (at most 60 requests per hour – the video check makes 4, checking every 15 minutes): `headlines` (false = video only), `layout` (`below`, or `fullscreen` – video only, edge to edge), `until_end` (next page only after the video, at most 5 minutes), `feeds`, `max`, `label` |
+| `newsvideo` | The latest *tagesschau in 100 Sekunden*, muted and looping, with the current headlines beside or below it (on e-ink only the preview image). For private, non-commercial use only, as tagesschau allows (at most 60 requests per hour – the video check makes 4, checking every 15 minutes). Home Assistant downloads each edition once and serves it to all displays: `headlines` (false = video only), `layout` (`below`, or `fullscreen` – video only, edge to edge), `until_end` (next page only after the video, at most 5 minutes), `feeds`, `max`, `label` |
 | `daily` | `kind: quote` (default: Wikipedia article), `language`, `source`, `image` |
 | `summary` | `style: card` (default: no frame), `size` |
 | `timer` | `entities` (timer.*, empty = all), `presets` ("5, 10, 15" minutes), `target`, `show_idle` |

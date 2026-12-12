@@ -88,6 +88,25 @@ export const WEBCAM_PRESETS: [string, string][] = [
  * Verbindung zur Kamera, und die schaffen oft nur 2 gleichzeitig – bei mehreren Displays kam dann der Platzhalter.
  * HAs Stream teilt sich dagegen eine Verbindung unter allen Betrachtern. MJPEG nur, wenn HAs Player fehlt.
  */
+const STALL_MS = 15e3;
+const STILL_EVERY = 3e3;
+const RETRY_LIVE_MS = 60e3;
+
+/** Video (HLS, WebRTC) oder Bild (MJPEG) in HAs Player – steckt je nach Version in verschachtelten Shadow-Roots */
+export const deepMedia = (root: Element): HTMLVideoElement | HTMLImageElement | null => {
+  const queue: (Element | ShadowRoot)[] = [root];
+  while (queue.length) {
+    const node = queue.shift()!;
+    const host = node as Element;
+    if (host.shadowRoot) queue.push(host.shadowRoot);
+    for (const el of Array.from(node.querySelectorAll("*"))) {
+      if (el instanceof HTMLVideoElement || el instanceof HTMLImageElement) return el;
+      if (el.shadowRoot) queue.push(el.shadowRoot);
+    }
+  }
+  return null;
+};
+
 export class AfCameraView extends LitElement {
   static properties = {
     hass: { attribute: false },
@@ -120,8 +139,28 @@ export class AfCameraView extends LitElement {
       object-fit: cover;
       display: block;
     }
+    /* Video immer ganz (nichts abgeschnitten) und mittig – HAs Player setzt es sonst oben an */
     ha-camera-stream {
       --video-max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    /* Bis das erste echte Bild läuft, bleibt das Standbild sichtbar – sonst zeigt Android eine graue Fläche mit
+       durchgestrichener Kamera, wenn der Stream auf dem Gerät nicht anläuft */
+    ha-camera-stream:not(.playing) {
+      opacity: 0;
+    }
+    /* Läuft das Video, wird das Standbild zum unscharfen, dunklen Hintergrund für die freien Ränder – scharf sah es
+       wie doppelte Bildzeilen aus */
+    :host([streaming]) img.poster {
+      object-fit: cover;
+      filter: blur(28px) brightness(0.5) saturate(1.2);
+      transform: scale(1.15);
+    }
+    :host([streaming]) .ph.poster::before,
+    :host([streaming]) .ph.poster span {
+      display: none;
     }
     /* Vollbild-Kamera: ganzes Bild im Originalformat, Ränder zeigen den Hintergrund des Stils */
     :host([contain]) img,
@@ -152,20 +191,21 @@ export class AfCameraView extends LitElement {
       object-fit: contain;
       border-radius: var(--af-radius, 0);
     }
+    /* Platzhalter bis zum ersten Kamerabild: das Ambiframe-Zeichen (Rahmen mit Punkt) – passt zu jeder Kamera */
     .ph {
-      background: radial-gradient(ellipse 34% 50% at 50% 58%, rgba(190, 205, 195, 0.16), transparent 70%),
-        linear-gradient(180deg, #1d2522 0%, #131916 55%, #0c100e 100%);
+      background: radial-gradient(ellipse 40% 50% at 50% 50%, rgba(255, 255, 255, 0.05), transparent 70%),
+        linear-gradient(180deg, #1c1d20 0%, #131416 55%, #0d0e10 100%);
     }
     .ph::before {
       content: "";
       position: absolute;
-      left: 41%;
-      top: 22%;
-      width: 18%;
-      height: 62%;
-      border-radius: 8px 8px 0 0;
-      background: linear-gradient(180deg, #2e3934, #1c2420);
-      box-shadow: 0 0 0 12px rgba(255, 255, 255, 0.025), inset 0 0 40px rgba(0, 0, 0, 0.45);
+      inset: 0;
+      margin: auto;
+      width: min(22%, 30cqh);
+      aspect-ratio: 112 / 84;
+      opacity: 0.55;
+      background: center / contain no-repeat
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='10 22 112 84'%3E%3Cpath d='M110 57.17V80A18 18 0 0 1 92 98H36A18 18 0 0 1 18 80V48A18 18 0 0 1 36 30H82.83' fill='none' stroke='%23F4F1EA' stroke-width='8' stroke-linecap='round'/%3E%3Ccircle cx='104' cy='36' r='12' fill='%23F4B14A'/%3E%3C/svg%3E");
     }
     .ph span {
       position: absolute;
@@ -196,6 +236,14 @@ export class AfCameraView extends LitElement {
   /** Bild ließ sich nicht laden (Kamera weg, Schlüssel abgelaufen) – Platzhalter statt Safaris „zerrissenem Blatt“ */
   private broken = false;
   private retryTimer?: number;
+  /** Livebild läuft auf diesem Gerät nicht an: bis zum nächsten Versuch Standbilder im Abstand von STILL_EVERY */
+  private stalled = false;
+  private watch?: number;
+  private watchStart = 0;
+  private stillTimer?: number;
+  private liveTimer?: number;
+  /** Standbild-Adresse nur im Takt neu – nicht bei jedem HA-Update (sonst lädt jede Zustandsänderung ein Bild) */
+  private stillSrc?: string;
 
   private onBroken = (): void => {
     if (!this.isConnected) return; // beim Abbau setzt disconnectedCallback die Quelle bewusst auf „data:,“
@@ -210,7 +258,11 @@ export class AfCameraView extends LitElement {
   };
 
   protected willUpdate(changed: PropertyValues): void {
-    if (changed.has("entity")) this.src = undefined;
+    if (changed.has("entity")) {
+      this.src = undefined;
+      this.stalled = false;
+      clearInterval(this.stillTimer);
+    }
     if (changed.has("url")) {
       this.shown = undefined;
       if (this.url && webcamStill(this.url)) this.loadWebcamImage();
@@ -280,6 +332,49 @@ export class AfCameraView extends LitElement {
     return html`<div class="ph"><span>${this.osd}</span></div>`;
   }
 
+  /** Wächter für HAs Player: läuft das Video, bekommt er .playing; kommt in STALL_MS kein Bild (oder ein Fehler), Standbilder */
+  protected updated(): void {
+    const player = this.renderRoot.querySelector("ha-camera-stream");
+    if (!player) {
+      clearInterval(this.watch);
+      this.watch = undefined;
+      this.removeAttribute("streaming");
+      return;
+    }
+    if (this.watch) return;
+    this.watchStart = Date.now();
+    this.watch = window.setInterval(() => {
+      const media = deepMedia(player);
+      const failed = media instanceof HTMLVideoElement && !!media.error;
+      const ok = media instanceof HTMLVideoElement ? !failed && media.readyState >= 2 : !!media && media.complete && media.naturalWidth > 0;
+      player.classList.toggle("playing", ok);
+      this.toggleAttribute("streaming", ok);
+      if (ok) this.watchStart = Date.now();
+      else if (failed || Date.now() - this.watchStart > STALL_MS) this.stall();
+    }, 1000);
+  }
+
+  private stall(): void {
+    clearInterval(this.watch);
+    this.watch = undefined;
+    this.stalled = true;
+    const next = () => {
+      const token = stateOf(this.hass, this.entity)?.attributes.access_token as string | undefined;
+      this.stillSrc = token ? `/api/camera_proxy/${this.entity}?token=${token}&t=${Date.now()}` : undefined;
+      this.requestUpdate();
+    };
+    next();
+    clearInterval(this.stillTimer);
+    this.stillTimer = window.setInterval(next, STILL_EVERY);
+    // Nach einer Weile wieder mit dem Livebild versuchen – oft war die Kamera nur kurz zu langsam
+    clearTimeout(this.liveTimer);
+    this.liveTimer = window.setTimeout(() => {
+      clearInterval(this.stillTimer);
+      this.stalled = false;
+      this.requestUpdate();
+    }, RETRY_LIVE_MS);
+  }
+
   render() {
     if (this.url) return this.renderWebcam(this.url);
     const s = stateOf(this.hass, this.entity);
@@ -294,9 +389,11 @@ export class AfCameraView extends LitElement {
     if (!s) return html`<div class="ph"><span>${this.osd}</span></div>`;
     // Standbild darunter, bis der Live-Player das erste Bild hat (Türklingel: Stream braucht oft Sekunden)
     const still = this.poster ?? (s.attributes.entity_picture as string | undefined);
-    const poster = still ? html`<img src=${still} alt="" />` : html`<div class="ph"><span>${this.osd || t("Kamera wird verbunden …")}</span></div>`;
+    const poster = still ? html`<img class="poster" src=${still} alt="" />` : html`<div class="ph poster"><span>${t("Kamera wird verbunden …")}</span></div>`;
+    // Kein Livebild auf diesem Gerät: Standbilder im Takt, darunter das erste als Rückfall
+    if (this.mode === "live" && this.stalled) return this.stillSrc ? html`${poster}<img src=${this.stillSrc} alt="" />` : poster;
     if (this.mode === "live" && this.native) {
-      return html`${poster}<ha-camera-stream .hass=${this.hass} .stateObj=${s} .muted=${true} .controls=${false} .fitMode=${"cover"} allow-exoplayer></ha-camera-stream>`;
+      return html`${poster}<ha-camera-stream .hass=${this.hass} .stateObj=${s} .muted=${true} .controls=${false} .fitMode=${"contain"} allow-exoplayer></ha-camera-stream>`;
     }
     // Live: auf HAs Player warten statt eine eigene MJPEG-Verbindung zur Kamera zu öffnen
     if (this.mode === "live" && !this.nativeFailed) return poster;
@@ -315,6 +412,11 @@ export class AfCameraView extends LitElement {
     this.renderRoot.querySelector("img")?.setAttribute("src", "data:,");
     clearInterval(this.refreshTimer);
     clearTimeout(this.retryTimer);
+    clearInterval(this.watch);
+    clearInterval(this.stillTimer);
+    clearTimeout(this.liveTimer);
+    this.watch = undefined;
+    this.stalled = false;
     this.src = undefined;
   }
 }

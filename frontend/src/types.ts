@@ -231,6 +231,8 @@ export interface EventConfig {
   to?: string;
   kind: EventKind;
   camera?: string;
+  /** Kamera fürs große Bild (Alarm, Vollbild) – z. B. der HD-Stream; das kleine Bild nimmt `camera` (Standardauflösung) */
+  camera_hd?: string;
   title: string;
   /** „page“: diese Seite zeigen; „control“ mit action page: zu dieser Seite springen */
   page?: string;
@@ -350,7 +352,7 @@ export interface DisplayConfig {
 }
 
 export type DisplayDesign = Partial<
-  Pick<AmbiframeConfig["design"], "accent" | "evening" | "fonts" | "ambient" | "colors" | "radius" | "card_style" | "gap" | "css" | "language" | "cover_colors" | "cover_players" | "palette" | "chart_motion" | "motion" | "ticker_look">
+  Pick<AmbiframeConfig["design"], "accent" | "evening" | "fonts" | "ambient" | "colors" | "radius" | "card_style" | "gap" | "css" | "language" | "cover_colors" | "cover_players" | "palette" | "chart_motion" | "motion" | "ticker_look" | "ha_theme">
 >;
 
 /** far: aus der Ferne – deutlich größer, Kleingedrucktes (Zweitzeilen, Details) entfällt */
@@ -396,7 +398,7 @@ export interface HomeTickerItem {
   icon?: string;
 }
 
-export type Theme = "signature" | "ruhig" | "klar" | "glass" | "daheim" | "editorial" | "aurora" | "pixel" | "arcade" | "cockpit" | "wohnapp" | "axel" | "klartext" | "fallblatt" | "bauhaus" | "softui" | "boho" | "landhaus" | "galerie" | "papier" | "eink" | "artdeco" | "terminal" | "verspielt" | "leitsystem" | "swiss" | "rams" | "lobby" | "bilderbuch" | "saisonal"
+export type Theme = "signature" | "ruhig" | "klar" | "glass" | "daheim" | "editorial" | "aurora" | "pixel" | "arcade" | "cockpit" | "wohnapp" | "axel" | "klartext" | "fallblatt" | "bauhaus" | "softui" | "boho" | "landhaus" | "galerie" | "papier" | "eink" | "artdeco" | "terminal" | "verspielt" | "leitsystem" | "swiss" | "rams" | "lobby" | "bilderbuch" | "saisonal" | "hemma" | "hemma_schlicht" | "ha_theme"
   // „Jahreszeiten“ zur Laufzeit – nicht in der Konfiguration
   | "saison-weihnachten" | "saison-silvester" | "saison-valentin" | "saison-ostern" | "saison-halloween" | "saison-fruehling" | "saison-sommer" | "saison-herbst" | "saison-winter";
 
@@ -439,6 +441,8 @@ export interface AmbiframeConfig {
     css?: string;
     /** Fertige Farbpalette (nordisch, vampir, mocha, retro, nachtstadt, tagesverlauf) */
     palette?: string;
+    /** Stil „Wie mein HA-Theme“: Name des HA-Themes; fehlt = das in HA aktive */
+    ha_theme?: string;
     /** Farben passend zum Cover der laufenden Musik (Hintergrund, Akzent, Karten) */
     cover_colors?: boolean;
     /** Nur diese Player; leer = alle */

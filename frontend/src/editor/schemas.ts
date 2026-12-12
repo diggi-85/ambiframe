@@ -1423,6 +1423,14 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
   },
   { key: "camera", label: "Kamera", type: "entity", domains: ["camera"], when: is("alarm", "live") },
   {
+    key: "camera_hd",
+    label: "Kamera in groß",
+    type: "entity",
+    domains: ["camera"],
+    when: (v) => is("alarm", "live")(v) && !!v.camera,
+    help: "Leer = wie oben. Tipp: oben den Stream in Standardauflösung, hier den in Hochauflösung – das kleine Bild startet schneller und schont das WLAN.",
+  },
+  {
     key: "effect",
     label: "Animation",
     type: "select",
@@ -1605,7 +1613,7 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
       [undefined, "Dashboard über Ambiframe (Antippen)"],
       ["screensaver", "Dashboard in Fully, Ambiframe als Bildschirmschoner"],
     ],
-    help: "Bildschirmschoner: Fully zeigt das Dashboard, nach der Wartezeit ohne Berührung erscheint Ambiframe. Klingel und Kamera holen Ambiframe sofort nach vorn. Fully wird automatisch umgestellt.",
+    help: "Bildschirmschoner: Fully zeigt das Dashboard, nach der Wartezeit ohne Berührung erscheint Ambiframe. Klingel und Kamera holen Ambiframe sofort nach vorn. Fully wird automatisch umgestellt. Mit Hemma: dort den eigenen Bildschirmschoner ausschalten, sonst laufen zwei.",
     when: (v) => v.control?.enabled !== false,
   },
   {
@@ -1741,6 +1749,15 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
 /** Display: eigenes Design – leer = wie Design */
 export const DISPLAY_DESIGN_FIELDS: Field[] = [
   { key: "design.accent", label: "Akzentfarbe", type: "color", help: "Leer = wie alle Displays" },
+  {
+    key: "design.ha_theme",
+    label: "HA-Theme",
+    type: "select",
+    options: () => [[undefined, "wie alle Displays"], ...formContext.themes.map((n): [string, string] => [n, n])],
+    when: (v) => v.theme === "ha_theme",
+    help: "Für den Stil „Wie mein HA-Theme“",
+  },
+
   {
     key: "design.palette",
     label: "Farbpalette",
@@ -1908,6 +1925,14 @@ export const LOOK_FIELDS: Field[] = [
     type: "select",
     options: [[undefined, "Farben des Stils"], ...Object.entries(PALETTES).map(([id, p]): [string, string] => [id, p.name]), ["tagesverlauf", "Tagesverlauf (wandert mit der Uhrzeit)"]],
     help: "Legt sich über den Stil; eigene Farben gehen vor.",
+  },
+  {
+    key: "design.ha_theme",
+    label: "HA-Theme",
+    type: "select",
+    options: () => [[undefined, "das in Home Assistant aktive"], ...formContext.themes.map((n): [string, string] => [n, n])],
+    when: (v) => (v.design?.theme ?? v.theme) === "ha_theme",
+    help: "Für den Stil „Wie mein HA-Theme“",
   },
   { key: "design.accent", label: "Akzentfarbe", type: "color", help: "Leer = Farbe des Stils" },
   {

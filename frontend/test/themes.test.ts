@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FONTS } from "../src/fonts";
-import { MERGED_THEMES, THEME_DEFS, THEMES } from "../src/styles";
+import { MERGED_THEMES, THEME_DEFS, THEMES, haThemeLook, haThemeName } from "../src/styles";
 import { AMBIENT_OPTIONS, PLACEHOLDER_OPTIONS } from "../src/editor/schemas";
 
 const constPy = readFileSync(new URL("../../custom_components/ambiframe/const.py", import.meta.url), "utf8");
@@ -139,5 +139,70 @@ describe("Umleitung alter Stile", () => {
     const py = Object.fromEntries([...m![1].matchAll(/"([^"]+)": "([^"]+)"/g)].map((x) => [x[1], x[2]]));
     expect(py).toEqual(MERGED_THEMES);
     for (const to of Object.values(MERGED_THEMES)) expect(THEMES.some((x) => x.id === to), to).toBe(true);
+  });
+});
+
+describe("Hemma-Stile", () => {
+  const themes = {
+    themes: {
+      Hemma: {
+        "hemma-color-teal": "#00C3D0",
+        "accent-color": "var(--hemma-color-teal)",
+        "hemma-color-green": "#30D158",
+        modes: { light: { "hemma-color-red": "#FF4245" }, dark: {} },
+      },
+    },
+  };
+
+  it("folgen dem Hemma-Theme und lösen Verweise auf", () => {
+    expect(haThemeLook(themes, "Hemma", "dark").colors).toEqual({ accent: "#00C3D0", good: "#30D158" });
+  });
+
+  it("dunkeln auf hellem Grund ab und nehmen Werte des Modus", () => {
+    const c = haThemeLook(themes, "Hemma", "light").colors;
+    expect(c.accent).toBe("color-mix(in srgb, #00C3D0 62%, #000)");
+    expect(c.alert).toContain("#FF4245");
+  });
+
+  it("ohne Hemma bleibt alles beim Stil", () => {
+    expect(haThemeLook(undefined, "Hemma", "dark").colors).toEqual({});
+    expect(haThemeLook({ themes: {} }, "Hemma", "light").colors).toEqual({});
+  });
+});
+
+describe("Wie mein HA-Theme", () => {
+  const themes = {
+    theme: "Nacht",
+    themes: {
+      Nacht: {
+        "primary-background-color": "rgb(40,40,40)",
+        "primary-text-color": "#ffffff",
+        "ha-card-background": "rgba(0,0,0,0.4)",
+        "primary-color": "#00c0e8",
+        "warning-color": "#FF9230",
+        "primary-font-family": '"Inter", sans-serif',
+        "ha-card-border-radius": "28px",
+        "error-color": "linear-gradient(red, blue)",
+      },
+      NurAkzent: { "accent-color": "#ff00aa", "primary-text-color": "#111" },
+    },
+  };
+
+  it("übernimmt Hintergrund, Schrift und Karten gemeinsam – und dunkelt dann nicht ab", () => {
+    const l = haThemeLook(themes, "Nacht", "light");
+    expect(l.colors).toEqual({ bg: "rgb(40,40,40)", ink: "#ffffff", card: "rgba(0,0,0,0.4)", accent: "#00c0e8" });
+    expect(l).toMatchObject({ warn: "#FF9230", font: '"Inter", sans-serif', radius: "28px" });
+  });
+
+  it("ohne Hintergrund keine Schriftfarbe (sonst womöglich hell auf hell), Verläufe zählen nicht als Farbe", () => {
+    expect(haThemeLook(themes, "NurAkzent", "dark").colors).toEqual({ accent: "#ff00aa" });
+    expect(haThemeLook(themes, "Nacht", "dark").colors.alert).toBeUndefined();
+  });
+
+  it("nimmt das gewählte oder das in HA aktive Theme; Hemma-Stile immer Hemma", () => {
+    expect(haThemeName("ha_theme", "NurAkzent", themes)).toBe("NurAkzent");
+    expect(haThemeName("ha_theme", undefined, themes)).toBe("Nacht");
+    expect(haThemeName("hemma_schlicht", "NurAkzent", themes)).toBe("Hemma");
+    expect(haThemeName("glass", "NurAkzent", themes)).toBeUndefined();
   });
 });

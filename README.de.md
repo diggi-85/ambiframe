@@ -36,7 +36,7 @@ und tritt danach wieder zurück.
 
 <table>
   <tr>
-    <td width="25%" valign="top"><b>🖼️ Schön statt laut</b><br><sub>30 Stile, jeder hell und dunkel, mit geprüftem Kontrast. Vom Galerie-Passepartout bis zur Neon-Arcade – jede Seite wie aus einem Guss.</sub></td>
+    <td width="25%" valign="top"><b>🖼️ Schön statt laut</b><br><sub>32 Stile, jeder hell und dunkel, mit geprüftem Kontrast. Vom Galerie-Passepartout bis zur Neon-Arcade – jede Seite wie aus einem Guss.</sub></td>
     <td width="25%" valign="top"><b>🔔 Meldet sich, wenn es zählt</b><br><sub>Klingel mit Livebild, Wäsche fertig, Musik, Geburtstag mit Konfetti – „Momente“ unterbrechen die Anzeige und verschwinden wieder.</sub></td>
     <td width="25%" valign="top"><b>🎛️ Einrichten ohne YAML</b><br><sub>Das Studio mit Live-Vorschau: Display wählen, Inhalte, Aussehen, Momente – fertig. Ein Assistent baut beim ersten Start alles aus deinen Geräten.</sub></td>
     <td width="25%" valign="top"><b>🏠 Ganz deins</b><br><sub>Läuft komplett in deinem Home Assistant und steckt in jedem Backup. Kein Konto, kein Abo, keine fremde Cloud.</sub></td>
@@ -96,7 +96,7 @@ und tritt danach wieder zurück.
   </tr>
 </table>
 
-### 30 Stile – ein Klick
+### 32 Stile – ein Klick
 
 <p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/stile.jpg" alt="Dieselbe Wetterseite in neun Stilen: Ambiframe, Glas, Daheim, Editorial, Pixel, Bauhaus, Lobby, Swiss Grid und Bilderbuch"></p>
 
@@ -196,12 +196,12 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>🎨 Aussehen – 30 Stile, Animationen, Bewegung</b></summary>
+<summary><b>🎨 Aussehen – 32 Stile, Animationen, Bewegung</b></summary>
 
-- **30 Stile, jeder hell und dunkel:** **Ambiframe** (der Stil der Marke und Standard: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein), Ruhig, **Klar** (wie StandBy), Glas, Aurora, Editorial, Pixel, Arcade, Cockpit,
+- **32 Stile, jeder hell und dunkel:** **Ambiframe** (der Stil der Marke und Standard: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein), Ruhig, **Klar** (wie StandBy), Glas, Aurora, Editorial, Pixel, Arcade, Cockpit,
   Daheim, Wohn-App, Axel, Klartext, Fallblatt, Bauhaus, Soft-UI, Boho, Landhaus, **Galerie**, **Papier**, **E-Ink**
   (für E-Paper-Displays), Art déco, Terminal, Verspielt, **Leitsystem**, **Swiss Grid**, **Rams**, **Lobby**,
-  **Bilderbuch** (für Kinder) – und **Jahreszeiten**, das von selbst wechselt: Frühling bis Winter, Weihnachten,
+  **Bilderbuch** (für Kinder), **Hemma Glas** und **Hemma Schlicht** (passend zum Dashboard [Hemma](https://github.com/willsanderson/Hemma), folgen live dessen Theme-Farben) – und **Jahreszeiten**, das von selbst wechselt: Frühling bis Winter, Weihnachten,
   Silvester, Valentinstag, Ostern, Halloween. Jeder Stil hält einen geprüften Mindestkontrast ein.
 - **Hell und dunkel nach Sonnenstand** – weich überblendet – oder fest, pro Display.
 - **Farbpaletten** (Nordisch, Vampir, Mocha, Retro, Nachtstadt) oder **Tagesverlauf**: die Farben wandern mit der Uhrzeit.

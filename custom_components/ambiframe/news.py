@@ -7,17 +7,25 @@ from email.utils import parsedate_to_datetime
 import html
 import json
 import logging
+import os
+from pathlib import Path
 import re
+import secrets
+import tempfile
 import time
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 import xml.etree.ElementTree as ET
 
 import aiohttp
+from aiohttp import web
 
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -163,6 +171,8 @@ VIDEO_SOURCES: dict[str, tuple[str, str]] = {
     "tagesschau100": ("tagesschau in 100 Sekunden", "https://www.tagesschau.de/tagesschau_in_100_sekunden"),
 }
 VIDEO_CACHE_SECONDS = 900  # neue Folgen erscheinen nur einige Male am Tag – 4 Abrufe pro Stunde reichen (erlaubt: 60)
+MAX_VIDEO_BYTES = 100_000_000  # eine Folge hat ~20 MB – mehr ist kein Nachrichtenvideo
+_VIDEO_NAME = re.compile(r"^([a-z0-9]+)-(\d{12})\.mp4$")
 _DATA_V = re.compile(r'data-v="([^"]+)"')
 _EDITION = re.compile(r"TV-(\d{8})-(\d{4})")
 
@@ -230,6 +240,11 @@ class NewsService:
         self._icons: dict[str, str] = {}
         self._lock = asyncio.Lock()
         self._videos: dict[str, tuple[float, dict[str, Any] | None]] = {}
+        # Nur die neueste Ausgabe je Quelle; im Temp-Ordner, damit sie nicht in jede HA-Sicherung wandert
+        self.video_dir = Path(tempfile.gettempdir()) / DOMAIN
+        self.video_token = secrets.token_urlsafe(16)
+        self._local_editions: dict[str, str] = {}
+        self._video_lock = asyncio.Lock()
 
     async def async_video(self, source: str) -> dict[str, Any] | None:
         """Neueste Ausgabe einer Video-Quelle, 10 min zwischengespeichert (bei Fehlern die letzte bekannte)."""
@@ -242,8 +257,55 @@ class NewsService:
         page = await self._fetch(url)
         found = parse_video_page(page.decode("utf-8", "replace"), title) if page else None
         result = found or (cached[1] if cached else None)
+        if result:
+            result = await self._local_video(source, result)
         self._videos[source] = (time.monotonic() if found else time.monotonic() - VIDEO_CACHE_SECONDS + 60, result)
         return result
+
+    async def _local_video(self, source: str, video: dict[str, Any]) -> dict[str, Any]:
+        """Neue Ausgabe einmal nach HA laden (alte überschreiben) und von dort ausliefern – sonst direkt von der Quelle."""
+        edition = re.sub(r"\D", "", video.get("edition") or "")
+        remote = video.get("source_url") or video["url"]
+        if not edition:
+            return video
+        async with self._video_lock:
+            if self._local_editions.get(source) != edition:
+                try:
+                    await self._download(remote, self.video_dir / f"{source}.mp4")
+                except (aiohttp.ClientError, TimeoutError, OSError) as err:
+                    _LOGGER.debug("Ambiframe: Video %s nicht ladbar, spiele direkt: %s", remote, err)
+                    # Mit der alten Datei weiterzumachen hieße eine veraltete Ausgabe unter neuem Datum
+                    self._local_editions.pop(source, None)
+                    return {**video, "url": remote}
+                self._local_editions[source] = edition
+        # Ausgabe im Namen: neue Folge = neue Adresse, damit kein Browser die alte aus seinem Zwischenspeicher nimmt
+        return {**video, "url": f"/api/{DOMAIN}/video/{self.video_token}/{source}-{edition}.mp4", "source_url": remote}
+
+    async def _download(self, url: str, target: Path) -> None:
+        """Erst in eine Hilfsdatei, dann umbenennen – wer die alte gerade abspielt, liest sie ungestört zu Ende."""
+        await self.hass.async_add_executor_job(lambda: target.parent.mkdir(parents=True, exist_ok=True))
+        part = target.with_suffix(".part")
+        session = async_get_clientsession(self.hass)
+        async with session.get(url, headers=_HEADERS, timeout=aiohttp.ClientTimeout(total=180)) as resp:
+            resp.raise_for_status()
+            fh = await self.hass.async_add_executor_job(part.open, "wb")
+            try:
+                size = 0
+                async for chunk in resp.content.iter_chunked(1 << 20):
+                    size += len(chunk)
+                    if size > MAX_VIDEO_BYTES:
+                        raise OSError("Video zu groß")
+                    await self.hass.async_add_executor_job(fh.write, chunk)
+            finally:
+                await self.hass.async_add_executor_job(fh.close)
+        await self.hass.async_add_executor_job(os.replace, part, target)
+
+    def video_file(self, name: str) -> Path | None:
+        """Datei zu einer Adresse aus _local_video – nur die aktuelle Ausgabe einer bekannten Quelle."""
+        m = _VIDEO_NAME.match(name)
+        if not m or self._local_editions.get(m.group(1)) != m.group(2):
+            return None
+        return self.video_dir / f"{m.group(1)}.mp4"
 
     @staticmethod
     def resolve(feed: str) -> tuple[str, str]:
@@ -358,3 +420,29 @@ class NewsService:
                 seen.add(key)
                 merged.append(item)
         return merged[:limit]
+
+
+class NewsVideoView(HomeAssistantView):
+    """Zwischengespeicherte Video-Nachrichten für die Displays.
+
+    Ohne Anmeldung: ein <video> kann keinen Token mitschicken. Geschützt über einen zufälligen Schlüssel je HA-Start
+    (bekommt nur, wer per WebSocket angemeldet fragt); der Inhalt ist ohnehin eine öffentliche Sendung.
+    """
+
+    url = f"/api/{DOMAIN}/video/{{token}}/{{name}}"
+    name = f"api:{DOMAIN}:video"
+    requires_auth = False
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def get(self, request: web.Request, token: str, name: str) -> web.StreamResponse:
+        store = self.hass.data.get(DOMAIN)
+        news: NewsService | None = getattr(store, "news", None)
+        if news is None or not secrets.compare_digest(token, news.video_token):
+            return web.Response(status=404)
+        path = news.video_file(name)
+        if path is None or not await self.hass.async_add_executor_job(path.is_file):
+            return web.Response(status=404)
+        # Die Ausgabe steckt in der Adresse – der Browser darf sie behalten; FileResponse kann Range (Vorspulen, iPad)
+        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})

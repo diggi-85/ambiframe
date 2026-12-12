@@ -66,7 +66,7 @@ const ADVANCED_KEYS = new Set([
 export const isAdvanced = (f: Field): boolean => f.advanced ?? ADVANCED_KEYS.has(f.key.split(".").pop() ?? "");
 
 /** Was Formulare über die Konfiguration wissen müssen (setzt der Editor) */
-export const formContext: { displays: [string, string][]; pages: [string, string][]; dashboards: [string, string][] } = { displays: [], pages: [], dashboards: [] };
+export const formContext: { displays: [string, string][]; pages: [string, string][]; dashboards: [string, string][]; themes: string[] } = { displays: [], pages: [], dashboards: [], themes: [] };
 
 export const getPath = (obj: any, path: string): any => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 

@@ -199,6 +199,7 @@ const THEME_GROUPS: [string, string[]][] = [
   ["Verspielt", ["verspielt", "bilderbuch"]],
   ["Retro", ["pixel", "arcade", "fallblatt", "terminal", "artdeco"]],
   ["Spezial", ["papier", "eink"]],
+  ["Aus Home Assistant", ["ha_theme", "hemma", "hemma_schlicht"]],
 ];
 
 export const themeGroups = (filter: "" | "tiles" | "plain" = ""): [string, string[]][] => {
@@ -441,7 +442,10 @@ export class AmbiframeStudio extends LitElement {
       formContext.displays = this.draft.displays.map((x) => [x.id, x.name] as [string, string]);
       formContext.pages = this.draft.pages.map((x) => [x.id, x.name] as [string, string]);
     }
-    if (changed.has("hass")) formContext.dashboards = dashboardsOf(this.hass);
+    if (changed.has("hass")) {
+      formContext.dashboards = dashboardsOf(this.hass);
+      formContext.themes = Object.keys((this.hass as { themes?: { themes?: object } } | undefined)?.themes?.themes ?? {}).sort((a, b) => a.localeCompare(b));
+    }
   }
 
   private get all(): boolean {

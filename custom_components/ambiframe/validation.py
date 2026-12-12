@@ -263,6 +263,8 @@ EVENT = vol.Schema(
         # Art „effect“: Animation über allem (Konfetti, Feuerwerk …)
         vol.Optional("effect"): vol.In(AMBIENTS),
         vol.Optional("camera"): cv.entity_id,
+        # großes Bild (Alarm, Vollbild) mit eigenem, meist dem HD-Stream – das kleine bleibt bei „camera“
+        vol.Optional("camera_hd"): cv.entity_id,
         vol.Optional("title", default=""): cv.string,
         vol.Optional("page"): _ID,
         # Art „control“ (Taste): blättern, anhalten oder zu „page“ springen
@@ -359,6 +361,7 @@ DISPLAY_DESIGN = vol.Schema(
         vol.Optional("cover_colors"): cv.boolean,
         vol.Optional("cover_players"): [cv.entity_id],
         vol.Optional("palette"): vol.In(PALETTES),
+        vol.Optional("ha_theme"): cv.string,
         # Bewegung abweichend auf diesem Display (Studio → Aussehen → Bewegung)
         vol.Optional("chart_motion"): vol.In(["soft", "spring", "fade", "off"]),
         vol.Optional("motion"): MOTION,
@@ -500,6 +503,7 @@ CONFIG = vol.Schema(
                 vol.Optional("cover_colors"): cv.boolean,
                 vol.Optional("cover_players"): [cv.entity_id],
                 vol.Optional("palette"): vol.In(PALETTES),
+                vol.Optional("ha_theme"): cv.string,
                 vol.Optional("presets"): [vol.Schema({vol.Required("name"): cv.string, vol.Required("design"): dict})],
             },
             extra=vol.ALLOW_EXTRA,

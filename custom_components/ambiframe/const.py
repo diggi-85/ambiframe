@@ -53,7 +53,7 @@ PORTRAIT_ROWS: Final = 12
 EVENT_KINDS: Final = ("alarm", "live", "info", "page", "media", "effect", "control")
 # Diese Arten zeigen Titel/Ort und brauchen deshalb einen Titel
 EVENT_KINDS_TITLED: Final = ("alarm", "live", "info")
-THEMES: Final = ("signature", "ruhig", "klar", "glass", "daheim", "aurora", "editorial", "pixel", "arcade", "cockpit", "wohnapp", "axel", "klartext", "fallblatt", "bauhaus", "softui", "boho", "landhaus", "galerie", "papier", "eink", "artdeco", "terminal", "verspielt", "leitsystem", "swiss", "rams", "lobby", "bilderbuch", "saisonal")
+THEMES: Final = ("signature", "ruhig", "klar", "glass", "daheim", "aurora", "editorial", "pixel", "arcade", "cockpit", "wohnapp", "axel", "klartext", "fallblatt", "bauhaus", "softui", "boho", "landhaus", "galerie", "papier", "eink", "artdeco", "terminal", "verspielt", "leitsystem", "swiss", "rams", "lobby", "bilderbuch", "saisonal", "hemma", "hemma_schlicht", "ha_theme")
 # Zusammengelegte oder entfernte Stile → nächster Verwandter (alte Einstellungen laufen weiter)
 MERGED_THEMES: Final = {
     "gold": "ruhig",

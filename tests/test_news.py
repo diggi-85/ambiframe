@@ -147,3 +147,34 @@ async def test_icon_failure_not_cached_and_added_outside_lock(hass):
     with patch.object(NewsService, "_fetch", return_value=b'<link rel="icon" href="/i.png">'):
         await service._add_icon(fresh)
     assert fresh[0]["icon"] == "https://example.org/i.png"
+
+
+async def test_video_is_downloaded_once_per_edition_and_served_locally(hass, tmp_path):
+    """Neue Ausgabe: einmal laden und von HA ausliefern; gleiche Ausgabe: nicht erneut; Ladefehler: direkt von der Quelle."""
+    from unittest.mock import AsyncMock, patch
+
+    import aiohttp
+
+    service = NewsService(hass)
+    service.video_dir = tmp_path
+    v1 = {"title": "t", "url": "https://cdn.example.org/TV-20261209-1111.mp4", "poster": "", "duration": 110, "edition": "2026-12-09T11:11"}
+
+    async def fake_download(url, target):
+        target.write_bytes(url.encode())
+
+    with patch.object(NewsService, "_download", side_effect=fake_download) as dl:
+        local = await service._local_video("tagesschau100", v1)
+        again = await service._local_video("tagesschau100", local)
+    assert dl.call_count == 1
+    assert local["url"] == again["url"] == f"/api/ambiframe/video/{service.video_token}/tagesschau100-202612091111.mp4"
+    assert local["source_url"] == v1["url"]
+    assert service.video_file("tagesschau100-202612091111.mp4") == tmp_path / "tagesschau100.mp4"
+    # veraltete Ausgabe oder fremde Namen liefern nichts
+    assert service.video_file("tagesschau100-202612081111.mp4") is None
+    assert service.video_file("../x-202612091111.mp4") is None
+
+    v2 = {**v1, "url": "https://cdn.example.org/TV-20261209-1300.mp4", "edition": "2026-12-09T13:00"}
+    with patch.object(NewsService, "_download", AsyncMock(side_effect=aiohttp.ClientError())):
+        fallback = await service._local_video("tagesschau100", v2)
+    assert fallback["url"] == v2["url"]
+    assert service.video_file("tagesschau100-202612091111.mp4") is None

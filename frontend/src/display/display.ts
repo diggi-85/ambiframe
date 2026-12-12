@@ -6,7 +6,7 @@ import { repeat } from "lit/directives/repeat.js";
 import { ForecastStore, PhotoProvider, preload, tallPhoto, type DisplayContext } from "../data";
 import { fontStack } from "../fonts";
 import { MDI_MAP, iconSvg } from "../icons";
-import { THEME_DEFS, digitFace, normalizeTheme, seasonTheme, stillStyles, themeTokens, PALETTES, dayHue, airOf, withAir, motionOf, motionVars, tickerLookOf } from "../styles";
+import { THEME_DEFS, digitFace, normalizeTheme, seasonTheme, stillStyles, themeTokens, PALETTES, dayHue, airOf, withAir, motionOf, motionVars, tickerLookOf, haThemeLook, haThemeName } from "../styles";
 import type { CardStyle, DisplayConfig, EventConfig, Hass, HassEntity, PageConfig, Photo, TapAction, TransitionConfig, AmbiframeConfig, WidgetConfig } from "../types";
 import { triggered } from "../events";
 import { playSound, stopSound } from "../sound";
@@ -625,7 +625,10 @@ export class AfDisplay extends LitElement {
     const design = this.config?.design;
     const set = (name: string, value?: string) => (value ? this.style.setProperty(name, value) : this.style.removeProperty(name));
     // Farbpalette unter den eigenen Farben
-    const c = { ...PALETTES[design?.palette ?? ""]?.[this.mode], ...design?.colors?.[this.mode] };
+    // Hemma-Stile und „Wie mein HA-Theme“: Farben, Schrift, Ecken live aus dem HA-Theme – eigene Werte gehen vor
+    const themes = (this.hass as { themes?: unknown } | undefined)?.themes;
+    const ht = haThemeLook(themes, haThemeName(this.theme, this.display?.design?.ha_theme ?? design?.ha_theme, themes), this.mode);
+    const c = { ...ht.colors, ...(design?.accent && { accent: design.accent }), ...PALETTES[design?.palette ?? ""]?.[this.mode], ...design?.colors?.[this.mode] };
     const mix = (color: string | undefined, pct: number) => (color ? `color-mix(in srgb, ${color} ${pct}%, transparent)` : undefined);
     // Lesbarkeit: kleinere Texte größer, gedämpfte Schrift kräftiger (Display vor Design)
     const size = this.display?.text_size ?? design?.text_size ?? "normal";
@@ -655,14 +658,15 @@ export class AfDisplay extends LitElement {
     set("--af-good", c.good);
     set("--af-alert", c.alert);
     set("--af-cold", c.cold);
-    set("--af-card-radius", design?.radius != null ? `${design.radius}px` : undefined);
-    set("--af-display", fontStack(design?.fonts?.display));
+    set("--af-warn", ht.warn);
+    set("--af-card-radius", design?.radius != null ? `${design.radius}px` : ht.radius);
+    set("--af-display", fontStack(design?.fonts?.display) || ht.font);
     // Eigene Schriften: Ziffern weiter aus der (eigenen oder Stil-)Titelschrift, wie in den Stilen
     const def = THEME_DEFS.find((x) => x.id === this.theme);
     const own = design?.fonts?.display || design?.fonts?.text;
     const face = def?.shared["num-font"] ? "" : digitFace(fontStack(design?.fonts?.display) || def?.shared.display);
-    set("--af-sans", own ? [face, fontStack(design?.fonts?.text) || def?.shared.sans].filter(Boolean).join(", ") : undefined);
-    set("--af-sans-plain", own ? fontStack(design?.fonts?.text) || def?.shared.sans : undefined);
+    set("--af-sans", own ? [face, fontStack(design?.fonts?.text) || def?.shared.sans].filter(Boolean).join(", ") : ht.font);
+    set("--af-sans-plain", own ? fontStack(design?.fonts?.text) || def?.shared.sans : ht.font);
     // Farben vom Cover zuletzt – sie gehen vor Stil und eigenen Farben, solange Musik läuft
     // Tagesverlauf: wie die Cover-Farben, nur nach der Uhrzeit (Cover geht vor)
     // E-Ink: keine Farben aus Cover oder Tageszeit (Graustufen, kein Überblenden)
@@ -1753,7 +1757,7 @@ export class AfDisplay extends LitElement {
     if (!a) return nothing;
     return html`<div class="ov alarm">
       ${a.ev.camera
-        ? html`<af-camera-view .hass=${this.hass} .entity=${a.ev.camera} .poster=${this.camPoster.get(a.ev.id) ?? ""} .osd=${`DEMO · ${a.ev.where.toUpperCase()}`}></af-camera-view>
+        ? html`<af-camera-view .hass=${this.hass} .entity=${a.ev.camera_hd || a.ev.camera} .poster=${this.camPoster.get(a.ev.id) ?? ""} .osd=${`DEMO · ${a.ev.where.toUpperCase()}`}></af-camera-view>
             <div class="shade"></div>
             <div class="live"><i></i>${t("Live")}${a.ev.where ? ` · ${a.ev.where}` : ""}</div>`
         : html`<div class="plain"></div>`}
@@ -1784,7 +1788,7 @@ export class AfDisplay extends LitElement {
     const cams = p.also ? [ev, p.also] : [ev];
     return html`<div class=${`${look}${p.full && p.also ? " two" : ""}`}>
       <div class=${p.also ? "v two" : "v"}>
-        ${cams.map((c) => html`<af-camera-view ?contain=${p.full} .hass=${this.hass} .entity=${c.camera} .poster=${this.camPoster.get(c.id) ?? ""} .osd=${`DEMO · ${c.title.toUpperCase()}`}></af-camera-view>`)}
+        ${cams.map((c) => html`<af-camera-view ?contain=${p.full} .hass=${this.hass} .entity=${(p.full && c.camera_hd) || c.camera} .poster=${this.camPoster.get(c.id) ?? ""} .osd=${`DEMO · ${c.title.toUpperCase()}`}></af-camera-view>`)}
         ${p.full ? nothing : html`<div class="live small"><i></i>${t("Live")}</div>`}
         ${!p.full && video ? html`<div class="vt">${icon(ev.icon ?? "cam")}<span>${ev.title}</span><span class="tm num">${fmtTime(p.at)}</span></div>` : nothing}
       </div>
@@ -3822,7 +3826,8 @@ export class AfDisplay extends LitElement {
         width: 100%;
         height: 100%;
         border: 0;
-        background: #111;
+        /* Stilfarbe statt Grau, solange das Dashboard lädt – der Wechsel bleibt ruhig */
+        background: var(--af-bg);
       }
       .back {
         position: absolute;

@@ -22,6 +22,7 @@ from .const import DATA_STREAM_VIEW, DOMAIN, SIGNAL_CONFIG_UPDATED
 from .store import AmbiframeStore
 from .stream import StreamView
 from .doorlog import SnapshotView
+from .news import NewsVideoView
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.CAMERA, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
@@ -48,6 +49,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry) ->
         hass.data[DATA_STREAM_VIEW] = True
         hass.http.register_view(StreamView(hass))
         hass.http.register_view(SnapshotView(hass))
+        hass.http.register_view(NewsVideoView(hass))
     await panel.async_register_panels(hass)
 
     store.hub.async_start()

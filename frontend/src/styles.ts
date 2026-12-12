@@ -108,6 +108,33 @@ const season = (id: Theme, name: string, ambient: AmbientKind, dark: Tokens, lig
   dark: { ...DARK, ...dark },
   light: { ...LIGHT, ...light },
 });
+/** Hemma-Stile: Inter, große runde Kacheln, Beschriftung ohne Versalien; Statusfarben wie die Hemma-Grundfarben */
+const HEMMA_SHARED: Tokens = {
+  ...SHARED,
+  display: SANS,
+  "clock-weight": "500",
+  "clock-track": "-0.03em",
+  "card-radius": "24px",
+  "card-pad": "22px",
+  "label-case": "none",
+  "label-track": "0",
+  "label-weight": "600",
+  "label-color": "var(--af-ink-2)",
+};
+const HEMMA_STATUS_DARK: Tokens = {
+  accent: "#00c3d0",
+  "accent-soft": "rgba(0, 195, 208, 0.16)",
+  cold: "#3cd3fe",
+  good: "#30d158",
+  alert: "#ff4245",
+};
+const HEMMA_STATUS_LIGHT: Tokens = {
+  accent: "#00808a",
+  "accent-soft": "rgba(0, 128, 138, 0.12)",
+  cold: "#0a74b8",
+  good: "#1d8a3c",
+  alert: "#c9282b",
+};
 const ink = (rgb: string): Tokens => ({ ink: `rgb(${rgb})`, "ink-2": `rgba(${rgb}, 0.72)`, "ink-3": `rgba(${rgb}, 0.48)`, line: `rgba(${rgb}, 0.12)` });
 
 const SEASONS: ThemeDef[] = [
@@ -1827,8 +1854,153 @@ export const THEME_DEFS: ThemeDef[] = [
     dark: { ...DARK },
     light: { ...LIGHT },
   },
+  // Passend zu Hemma (eigenes Dashboard-Projekt): eigene Umsetzung, nichts aus Hemma übernommen.
+  // Farben, Schrift und Ecken kommen zur Laufzeit aus dem installierten Hemma-Theme (haThemeLook).
+  {
+    id: "hemma",
+    name: "Hemma Glas",
+    hint: "Passt zu Hemma: rauchige Milchglas-Kacheln über Fotos, Inter, Türkis als Akzent – folgt den Farben deines Hemma-Themes",
+    ambient: "none",
+    tiles: true,
+    shared: { ...HEMMA_SHARED },
+    dark: {
+      ...DARK,
+      bg: "#1b1d20",
+      "bg-art": "radial-gradient(70% 80% at 18% 12%, rgba(120, 104, 86, 0.45), transparent 70%), radial-gradient(60% 70% at 92% 90%, rgba(60, 84, 96, 0.5), transparent 70%)",
+      ...ink("255, 255, 255"),
+      "ink-2": "rgba(255, 255, 255, 0.78)",
+      "ink-3": "rgba(255, 255, 255, 0.54)",
+      surface: "rgba(255, 255, 255, 0.08)",
+      ...HEMMA_STATUS_DARK,
+      card: "rgba(0, 0, 0, 0.24)",
+      "card-border": "0 solid transparent",
+      "card-filter": "blur(22px) saturate(1.4)",
+      "card-shadow": "none",
+      panel: "rgba(32, 33, 36, 0.9)",
+      chip: "rgba(0, 0, 0, 0.34)",
+      veil: "rgba(12, 12, 14, 0.36)",
+    },
+    light: {
+      ...LIGHT,
+      bg: "#e9e6e1",
+      "bg-art": "radial-gradient(70% 80% at 18% 12%, rgba(255, 236, 210, 0.9), transparent 70%), radial-gradient(60% 70% at 92% 90%, rgba(190, 214, 222, 0.8), transparent 70%)",
+      ...ink("22, 24, 27"),
+      "ink-2": "rgba(22, 24, 27, 0.68)",
+      "ink-3": "rgba(22, 24, 27, 0.46)",
+      surface: "rgba(255, 255, 255, 0.55)",
+      ...HEMMA_STATUS_LIGHT,
+      card: "rgba(255, 255, 255, 0.5)",
+      "card-border": "0 solid transparent",
+      "card-filter": "blur(22px) saturate(1.4)",
+      "card-shadow": "0 8px 30px rgba(30, 30, 40, 0.08)",
+      panel: "rgba(250, 249, 247, 0.94)",
+      chip: "rgba(255, 255, 255, 0.7)",
+      veil: "rgba(233, 230, 225, 0.45)",
+    },
+  },
+  {
+    id: "hemma_schlicht",
+    name: "Hemma Schlicht",
+    hint: "Passt zu Hemma: ruhige, flache Farbfläche ohne Glas, nachts dunkler – folgt den Farben deines Hemma-Themes",
+    ambient: "none",
+    tiles: true,
+    shared: { ...HEMMA_SHARED },
+    dark: {
+      ...DARK,
+      bg: "#1e2023",
+      ...ink("244, 244, 245"),
+      "ink-2": "rgba(244, 244, 245, 0.74)",
+      "ink-3": "rgba(244, 244, 245, 0.5)",
+      surface: "#2a2d31",
+      ...HEMMA_STATUS_DARK,
+      card: "#2a2d31",
+      "card-border": "0 solid transparent",
+      "card-filter": "none",
+      "card-shadow": "none",
+      panel: "rgba(42, 45, 49, 0.97)",
+      chip: "rgba(42, 45, 49, 0.94)",
+      veil: "rgba(30, 32, 35, 0.5)",
+    },
+    light: {
+      ...LIGHT,
+      bg: "#e6e2dc",
+      ...ink("27, 28, 30"),
+      "ink-2": "rgba(27, 28, 30, 0.68)",
+      "ink-3": "rgba(27, 28, 30, 0.46)",
+      surface: "#f2efeb",
+      ...HEMMA_STATUS_LIGHT,
+      card: "#f2efeb",
+      "card-border": "0 solid transparent",
+      "card-filter": "none",
+      "card-shadow": "none",
+      panel: "rgba(242, 239, 235, 0.97)",
+      chip: "rgba(242, 239, 235, 0.94)",
+      veil: "rgba(230, 226, 220, 0.5)",
+    },
+  },
+  // Farben, Schrift und Ecken zur Laufzeit aus einem HA-Theme (haThemeLook) – das hier ist nur der Rückfall
+  {
+    id: "ha_theme",
+    name: "Wie mein HA-Theme",
+    hint: "Übernimmt Farben, Schrift und Ecken eines installierten Home-Assistant-Themes – live, wenn du das Theme änderst",
+    ambient: "none",
+    tiles: true,
+    shared: { ...SHARED, "card-radius": "18px", "label-case": "none", "label-track": "0", "label-weight": "600", "label-color": "var(--af-ink-2)" },
+    dark: { ...DARK, "card-border": "0 solid transparent", "card-shadow": "none" },
+    light: { ...LIGHT, "card-border": "0 solid transparent", "card-shadow": "none" },
+  },
   ...SEASONS,
 ];
+
+/** Was ein HA-Theme für Ambiframe hergibt: Farben, Warnfarbe, Schrift, Eckenradius */
+export interface HaThemeLook {
+  colors: ColorSet;
+  warn?: string;
+  font?: string;
+  radius?: string;
+}
+
+// Nur echte Farbwerte – Verläufe, Bilder oder Zahlen aus einem Theme taugen nicht als Ambiframe-Farbe
+const COLOR = /^(#[0-9a-f]{3,8}|(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\(.*\)|[a-z]+)$/i;
+
+/**
+ * Hemma-Stile und „Wie mein HA-Theme“ folgen live einem installierten HA-Theme (hass.themes = die Theme-YAML, wie HA
+ * sie geladen hat). Hintergrund, Schrift- und Kartenfarbe nur gemeinsam – sonst stünde helle Schrift auf hellem
+ * Grund. Ohne eigenen Hintergrund im Theme bleibt der des Stils; auf hellem Grund werden Leuchtfarben abgedunkelt.
+ */
+export const haThemeLook = (themes: unknown, name: string | undefined, mode: "light" | "dark"): HaThemeLook => {
+  const th = name ? (themes as { themes?: Record<string, Record<string, unknown>> } | undefined)?.themes?.[name] : undefined;
+  if (!th) return { colors: {} };
+  const all: Record<string, unknown> = { ...th, ...(th.modes as Record<string, object> | undefined)?.[mode] };
+  const raw = (key: string, depth = 0): string | undefined => {
+    const v = all[key];
+    if (typeof v !== "string" || !v.trim()) return undefined;
+    const ref = /^var\(--([\w-]+)/.exec(v.trim());
+    return ref ? (depth < 5 ? raw(ref[1], depth + 1) : undefined) : v.trim();
+  };
+  const color = (...keys: string[]) => keys.map((k) => raw(k)).find((v) => v && COLOR.test(v));
+  const bg = color("primary-background-color");
+  const ink = color("primary-text-color");
+  const own = !!(bg && ink);
+  const tone = (v?: string) => (v && mode === "light" && !own ? `color-mix(in srgb, ${v} 62%, #000)` : v);
+  const colors: ColorSet = {
+    ...(own && { bg, ink, card: color("ha-card-background", "card-background-color") }),
+    accent: tone(color("accent-color", "primary-color")),
+    good: tone(color("hemma-color-green", "success-color")),
+    alert: tone(color("hemma-color-red", "error-color")),
+    cold: tone(color("hemma-color-ice")),
+  };
+  return {
+    colors: Object.fromEntries(Object.entries(colors).filter(([, v]) => v)) as ColorSet,
+    warn: tone(color("hemma-color-orange", "warning-color")),
+    font: raw("primary-font-family"),
+    radius: /^\d+(\.\d+)?px$/.test(raw("ha-card-border-radius") ?? "") ? raw("ha-card-border-radius") : undefined,
+  };
+};
+
+/** Welches HA-Theme ein Stil übernimmt: Hemma-Stile immer Hemma, „ha_theme“ das gewählte oder das in HA aktive */
+export const haThemeName = (theme: string | undefined, chosen: string | undefined, themes: unknown): string | undefined =>
+  theme?.startsWith("hemma") ? "Hemma" : theme === "ha_theme" ? chosen || (themes as { theme?: string } | undefined)?.theme : undefined;
 
 /** Fertige Farbpaletten – liegen über dem Stil, eigene Farben gehen vor. „tagesverlauf“ rechnet das Display selbst. */
 export const PALETTES: Record<string, { name: string; dark: ColorSet; light: ColorSet }> = {
@@ -2026,7 +2198,7 @@ export const THEMES = THEME_DEFS.filter((t) => !t.hidden).map(({ id, name, hint,
 /** Alte Stilnamen: „Weißgold“ ist jetzt „Gold“ in hell. */
 /** Ränder-Faktor des Stils („Luft“) – „Jahreszeiten“ folgt der Fassung von heute */
 /** Form der Laufbänder passend zum Stil: schwebend bei Glas und weichen Stilen, nur Linie bei Editorial & Co., sonst Leiste */
-const FLOAT_TICKER = new Set(["signature", "glass", "aurora", "softui", "verspielt", "bilderbuch", "boho", "daheim", "wohnapp", "axel"]);
+const FLOAT_TICKER = new Set(["signature", "glass", "aurora", "softui", "verspielt", "bilderbuch", "boho", "daheim", "wohnapp", "axel", "hemma", "hemma_schlicht", "ha_theme"]);
 const LINE_TICKER = new Set(["editorial", "swiss", "rams", "galerie", "papier", "klartext", "lobby"]);
 export type TickerLook = "bar" | "float" | "line";
 export const tickerLookOf = (theme: string | undefined, chosen?: string): TickerLook =>
