@@ -98,20 +98,21 @@ def async_setup_services(hass: HomeAssistant) -> None:
         return result if call.return_response else None
 
     async def show_on_tv(call: ServiceCall) -> None:
-        """Ein Display auf den Fernseher holen: Apple TV per AirPlay (Videostream), LG (webOS) im Browser."""
+        """Ein Display auf den Fernseher holen: LG (webOS) im Browser, sonst als Videostream – Apple TV per AirPlay,
+        Chromecast und andere Abspielgeräte über play_media."""
         store = _store()
         display_id = call.data["display"]
         display = next((d for d in store.config.get("displays", []) if d["id"] == display_id), None)
         if display is None:
             raise ServiceValidationError(f"Display „{display_id}“ gibt es nicht")
         entry = er.async_get(hass).async_get(call.data["entity_id"])
-        if entry is None or entry.platform not in ("webostv", "apple_tv"):
-            raise ServiceValidationError("Ambiframe kann Apple TV (AirPlay) und LG-Fernseher (webOS) direkt bedienen")
+        if entry is None:
+            raise ServiceValidationError(f"{call.data['entity_id']} gibt es nicht")
         try:
             base = get_url(hass, allow_external=False, allow_ip=True)
         except NoURLAvailableError as err:
             raise ServiceValidationError("Interne Adresse von HA unbekannt (Einstellungen → Netzwerk)") from err
-        if entry.platform == "apple_tv":
+        if entry.platform != "webostv":
             await async_cast_display(hass, store.airplay, display, entry.entity_id, call.data.get("resolution"))
             return
         await hass.services.async_call(
@@ -126,7 +127,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
 
     async def stop_on_tv(call: ServiceCall) -> None:
-        """AirPlay-Wiedergabe von Ambiframe auf dem Apple TV beenden."""
+        """Wiedergabe von Ambiframe auf dem Fernseher beenden."""
         await _store().airplay.async_stop(call.data["entity_id"])
 
     hass.services.async_register(DOMAIN, SERVICE_IMPORT_CONFIG, import_config, schema=IMPORT_SCHEMA)

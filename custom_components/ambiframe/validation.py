@@ -454,6 +454,8 @@ DISPLAY = vol.Schema(
                 vol.Optional("nightly"): vol.Any("", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")),
             }
         ),
+        # Als Karte in der HA-App: nach Updates und zur Selbstheilung selbst neu laden (sonst nur Hinweis mit Knopf)
+        vol.Optional("card_reload"): cv.boolean,
         vol.Optional("history_badge_pos"): vol.In(["top-left", "top-right", "bottom-left", "bottom-right"]),
         # Videostream (Kamera-Entität), gerendert vom Puppet-Add-on – nur auf Abruf
         vol.Optional("stream"): vol.Schema(

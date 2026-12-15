@@ -60,6 +60,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_history_clear,
         ws_pair_wait,
         ws_pair_assign,
+        ws_airplay_status,
+        ws_airplay_pair,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -168,6 +170,14 @@ async def ws_tibber_prices(hass: HomeAssistant, connection: websocket_api.Active
         # Aus Fully: Geräte-ID und Adresse von HA – für den Bedienmodus „Bildschirmschoner“
         vol.Optional("fully"): vol.Any(str, None),
         vol.Optional("origin"): vol.Any(str, None),
+        # Aus Fully gelesen (JavaScript-Schnittstelle): Start-URL und Bildschirmschoner-Hintergrund vor jeder Änderung
+        vol.Optional("fully_settings"): vol.Any(
+            None,
+            {
+                vol.Optional("startURL"): vol.All(str, vol.Length(max=2048)),
+                vol.Optional("screensaverWallpaperURL"): vol.All(str, vol.Length(max=2048)),
+            },
+        ),
     }
 )
 @websocket_api.async_response
@@ -184,7 +194,7 @@ async def ws_display_connect(hass: HomeAssistant, connection: websocket_api.Acti
     connection.subscriptions[msg["id"]] = store.hub.connect(display_id, msg["client_id"], msg["name"], msg.get("version"), send)
     connection.send_result(msg["id"])
     send({**store.hub.hello(display_id), "version": await store.hub.async_frontend_version()})
-    store.fully.seen(display_id, msg.get("fully"), msg.get("origin"))
+    store.fully.seen(display_id, msg.get("fully"), msg.get("origin"), msg.get("fully_settings"))
     # Für ein Ereignis aus dem Dashboard geholt → das Ereignis gleich zeigen
     if event_id := store.fully.take_pending(display_id):
         send({"command": "event", "id": event_id})
@@ -558,3 +568,70 @@ def ws_pair_assign(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     if _display_store(hass, connection, msg) is not None:
         async_dispatcher_send(hass, SIGNAL_PAIR, msg["code"], msg["display_id"])
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/airplay/status", vol.Required("entity_id"): str})
+@callback
+def ws_airplay_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Ist der Fernseher ein Apple TV, und ist Ambiframe mit ihm gekoppelt? (Für den Koppeln-Knopf im Studio)"""
+    from homeassistant.exceptions import ServiceValidationError  # noqa: PLC0415
+
+    from .airplay import stored_pairing  # noqa: PLC0415
+
+    try:
+        paired = stored_pairing(hass, msg["entity_id"]) is not None
+    except ServiceValidationError:
+        connection.send_result(msg["id"], {"apple_tv": False, "paired": False})
+        return
+    connection.send_result(msg["id"], {"apple_tv": True, "paired": paired})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/airplay/pair",
+        vol.Optional("entity_id"): str,
+        vol.Optional("flow_id"): str,
+        vol.Optional("pin"): str,
+        vol.Optional("abort"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_airplay_pair(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Studio koppelt über denselben Ablauf wie „Konfigurieren“: mit entity_id beginnen (PIN erscheint am
+    Fernseher), dann flow_id + pin schicken. Antwort: step „pin“ (mit errors), „done“ oder „abort“."""
+    from homeassistant.data_entry_flow import FlowResultType, UnknownFlow  # noqa: PLC0415
+
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        connection.send_error(msg["id"], "not_loaded", "Ambiframe ist nicht eingerichtet")
+        return
+    flows = hass.config_entries.options
+    try:
+        if "flow_id" in msg and msg.get("abort"):
+            # Im Studio abgebrochen – offene Verbindung zum Apple TV schließen
+            flows.async_abort(msg["flow_id"])
+            connection.send_result(msg["id"], {"step": "abort", "reason": "cancelled"})
+            return
+        if "flow_id" in msg:
+            result = await flows.async_configure(msg["flow_id"], {"pin": msg.get("pin", "")})
+        else:
+            if "entity_id" not in msg:
+                connection.send_error(msg["id"], "invalid_format", "entity_id fehlt")
+                return
+            result = await flows.async_init(entries[0].entry_id)
+            result = await flows.async_configure(result["flow_id"], {"apple_tv": msg["entity_id"]})
+    except UnknownFlow:
+        connection.send_result(msg["id"], {"step": "abort", "reason": "expired"})
+        return
+    if result["type"] is FlowResultType.CREATE_ENTRY:
+        connection.send_result(msg["id"], {"step": "done"})
+    elif result["type"] is FlowResultType.ABORT:
+        connection.send_result(msg["id"], {"step": "abort", "reason": result.get("reason")})
+    else:
+        if result.get("step_id") != "pin":  # Apple TV nicht gefunden o. Ä. – Ablauf beenden, Fehler melden
+            flows.async_abort(result["flow_id"])
+        connection.send_result(
+            msg["id"],
+            {"step": result.get("step_id"), "flow_id": result["flow_id"], "errors": result.get("errors") or {}},
+        )

@@ -1204,3 +1204,31 @@ describe("Passt nicht zusammen, Gäste-Modus, Tasten", () => {
     expect(localStorage.length).toBe(0);
   });
 });
+
+describe("Fernseher: keine Knöpfe, die niemand antippen kann", () => {
+  const pill = (el: El) => el.shadowRoot!.querySelector(".notice .pill");
+  it("zeigt „Erledigt“ auf dem Tablet, nicht im Videostream und nicht beim Ort „Fernseher“", async () => {
+    for (const [display, stream, shown] of [[{}, false, true], [{}, true, false], [{ profile: "tv" }, false, false]] as const) {
+      const el = await mount(config(display as Partial<DisplayConfig>), hassWith(), stream);
+      el.notice = { ev: info(), at: new Date(), secs: 60, seq: 1 };
+      await el.updateComplete;
+      expect(!!pill(el)).toBe(shown);
+      el.remove();
+    }
+  });
+});
+
+describe("Als Karte: Dashboard bearbeiten", () => {
+  const labels = (el: El) => [...el.shadowRoot!.querySelectorAll(".qgrid button span")].map((s) => s.textContent);
+  it("zeigt den Punkt nur in der Karte und nur Admins", async () => {
+    for (const [card, admin, shown] of [[true, true, true], [true, false, false], [false, true, false]] as const) {
+      const hass = { ...hassWith(), user: { is_admin: admin, name: "x" } } as Hass;
+      const el = await mount(config(), hass);
+      el.toggleAttribute("in-card", card);
+      el.menu = true;
+      await el.updateComplete;
+      expect(labels(el).includes("Karte bearbeiten")).toBe(shown);
+      el.remove();
+    }
+  });
+});

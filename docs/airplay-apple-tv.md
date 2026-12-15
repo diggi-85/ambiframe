@@ -8,12 +8,19 @@ installiert und mindestens ein Display ist eingerichtet.
 
 1. Die App (früher Add-on) **Puppet** öffnet Ambiframe in einem unsichtbaren Browser und liefert laufend Bilder.
 2. Ambiframe macht daraus mit ffmpeg einen **Videostream** (Kamera-Entität „Videostream“, bis 25 fps).
-3. Der Schalter **„Auf dem Fernseher“** schickt diesen Stream per **AirPlay** an den Apple TV. Dafür nutzt Ambiframe
-   die Kopplung der Home-Assistant-Integration **Apple TV** – sie muss also **mit AirPlay gekoppelt** sein.
+3. Der Schalter **„Auf dem Fernseher“** schickt diesen Stream per **AirPlay** an den Apple TV. Dafür koppelt sich
+   Ambiframe **selbst** mit dem Apple TV (einmal PIN eingeben); die Integration **Apple TV** liefert nur die Entität
+   zum Auswählen.
 4. Gerechnet wird nur, solange jemand zuschaut. Schalter aus → Stream und Puppet ruhen.
 
 > **Zugangsdaten:** PINs und Tokens tippst du nur in Home Assistant ein. Gib sie nirgends weiter – auch nicht in
 > Fehlerberichten oder Chats.
+
+> **Chromecast und andere Abspielgeräte:** Schritte 1, 4 und 5 genügen – im Studio statt des Apple TV einfach den
+> Chromecast (oder einen Fernseher mit Cast/DLNA) als Fernseher wählen. Ambiframe schickt den Stream dann wie
+> `camera.play_stream` über `media_player.play_media`; koppeln muss man nichts.
+> Der Stream ist HLS – den spielen viele Fernseher über DLNA nicht ab (LG meldet z. B. „Resource not found“).
+> LG webOS braucht keinen Stream: die webOS-Entität wählen, dann öffnet Ambiframe das Display im Browser des Fernsehers.
 
 ## Schritt 1 – Voraussetzungen
 
@@ -32,17 +39,16 @@ Am Apple TV unter **Einstellungen → AirPlay und HomeKit**:
 - **Zugriff erlauben:** „Jeder im selben Netzwerk“
 - **Passwort verlangen:** Aus
 
-## Schritt 3 – Apple-TV-Integration mit AirPlay koppeln
+## Schritt 3 – Apple TV einrichten und mit Ambiframe koppeln
 
 1. Ist die Integration **Apple TV** noch nicht da: *Einstellungen → Geräte & Dienste → Integration hinzufügen →
-   Apple TV* (meist wird sie automatisch gefunden).
-2. Ist sie schon da: beim Apple-TV-Eintrag ⋮ → **Neu konfigurieren**.
-3. Der Assistent koppelt mehrere Protokolle nacheinander. **Alle koppeln, vor allem AirPlay.** Für jedes erscheint
-   ein **PIN auf dem Fernseher**, den du in Home Assistant eintippst.
-4. Merke dir die Entität des Apple TV, z. B. `media_player.apple_tv`.
+   Apple TV* (meist wird sie automatisch gefunden). Merke dir die Entität, z. B. `media_player.apple_tv`.
+2. Im Studio beim Display unter *Technik → Videostream* den Apple TV als **Fernseher** wählen und darunter
+   **Jetzt koppeln** tippen (oder: *Einstellungen → Geräte & Dienste → Ambiframe → Konfigurieren*).
+3. Auf dem Fernseher erscheint ein **PIN** – eintippen. Fertig: Der Schlüssel liegt bei Ambiframe.
 
-**Prüfen:** Die Integration zeigt keinen Fehler, und der `media_player` hat einen Zustand wie `idle`, `standby` oder
-`playing`.
+Ab Ambiframe 1.2 braucht es diese eigene Kopplung – die der Apple-TV-Integration benutzt Ambiframe nicht mehr. Fehlt
+sie, erscheint unter *Einstellungen → Reparaturen* ein Hinweis.
 
 ## Schritt 4 – App „Puppet“ installieren
 

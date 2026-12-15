@@ -1852,7 +1852,7 @@ export class AfDisplay extends LitElement {
   private renderAnswers(ev: EventConfig) {
     const replies = ev.reply_select ? ((this.hass?.states[ev.reply_select]?.attributes.options as string[] | undefined) ?? []).slice(0, 6) : [];
     const own = ev.answers ?? [];
-    if (!replies.length && !own.length) return nothing;
+    if ((!replies.length && !own.length) || this.viewOnly) return nothing;
     return html`<div class="answers">
       ${replies.map((o) => html`<button data-reply=${o}>${anyIcon("mdi:message-reply-text-outline")}<span>${o}</span></button>`)}
       ${own.map((a, i) => html`<button data-answer=${i}>${a.icon ? anyIcon(a.icon) : nothing}<span>${a.name ?? a.title ?? t("Aktion")}</span></button>`)}
@@ -1890,7 +1890,7 @@ export class AfDisplay extends LitElement {
         <div class="bell">${icon(a.ev.icon ?? "bell")}</div>
         <div><h1 class="display">${a.ev.title}</h1><p class="num">${[a.ev.where, fmtTime(a.at)].filter(Boolean).join(" · ")}</p>${this.renderAnswers(a.ev)}</div>
       </div>
-      <div class="hint">${t("Tippen zum Schließen")}</div>
+      ${!this.viewOnly ? html`<div class="hint">${t("Tippen zum Schließen")}</div>` : nothing}
       ${this.renderTimer(a, "var(--af-alert)")}
     </div>`;
   }
@@ -1900,8 +1900,9 @@ export class AfDisplay extends LitElement {
     if (!p) return nothing;
     const ev = p.ev;
     const quote = p.text === t("Bewegung erkannt") ? p.text : `„${p.text}“`;
+    // Fernseher & Co. (nicht bedienbar): keine Knöpfe, die niemand antippen kann
     const snooze =
-      ev.pip_snooze === false
+      ev.pip_snooze === false || this.viewOnly
         ? nothing
         : html`<div class="snz">
             <button data-snooze="30">${t("30 min ausblenden")}</button>
@@ -1921,9 +1922,9 @@ export class AfDisplay extends LitElement {
         ? html`<div class="cf-top">
               <div class="live small"><i></i>${t("Live")}</div>
               <div class="cf-t">${icon(ev.icon ?? "cam")}<span>${ev.title}</span><span class="tm num">${[ev.where, fmtTime(p.at)].filter(Boolean).join(" · ")}</span></div>
-              <div class="cf-x" title=${t("Schließen")}>✕</div>
+              ${this.viewOnly ? nothing : html`<div class="cf-x" title=${t("Schließen")}>✕</div>`}
             </div>
-            <div class="cf-bottom"><div class="q">${quote}</div>${snooze}<div class="hint">${t("Tippen zum Schließen")}</div></div>`
+            <div class="cf-bottom"><div class="q">${quote}</div>${snooze}${!this.viewOnly ? html`<div class="hint">${t("Tippen zum Schließen")}</div>` : nothing}</div>`
         : video
           ? ev.pip_snooze === false
             ? nothing
@@ -1949,8 +1950,10 @@ export class AfDisplay extends LitElement {
         <h2 class="display">${n.ev.title}</h2>
         <div class="sub">${this.eventText(n.ev) || [n.ev.where, (n.ev.kind === "info" && n.ev.from ? t("fertig um {time}", { time: fmtTime(n.at) }) : t("seit {time}", { time: fmtTime(n.at) }))].filter(Boolean).join(" · ")}</div>
         ${stats.length ? html`<div class="stats">${stats.map(([k, v]) => html`<div><div class="k">${k}</div><div class="val display num">${v}</div></div>`)}</div>` : nothing}
-        <div class="pill">${t("Erledigt")}</div>
-        <div class="fine">${t("Bleibt danach als kleine Erinnerung oben rechts.")}</div>
+        ${!this.viewOnly
+          ? html`<div class="pill">${t("Erledigt")}</div>
+              <div class="fine">${t("Bleibt danach als kleine Erinnerung oben rechts.")}</div>`
+          : nothing}
       </div>
     </div>`;
   }
@@ -2072,6 +2075,11 @@ export class AfDisplay extends LitElement {
         </div>`,
       )}
     </div>`);
+  }
+
+  /** Fernseher (Videostream oder Ort „Fernseher“): Knöpfe und „Tippen …“-Hinweise weglassen – auch in der Vorschau */
+  private get viewOnly(): boolean {
+    return this.streamMode || this.display?.profile === "tv";
   }
 
   /** Wird dieses Display von Hand bedient (Tablet) – oder nur angeschaut (Fernseher)? */
@@ -2230,6 +2238,10 @@ export class AfDisplay extends LitElement {
       case "reload":
         location.reload();
         break;
+      case "edit":
+        // HA öffnet ein Dashboard mit ?edit=1 im Bearbeiten-Modus; die Karte zeigt dort nur einen Platzhalter
+        location.assign(`${location.pathname}?edit=1`);
+        break;
     }
   }
 
@@ -2251,6 +2263,8 @@ export class AfDisplay extends LitElement {
       ["dashboard", "home", t("Dashboard"), this.display?.control?.enabled !== false],
       ["history", "bell", this.loadHistory().length ? t("Mitteilungen ({n})", { n: this.history.length }) : t("Mitteilungen"), this.display?.history !== false],
       ["reload", "reload", t("Neu laden"), true],
+      // Als Karte verdeckt Ambiframe die Leiste von HA – so kommt man trotzdem ins Bearbeiten
+      ["edit", "grid", t("Karte bearbeiten"), this.hasAttribute("in-card") && !!this.hass?.user?.is_admin],
     ];
     return html`<div class="qmenu" role="dialog" aria-label=${t("Schnellmenü")}>
       <div class="qhead">

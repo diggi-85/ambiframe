@@ -85,6 +85,23 @@ const fullyDeviceId = (): string | null => {
   }
 };
 
+/** Start-URL und Bildschirmschoner-Hintergrund aus Fully – HA merkt sie sich vor der ersten Änderung, um sie
+ * später genau so zurückzustellen. Braucht in Fully „JavaScript-Schnittstelle aktivieren“; sonst null. */
+const fullySettings = (): Record<string, string> | null => {
+  const fully = (window as unknown as { fully?: { getStringSetting?: (key: string) => string } }).fully;
+  if (!fully?.getStringSetting) return null;
+  const out: Record<string, string> = {};
+  for (const key of ["startURL", "screensaverWallpaperURL"]) {
+    try {
+      const value = fully.getStringSetting(key);
+      if (typeof value === "string") out[key] = value;
+    } catch {
+      /* ältere Fully-Version */
+    }
+  }
+  return Object.keys(out).length ? out : null;
+};
+
 /** Lesbarer Gerätename für den Editor, z. B. „Fully Kiosk · Küche“ oder „iPad · Safari“ */
 const deviceName = (): string => {
   const ua = navigator.userAgent;
@@ -131,6 +148,7 @@ class AmbiframeDisplayPanel extends LitElement {
     displayId: { state: true },
     autoSafe: { state: true },
     forcedSafe: { state: true },
+    reloadOffer: { state: true },
   };
 
   static styles = css`
@@ -146,6 +164,35 @@ class AmbiframeDisplayPanel extends LitElement {
     af-display {
       width: 100%;
       height: 100%;
+    }
+    .reload-offer {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px 10px 16px;
+      border-radius: 14px;
+      background: rgba(20, 20, 24, 0.88);
+      color: #fff;
+      font: 15px/1.3 system-ui, sans-serif;
+      max-width: calc(100vw - 32px);
+    }
+    .reload-offer button {
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font: inherit;
+      background: #fff;
+      color: #111;
+      cursor: pointer;
+    }
+    .reload-offer button.later {
+      background: transparent;
+      color: #fff;
     }
     .error {
       color: #ddd;
@@ -230,6 +277,12 @@ class AmbiframeDisplayPanel extends LitElement {
   private displayId = "";
   /** Fest vorgegebenes Display – von der Dashboard-Karte (z. B. iPad mit Kiosk-Modus der HA-App) */
   display?: string;
+  /** Läuft in der Dashboard-Karte: Neuladen träfe ganz Home Assistant – nur wenn erlaubt (Karte oder Studio) */
+  inCard = false;
+  /** `auto_reload` aus der Karte; fehlt es, gilt „iPad/HA-App: selbst neu laden“ des Displays im Studio */
+  autoReload?: boolean;
+  /** Grund, warum neu geladen werden sollte – in der Karte als Hinweis mit Knopf statt automatisch */
+  private reloadOffer = "";
   private swallowClick = false;
   private unsub?: Promise<(() => unknown) | undefined>;
   private connection?: Promise<(() => unknown) | undefined>;
@@ -368,7 +421,7 @@ class AmbiframeDisplayPanel extends LitElement {
     } catch {
       /* privates Fenster */
     }
-    this.reloadWhenIdle();
+    this.reloadWhenIdle(reason);
   }
 
   disconnectedCallback(): void {
@@ -393,7 +446,8 @@ class AmbiframeDisplayPanel extends LitElement {
   /* ───────── Vollbild ───────── */
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (!needsFullscreen()) return;
+    // In der Dashboard-Karte nie: Vollbild träfe die ganze HA-Seite
+    if (this.inCard || !needsFullscreen()) return;
     // In der Display-Auswahl soll der erste Tipp auch gleich wählen
     if (!this.displayId) {
       this.goFullscreen();
@@ -455,9 +509,12 @@ class AmbiframeDisplayPanel extends LitElement {
 
   private choose(id: string): void {
     local.set("ambiframe-display", id);
-    const url = new URL(location.href);
-    url.searchParams.set("display", id);
-    history.replaceState(history.state, "", url);
+    // Die Adresse gehört in der Karte dem Dashboard – dort nur merken, nicht umschreiben
+    if (!this.inCard) {
+      const url = new URL(location.href);
+      url.searchParams.set("display", id);
+      history.replaceState(history.state, "", url);
+    }
     this.displayId = id;
   }
 
@@ -511,16 +568,21 @@ class AmbiframeDisplayPanel extends LitElement {
     this.connectedTo = id;
     if (!this.hass || !id) return;
     // Das Abo erneuert sich nach einem HA-Neustart von selbst
-    this.connection = this.hass.connection
-      .subscribeMessage<Command>((cmd) => this.onCommand(cmd), {
-        type: "ambiframe/display/connect",
-        display_id: id,
-        client_id: CLIENT_ID,
-        name: this.streamMode ? t("Videostream") : deviceName(),
-        version: VERSION,
-        fully: fullyDeviceId(),
-        origin: location.origin,
-      })
+    const msg = {
+      type: "ambiframe/display/connect",
+      display_id: id,
+      client_id: CLIENT_ID,
+      name: this.streamMode ? t("Videostream") : deviceName(),
+      version: VERSION,
+      fully: fullyDeviceId(),
+      origin: location.origin,
+    };
+    const settings = fullySettings();
+    const conn = this.hass.connection;
+    const subscribe = (m: Record<string, unknown>) => conn.subscribeMessage<Command>((cmd) => this.onCommand(cmd), m);
+    this.connection = (settings ? subscribe({ ...msg, fully_settings: settings }) : subscribe(msg))
+      // Älterer Server (Update eingespielt, HA noch nicht neu gestartet) kennt „fully_settings“ nicht
+      .catch(() => (settings ? subscribe(msg) : undefined))
       .catch(() => undefined);
     this.heartbeat = window.setInterval(() => void this.report(), HEARTBEAT_MS);
   }
@@ -595,7 +657,7 @@ class AmbiframeDisplayPanel extends LitElement {
         disp?.setPaused(this.paused);
         break;
       case "reload":
-        this.reloadWhenIdle();
+        this.reloadWhenIdle(t("Neu laden aus dem Studio angefordert"));
         break;
       case "event":
         // Aus dem Dashboard geholt (Bildschirmschoner-Modus) → auslösendes Ereignis zeigen, sobald die Anzeige steht
@@ -623,21 +685,26 @@ class AmbiframeDisplayPanel extends LitElement {
   }
 
   /** Nicht mitten in Klingel, Kamera oder Bedienung neu laden – und nie bei ausgeschaltetem Bildschirm */
-  private reloadWhenIdle(): void {
+  private reloadWhenIdle(reason = t("Neue Version installiert")): void {
     clearTimeout(this.reloadTimer);
+    const allowed = this.autoReload ?? this.config?.displays.find((d) => d.id === this.displayId)?.card_reload === true;
+    if (this.inCard && !allowed) {
+      this.reloadOffer = reason;
+      return;
+    }
     // Im Videostream (Puppet) ist die Seite nie „sichtbar“ – dort gleich neu laden
     if (document.hidden && !this.streamMode) {
       // Android lässt eine neu geladene Seite bei aus­geschaltetem Bildschirm nicht anlaufen – erst wenn er wieder an ist
       const onVisible = () => {
         if (document.hidden) return;
         document.removeEventListener("visibilitychange", onVisible);
-        this.reloadWhenIdle();
+        this.reloadWhenIdle(reason);
       };
       document.addEventListener("visibilitychange", onVisible);
       return;
     }
     if (this.disp?.busy) {
-      this.reloadTimer = window.setTimeout(() => this.reloadWhenIdle(), 10e3);
+      this.reloadTimer = window.setTimeout(() => this.reloadWhenIdle(reason), 10e3);
       return;
     }
     // HA liefert das Bundle ohne Cache-Vorgabe – erst frisch holen, sonst lädt der Browser evtl. die alte Fassung neu
@@ -672,7 +739,14 @@ class AmbiframeDisplayPanel extends LitElement {
       </div>`;
     }
     return html`${this.hint ? html`<div class="hint">${t("Einmal tippen für Vollbild")}</div>` : nothing}
-      <af-display .hass=${this.hass} .config=${this.config} display-id=${this.displayId} ?stream-mode=${this.streamMode}></af-display>`;
+      ${this.reloadOffer
+        ? html`<div class="reload-offer" role="status">
+            <span>${this.reloadOffer} – ${t("Ambiframe sollte neu geladen werden.")}</span>
+            <button @click=${() => location.reload()}>${t("Neu laden")}</button>
+            <button class="later" @click=${() => (this.reloadOffer = "")}>${t("Später")}</button>
+          </div>`
+        : nothing}
+      <af-display .hass=${this.hass} .config=${this.config} display-id=${this.displayId} ?stream-mode=${this.streamMode} ?in-card=${this.inCard}></af-display>`;
   }
 }
 

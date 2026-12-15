@@ -39,11 +39,11 @@
     },
     "show_on_tv": {
       "name": "Auf dem Fernseher zeigen",
-      "description": "Holt ein Ambiframe-Display auf den Fernseher: Apple TV per AirPlay (Videostream des Displays muss eingeschaltet sein), LG-Fernseher (webOS) im Browser. Das Gerät muss eingeschaltet sein.",
+      "description": "Holt ein Ambiframe-Display auf den Fernseher: als Videostream an Apple TV (AirPlay), Chromecast und andere Abspielgeräte, LG-Fernseher (webOS) im Browser. Der Videostream des Displays muss eingeschaltet sein (außer bei LG).",
       "fields": {
         "entity_id": {
           "name": "Fernseher",
-          "description": "Apple TV oder LG-Fernseher (webOS)."
+          "description": "Apple TV, Chromecast, LG-Fernseher oder ein anderes Abspielgerät, das Videos abspielt."
         },
         "display": {
           "name": "Display",
@@ -51,17 +51,17 @@
         },
         "resolution": {
           "name": "Auflösung",
-          "description": "Nur Apple TV: 1080p (Standard) oder 4k."
+          "description": "1080p (Standard) oder 4k."
         }
       }
     },
     "stop_on_tv": {
       "name": "Fernseher beenden",
-      "description": "Beendet die AirPlay-Wiedergabe von Ambiframe auf dem Apple TV.",
+      "description": "Beendet die Wiedergabe von Ambiframe auf dem Fernseher.",
       "fields": {
         "entity_id": {
-          "name": "Apple TV",
-          "description": "Apple TV, auf dem Ambiframe läuft."
+          "name": "Fernseher",
+          "description": "Abspielgerät, auf dem Ambiframe läuft."
         }
       }
     }
@@ -126,6 +126,36 @@
     "album_empty": {
       "title": "Fotoalbum liefert keine Fotos: {album}",
       "description": "Ambiframe hat aus dem eingetragenen {album}-Album keine Fotos bekommen. Die Displays zeigen so lange die zuletzt geladenen Fotos oder die Platzhalter.\n\nPrüfe, ob der Link noch öffentlich geteilt ist und im Browser ohne Anmeldung aufgeht. Bei Google Fotos kann es auch sein, dass Google die Albumseite geändert hat – dann hilft ein Ambiframe-Update.\n\nDer Hinweis verschwindet von selbst, sobald wieder Fotos kommen."
+    },
+    "airplay_pairing": {
+      "title": "Apple TV nicht mit Ambiframe gekoppelt: {entity}",
+      "description": "Ein Display soll per AirPlay auf {entity} laufen, aber Ambiframe ist mit diesem Apple TV noch nicht gekoppelt. Seit Ambiframe 1.2 koppelt sich Ambiframe selbst, statt die Kopplung der Apple-TV-Integration mitzubenutzen.\n\nEinstellungen → Geräte & Dienste → Ambiframe → Konfigurieren, Apple TV wählen und den PIN vom Fernseher eingeben. Danach verschwindet dieser Hinweis."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Apple TV für AirPlay koppeln",
+        "description": "Ambiframe koppelt sich selbst mit dem Apple TV, um Displays per AirPlay auf den Fernseher zu schicken. Wähle das Apple TV – danach erscheint auf dem Fernseher ein PIN.",
+        "data": {
+          "apple_tv": "Apple TV"
+        }
+      },
+      "pin": {
+        "title": "PIN eingeben",
+        "description": "Gib den PIN ein, den „{name}“ gerade auf dem Fernseher zeigt.",
+        "data": {
+          "pin": "PIN"
+        }
+      }
+    },
+    "error": {
+      "not_apple_tv": "Das ist kein Apple TV aus der Apple-TV-Integration.",
+      "not_found": "Das Apple TV antwortet nicht. Ist es eingeschaltet und im selben Netz?",
+      "wrong_pin": "Der PIN stimmte nicht. Auf dem Fernseher steht jetzt ein neuer – bitte den eingeben."
+    },
+    "abort": {
+      "pairing_failed": "Die Kopplung ließ sich nicht starten. Apple TV einschalten und erneut versuchen."
     }
   }
 }

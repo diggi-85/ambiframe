@@ -333,13 +333,13 @@ describe("Tagesuhr", () => {
     plain.remove();
     // Englisch: eigene Tageszeit-Wörter, nicht „Tomorrow“ (Schlüssel „Morgen“ gehört dem Wetter)
     const { setLang } = await import("../src/i18n");
-    setLang("en");
+    await setLang("en");
     vi.setSystemTime(new Date(2026, 9, 27, 7, 0));
     const en = await mount("af-dayclock", hassOf([]));
     expect(en.shadowRoot!.textContent).toContain("Morning");
     expect(en.shadowRoot!.textContent).not.toContain("Tomorrow");
     en.remove();
-    setLang("fr");
+    await setLang("fr");
     const fr = await mount("af-dayclock", hassOf([]));
     expect(fr.shadowRoot!.textContent).toContain("Mardi"); // groß, obwohl Französisch klein schreibt
     fr.remove();

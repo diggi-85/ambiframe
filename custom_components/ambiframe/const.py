@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Final
 
 DOMAIN: Final = "ambiframe"
-VERSION: Final = "0.2.0"
 
 STORAGE_KEY: Final = DOMAIN
 STORAGE_VERSION: Final = 1

@@ -259,7 +259,7 @@ describe("Studio: Was läuft wann?", () => {
 });
 
 describe("Studio: neue Fassung nach einem Update", () => {
-  it("lädt ohne offene Änderungen frisch, mit offenen Änderungen erst über den Knopf – und gar nicht bei gleicher Fassung", async () => {
+  it("lädt nie von selbst neu, sondern zeigt einen Knopf – und gar nichts bei gleicher Fassung", async () => {
     const { el } = await mount();
     const reload = vi.fn(async () => undefined);
     el.reloadFresh = reload;
@@ -275,8 +275,10 @@ describe("Studio: neue Fassung nach einem Update", () => {
       expect(reload).not.toHaveBeenCalled();
       expect(el.newVersion).toBe(true); // Knopf statt Datenverlust
       el.dirty = false;
+      el.newVersion = false;
       await el.checkVersion();
-      expect(reload).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled(); // Neuladen träfe ganz HA – nur über den Knopf
+      expect(el.newVersion).toBe(true);
     } finally {
       (globalThis as Record<string, unknown>).__WB_VERSION__ = "test";
       vi.unstubAllGlobals();
@@ -325,5 +327,123 @@ describe("Studio: Einstellung suchen", () => {
     expect(el.settingQuery).toBe("");
     el.settingQuery = "x";
     expect(el.settingMatches()).toEqual([]); // erst ab zwei Zeichen
+  });
+});
+
+describe("Studio: Display löschen", () => {
+  it("löscht nach Rückfrage, räumt Verweise auf und lässt sich bis zum Speichern rückgängig machen", async () => {
+    const { el, saved } = await mount();
+    el.mutate((c: Record<string, any>) => {
+      c.displays.push({ ...c.displays[0], id: "flur", name: "Flur" });
+      c.events[0].displays = ["kueche", "flur"]; // Moment auf beiden → nur noch Flur
+      c.events.push({ ...c.events[0], id: "nur_kueche", displays: ["kueche"] }); // nur Küche → bleibt eingeschränkt
+    });
+    el.openDisplay("kueche");
+    el.step = "ort";
+    await el.updateComplete;
+    const button = el.shadowRoot!.querySelector("button.delete-display") as HTMLButtonElement;
+    expect(button).toBeTruthy();
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    button.click();
+    expect(el.draft.displays.map((d: { id: string }) => d.id)).toEqual(["kueche", "flur"]); // abgelehnt → nichts passiert
+
+    confirm.mockReturnValue(true);
+    button.click();
+    expect(el.draft.displays.map((d: { id: string }) => d.id)).toEqual(["flur"]);
+    expect(el.draft.events[0].displays).toEqual(["flur"]);
+    expect(el.draft.events[1].displays).toEqual(["kueche"]);
+    expect(el.view).toBe("overview");
+
+    el.undo();
+    expect(el.draft.displays.map((d: { id: string }) => d.id)).toEqual(["kueche", "flur"]);
+    expect(saved).toEqual([]); // gespeichert wird erst mit „Speichern“
+    confirm.mockRestore();
+  });
+});
+
+describe("Studio: iPad-Dashboard anlegen", () => {
+  const setup = async (existing: string[], opts: { failSave?: boolean; panels?: Record<string, unknown> } = {}) => {
+    const { el } = await mount();
+    const calls: Record<string, unknown>[] = [];
+    const orig = el.hass.callWS;
+    el.hass = {
+      ...el.hass,
+      panels: opts.panels ?? {},
+      callWS: vi.fn(async (msg: Record<string, unknown>) => {
+        calls.push(msg);
+        if (msg.type === "lovelace/dashboards/list") return existing.map((url_path) => ({ url_path }));
+        if (msg.type === "lovelace/dashboards/create") return { id: "neu123" };
+        if (msg.type === "lovelace/config/save" && opts.failSave) throw new Error("kaputt");
+        if (String(msg.type).startsWith("lovelace/")) return {};
+        return orig(msg);
+      }),
+    };
+    el.openDisplay("kueche");
+    el.step = "ort";
+    el.ipad = undefined;
+    await el.updateComplete;
+    await vi.waitFor(() => expect(el.ipad?.state).not.toBe("busy"));
+    await el.updateComplete;
+    return { el, calls, button: () => el.shadowRoot!.querySelector(".ipad button") as HTMLButtonElement | null };
+  };
+
+  it("legt das Dashboard nur auf Klick an – mit der Karte für genau dieses Display", async () => {
+    const { el, calls, button } = await setup([]);
+    expect(calls.some((c) => c.type === "lovelace/dashboards/create")).toBe(false); // nur nachsehen, nichts anlegen
+    button()!.click();
+    await vi.waitFor(() => expect(el.ipad?.state).toBe("created"));
+    const create = calls.find((c) => c.type === "lovelace/dashboards/create")!;
+    expect(create).toMatchObject({ url_path: "ambiframe-kueche", title: "Ambiframe Küche", require_admin: false, mode: "storage" });
+    const save = calls.find((c) => c.type === "lovelace/config/save")!;
+    expect(save.url_path).toBe("ambiframe-kueche");
+    expect(JSON.stringify(save.config)).toContain('"type":"custom:ambiframe-card","display":"kueche"');
+    expect(JSON.stringify(save.config)).not.toContain("auto_reload"); // folgt der Einstellung im Studio
+  });
+
+  it("fasst ein vorhandenes Dashboard nie an", async () => {
+    const { el, calls, button } = await setup(["ambiframe-kueche"]);
+    expect(el.ipad.state).toBe("exists");
+    expect(button()).toBeNull();
+    expect(el.shadowRoot!.querySelector(".ipad a")?.getAttribute("href")).toBe("/ambiframe-kueche");
+    expect(calls.some((c) => c.type === "lovelace/dashboards/create" || c.type === "lovelace/config/save")).toBe(false);
+  });
+
+  it("verlangt bei einem neuen Display erst das Speichern; Unterstriche werden zu Bindestrichen", async () => {
+    const { el, button } = await setup([]);
+    el.mutate((c: { displays: { id: string; name: string }[] }) => c.displays.push({ ...c.displays[0], id: "flur_oben", name: "Flur oben" }));
+    el.openDisplay("flur_oben");
+    el.step = "ort";
+    await el.updateComplete;
+    await vi.waitFor(() => expect(el.ipad?.state).toBe("missing"));
+    await el.updateComplete;
+    expect(button()!.disabled).toBe(true);
+    expect(el.ipadUrl("flur_oben")).toBe("ambiframe-flur-oben");
+  });
+
+  it("räumt ein halb angelegtes Dashboard wieder weg, wenn das Befüllen scheitert", async () => {
+    const { el, calls, button } = await setup([], { failSave: true });
+    button()!.click();
+    await vi.waitFor(() => expect(el.ipad?.state).toBe("error"));
+    expect(el.ipad.msg).toContain("kaputt");
+    expect(calls.find((c) => c.type === "lovelace/dashboards/delete")).toMatchObject({ dashboard_id: "neu123" });
+  });
+
+  it("meldet eine von einer anderen Seite belegte Adresse, statt es zu versuchen", async () => {
+    const { el, calls, button } = await setup([], { panels: { "ambiframe-kueche": {} } });
+    button()!.click();
+    await vi.waitFor(() => expect(el.ipad?.state).toBe("error"));
+    expect(calls.some((c) => c.type === "lovelace/dashboards/create")).toBe(false);
+  });
+
+  it("hat den Schalter „selbst neu laden“ direkt im Kasten – an = true, aus = Schlüssel weg", async () => {
+    const { el } = await setup([]);
+    const box = el.shadowRoot!.querySelector(".ipad input[type=checkbox]") as HTMLInputElement;
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    expect(el.draft.displays[0].card_reload).toBe(true);
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    expect("card_reload" in el.draft.displays[0]).toBe(false);
   });
 });

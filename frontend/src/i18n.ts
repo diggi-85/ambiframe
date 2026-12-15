@@ -1,13 +1,19 @@
 // Sprache von Anzeige und Editor: Deutsch (Quelltext), Englisch, Niederländisch oder Französisch. Der deutsche Text ist
-// der Schlüssel; fehlt eine Übersetzung, erscheint die englische Fassung (Tests prüfen, dass alle Texte übersetzt sind).
-import { EN } from "./i18n-en";
-import { FR } from "./i18n-fr";
-import { NL } from "./i18n-nl";
+// der Schlüssel; fehlt eine Übersetzung, erscheint die englische Fassung, falls geladen, sonst der deutsche Text (Tests
+// prüfen, dass alle Texte übersetzt sind). Die Wörterbücher sind eigene Teilpakete: ein Display lädt nur seine Sprache.
 
 export const LANGS = ["de", "en", "nl", "fr"] as const;
 export type Lang = (typeof LANGS)[number];
 
-const DICTS: Record<Exclude<Lang, "de">, Record<string, string>> = { en: EN, nl: NL, fr: FR };
+type Dict = Record<string, string>;
+const DICTS: Partial<Record<Lang, Dict>> = {};
+const LOADERS: Record<Exclude<Lang, "de">, () => Promise<Dict>> = {
+  en: () => import("./i18n-en").then((m) => m.EN),
+  nl: () => import("./i18n-nl").then((m) => m.NL),
+  fr: () => import("./i18n-fr").then((m) => m.FR),
+};
+const loading: Partial<Record<Lang, Promise<void>>> = {};
+const STORE_KEY = "ambiframe.lang";
 const LOCALES: Record<Lang, string> = { de: "de-DE", en: "en-GB", nl: "nl-NL", fr: "fr-FR" };
 
 let current: Lang = "de";
@@ -23,8 +29,50 @@ export const resolveLang = (setting?: string, hassLanguage?: string): Lang => {
   return isLang(l) ? l : "en";
 };
 
-export const setLang = (l: Lang): void => {
-  current = l;
+/** Wörterbuch laden (einmal); danach zeichnen alle Elemente neu, falls schon etwas auf Deutsch dastand */
+export const loadLang = (l: Lang): Promise<void> => {
+  if (l === "de" || DICTS[l]) return Promise.resolve();
+  return (loading[l] ??= LOADERS[l]().then(
+    (d) => {
+      DICTS[l] = d;
+      if (current === l && typeof document !== "undefined") redrawAll(document);
+    },
+    () => {
+      delete loading[l]; // nächster Versuch beim nächsten setLang
+    },
+  ));
+};
+
+/** Alle Lit-Elemente (auch in Shadow-Roots) neu zeichnen – nur nach einem Sprachwechsel, also selten */
+const redrawAll = (root: Document | ShadowRoot): void => {
+  for (const el of root.querySelectorAll("*")) {
+    (el as Element & { requestUpdate?: () => void }).requestUpdate?.();
+    if (el.shadowRoot) redrawAll(el.shadowRoot);
+  }
+};
+
+/** Sprache beim Start erraten (zuletzt genutzte, sonst Browser), damit das Wörterbuch meist vor dem ersten Zeichnen da ist */
+export const preloadLang = (): Promise<void> => {
+  let last: string | undefined;
+  try {
+    last = localStorage.getItem(STORE_KEY) ?? undefined;
+  } catch {
+    /* kein Speicher – Browser-Sprache genügt */
+  }
+  current = resolveLang(last);
+  return loadLang(current);
+};
+
+export const setLang = (l: Lang): Promise<void> => {
+  if (l !== current) {
+    current = l;
+    try {
+      localStorage.setItem(STORE_KEY, l);
+    } catch {
+      /* egal – nur für den nächsten Start */
+    }
+  }
+  return loadLang(l);
 };
 
 /** Gebietsschema für Datum, Uhrzeit und Zahlen */
@@ -45,6 +93,6 @@ export const keys = (s: string, mac = IS_MAC, l: Lang = current): string => {
 };
 
 export const t = (de: string, vars?: Record<string, string | number>): string => {
-  const s = keys(current === "de" ? de : (DICTS[current][de] ?? EN[de] ?? de));
+  const s = keys(current === "de" ? de : (DICTS[current]?.[de] ?? DICTS.en?.[de] ?? de));
   return vars ? s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? "")) : s;
 };

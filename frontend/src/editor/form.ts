@@ -6,6 +6,7 @@ import { anyIcon } from "../icons";
 import type { Hass } from "../types";
 import { define } from "../widgets/base";
 import "./feed-check";
+import "./airplay-pair";
 
 export type Field = {
   key: string;
@@ -19,7 +20,7 @@ export type Field = {
   | { type: "number"; min?: number; max?: number; step?: number; placeholder?: string }
   | { type: "boolean"; default?: boolean }
   | { type: "select"; options: [string | number | boolean | undefined, string][] | ((value: Record<string, any>) => [string | undefined, string][]) }
-  | { type: "entity"; domains?: string[]; placeholder?: string }
+  | { type: "entity"; domains?: string[]; placeholder?: string; /** Koppeln-Knopf darunter (Apple TV) */ check?: "airplay" }
   | { type: "entities"; domains?: string[] }
   | { type: "list"; fields: Field[]; itemLabel?: (item: any, i: number) => string; addLabel?: string; newItem?: () => any }
   | { type: "object"; fields: Field[] }
@@ -581,6 +582,7 @@ export class AfForm extends LitElement {
       <div class="ctl">${control}${scope}</div>
       ${help && open ? html`<div class="help">${help}</div>` : nothing}
       ${f.type === "text" && f.check === "feed" ? html`<af-feed-check .hass=${this.hass} .feed=${v ?? ""}></af-feed-check>` : nothing}
+      ${f.type === "entity" && f.check === "airplay" ? html`<af-airplay-pair .hass=${this.hass} .entity=${v ?? ""}></af-airplay-pair>` : nothing}
     </div>`;
   }
 

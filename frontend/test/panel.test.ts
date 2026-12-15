@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"url": "http://localhost:8123/ambiframe-wohnzimmer"}
 // Vollbild-Panel/Karte: Neu-Einhängen (Dashboard-Wechsel, Bildschirm an, App im Vordergrund) ist kein Neustart
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 // Node ab Version 25 hat ein eigenes, ohne Datei leeres localStorage, das das der Testumgebung verdeckt
 if (typeof globalThis.localStorage === "undefined") {
@@ -48,3 +48,93 @@ describe("Neustart-Erkennung", () => {
     expect(localStorage.getItem("ambiframe-starts")).toBeNull(); // es wird gar nicht mehr mitgezählt
   });
 });
+
+describe("In der Dashboard-Karte", () => {
+  it("lädt nie von selbst neu, sondern bietet einen Knopf an – außer mit auto_reload", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = document.createElement("ambiframe-display-panel") as HTMLElement & Record<string, any>;
+    el.hass = hass;
+    el.inCard = true;
+    el.autoReload = false;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+    el.reloadWhenIdle("Neue Version installiert");
+    await el.updateComplete;
+    expect(fetchSpy).not.toHaveBeenCalled(); // vor jedem Neuladen wird das Bündel frisch geholt – hier also gar nicht
+    expect(el.shadowRoot!.querySelector(".reload-offer")?.textContent).toContain("Neue Version installiert");
+    el.autoReload = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); // Bildschirm aus: wartet nur
+    el.reloadWhenIdle("x");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    delete (document as unknown as Record<string, unknown>).hidden;
+    fetchSpy.mockRestore();
+    el.remove();
+  });
+});
+
+describe("In der Dashboard-Karte: Einstellung aus dem Studio", () => {
+  it("folgt „iPad/HA-App: selbst neu laden“ des Displays, auto_reload in der Karte hat Vorrang", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = document.createElement("ambiframe-display-panel") as HTMLElement & Record<string, any>;
+    el.hass = hass;
+    el.inCard = true;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    const offer = async () => {
+      el.reloadOffer = "";
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); // erlaubt: wartet nur aufs Aufwachen
+      el.reloadWhenIdle("x");
+      delete (document as unknown as Record<string, unknown>).hidden;
+      await el.updateComplete;
+      return !!el.reloadOffer;
+    };
+    const cfg = (card_reload?: boolean) => ({ version: 1, design: {}, photos: {}, displays: [{ id: "ipad", name: "iPad", playlist: [], card_reload }], pages: [], events: [] });
+    el.displayId = "ipad";
+    el.config = cfg(undefined);
+    expect(await offer()).toBe(true); // ab Werk: nur Hinweis
+    el.config = cfg(true);
+    expect(await offer()).toBe(false); // im Studio erlaubt
+    el.autoReload = false;
+    expect(await offer()).toBe(true); // Karte sagt nein – Vorrang
+    el.autoReload = true;
+    el.config = cfg(false);
+    expect(await offer()).toBe(false); // Karte sagt ja – Vorrang
+    el.remove();
+  });
+});
+
+describe("Verbinden mit älterem Server", () => {
+  it("versucht es ohne fully_settings erneut, wenn HA das Feld noch nicht kennt", async () => {
+    const w = window as unknown as Record<string, unknown>;
+    w.fully = { getDeviceId: () => "abc", getStringSetting: (k: string) => `wert-${k}` };
+    const sent: Record<string, unknown>[] = [];
+    const subscribeMessage = vi.fn(async (_cb: unknown, m: Record<string, unknown>) => {
+      sent.push(m);
+      if ("fully_settings" in m) throw new Error("extra keys not allowed");
+      return () => undefined;
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = document.createElement("ambiframe-display-panel") as HTMLElement & Record<string, any>;
+    el.hass = { ...hass, connection: { subscribeMessage } };
+    el.displayId = "kueche";
+    el.connectDisplay();
+    await el.connection;
+    expect(sent.map((m) => "fully_settings" in m)).toEqual([true, false]);
+    el.disconnectDisplay();
+    delete w.fully;
+  });
+});
+
+describe("Karte lässt die Dashboard-Seite in Ruhe", () => {
+  it("schreibt bei der Display-Wahl die Adresse nicht um", () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = document.createElement("ambiframe-display-panel") as HTMLElement & Record<string, any>;
+    const before = location.href;
+    el.inCard = true;
+    el.choose("kueche");
+    expect(location.href).toBe(before);
+    expect(el.displayId).toBe("kueche");
+  });
+});
+

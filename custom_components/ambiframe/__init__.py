@@ -12,13 +12,15 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import config_validation as cv, device_registry as dr, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
 from . import panel, services, websocket
+from .airplay import async_check_pairings
 from .const import DATA_STREAM_VIEW, DOMAIN, SIGNAL_CONFIG_UPDATED
+from .fully import FullyLink
 from .store import AmbiframeStore
 from .stream import StreamView
 from .doorlog import SnapshotView
@@ -59,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry) ->
     await store.doorlog.async_start()
     entry.async_on_unload(store.doorlog.async_stop)
     _async_sync_devices(hass, entry, store.config)
+    async_check_pairings(hass, store.config)
     store.fully.async_listen()
     entry.async_on_unload(store.fully.async_stop)
     # Nach dem Start: Fully nachziehen, falls sich Adresse oder Bedienmodus geändert haben (z. B. nach Umbenennung)
@@ -70,11 +73,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry) ->
     @callback
     def _config_updated(config: dict[str, Any]) -> None:
         _async_sync_devices(hass, entry, config)
+        async_check_pairings(hass, config)
         # Bedienmodus geändert → Fully umstellen; Auslöser fürs Wecken neu abonnieren
         store.fully.async_listen()
         hass.async_create_task(store.fully.async_apply_all())
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_CONFIG_UPDATED, _config_updated))
+
+    async def _options_updated(_hass: HomeAssistant, _entry: AmbiframeConfigEntry) -> None:
+        # Apple TV gekoppelt → Hinweis unter Reparaturen verschwindet
+        async_check_pairings(hass, store.config)
+
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -102,4 +112,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry) -
     panel.async_unregister_panels(hass)
     if store := hass.data.pop(DOMAIN, None):
         await store.airplay.async_stop_all()
+        await store.fully.async_save_now()
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry) -> None:
+    """Ambiframe entfernt: Fully-Tablets so zurückstellen, wie sie vorher waren, und eigene Hinweise aufräumen."""
+    fully = FullyLink(hass, None)  # zum Zurückstellen reicht die gemerkte Gerätezuordnung
+    await fully.async_load()
+    await fully.async_restore_all()
+    registry = ir.async_get(hass)
+    for domain, issue_id in list(registry.issues):
+        if domain == DOMAIN:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)

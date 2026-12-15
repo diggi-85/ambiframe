@@ -577,3 +577,14 @@ def test_button_event_private_page_and_review() -> None:
     assert result["events"][0]["action"] == "prev" and result["pages"][0]["private"] is True and result["summary"]["review"] is False
     _invalid(minimal_config(events=[{"id": "t", "kind": "control", "entity": "event.rad", "to": "*", "action": "page"}]), "welche Seite")
     _invalid(minimal_config(events=[{"id": "t", "kind": "control", "entity": "event.rad", "to": "*", "action": "jump"}]), "action")
+
+
+def test_card_reload_is_a_display_switch() -> None:
+    """„iPad/HA-App: selbst neu laden“ – nur ja/nein, fehlt ab Werk."""
+    config = minimal_config()
+    assert "card_reload" not in validate_config(copy.deepcopy(config))["displays"][0]
+    config["displays"][0]["card_reload"] = True
+    assert validate_config(copy.deepcopy(config))["displays"][0]["card_reload"] is True
+    config["displays"][0]["card_reload"] = "vielleicht"
+    with pytest.raises(vol.Invalid):
+        validate_config(config)

@@ -42,4 +42,3 @@ stop_on_tv:
       selector:
         entity:
           domain: media_player
-          integration: apple_tv

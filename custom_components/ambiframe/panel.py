@@ -17,7 +17,6 @@ from .const import (
     PANEL_DISPLAY,
     PANEL_EDITOR,
     URL_BASE,
-    VERSION,
 )
 
 
@@ -26,7 +25,7 @@ def _bundle_version() -> str:
     try:
         return str(int((FRONTEND_DIR / FRONTEND_MODULE).stat().st_mtime))
     except OSError:
-        return VERSION
+        return "0"
 
 
 async def async_register_panels(hass: HomeAssistant) -> None:
@@ -36,7 +35,6 @@ async def async_register_panels(hass: HomeAssistant) -> None:
 
     version = await hass.async_add_executor_job(_bundle_version)
     module_url = f"{URL_BASE}/{FRONTEND_MODULE}?v={version}"
-    panel_config = {"version": VERSION}
     # Dashboard-Karte „Ambiframe“ (klein; lädt das Bündel erst, wenn die Karte gezeigt wird) – gleiche Version wie oben,
     # damit Karte und Panel dasselbe Bündel nutzen
     card_url = f"{URL_BASE}/{CARD_MODULE}?v={version}"
@@ -54,7 +52,7 @@ async def async_register_panels(hass: HomeAssistant) -> None:
         sidebar_icon="mdi:image-frame",
         module_url=module_url,
         require_admin=True,
-        config=panel_config,
+        config={},
     )
     # Ohne Seitenleisten-Eintrag: wird direkt auf dem Tablet/TV geöffnet
     await panel_custom.async_register_panel(
@@ -63,7 +61,7 @@ async def async_register_panels(hass: HomeAssistant) -> None:
         webcomponent_name=ELEMENT_DISPLAY,
         module_url=module_url,
         require_admin=False,
-        config=panel_config,
+        config={},
     )
 
 

@@ -5,6 +5,15 @@
     },
     "get_config": {
       "service": "mdi:file-export-outline"
+    },
+    "show_on_tv": {
+      "service": "mdi:television-play"
+    },
+    "stop_on_tv": {
+      "service": "mdi:television-off"
+    },
+    "generate_summary": {
+      "service": "mdi:text-box-outline"
     }
   }
 }

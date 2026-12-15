@@ -1,4 +1,7 @@
-"""Ambiframe per AirPlay auf ein Apple TV schicken – über die Kopplung der Apple-TV-Einbindung von HA.
+"""Ambiframe per AirPlay auf ein Apple TV schicken – mit Ambiframes eigener AirPlay-Kopplung.
+
+Gekoppelt wird unter Einstellungen → Geräte & Dienste → Ambiframe → Konfigurieren (PIN vom Fernseher); der Schlüssel
+liegt in Ambiframes eigenem Eintrag. Die Apple-TV-Einbindung von HA liefert nur die Entität zum Auswählen.
 
 Seit tvOS 26 ignoriert das Apple TV den alten AirPlay-Befehl „/play“, den pyatv (und damit HA) verwendet: schwarzes
 Bild mit Ladekreis. Neue Absender legen stattdessen einen Fernsteuer-Kanal an (SETUP mit Stream-Typ 130) und schicken
@@ -7,6 +10,17 @@ robkochman/pyatv@8144c77c. pyatv selbst bleibt unverändert; benutzt werden nur 
 verschlüsselte Kanäle, RTSP).
 
 Die Verbindung muss während der ganzen Wiedergabe offen bleiben – beendet man sie, stoppt das Apple TV.
+
+Sitzungsaufbau, Fernsteuer-Kanal, Befehlsliste und Konstanten stammen aus pyatv (pyatv/protocols/airplay/airplayv2.py,
+https://github.com/postlund/pyatv, in der Fassung von robkochman/pyatv@8144c77c) und stehen unter dessen MIT-Lizenz:
+
+Copyright (c) 2020 Pierre Ståhl
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 """
 
 from __future__ import annotations
@@ -18,10 +32,13 @@ import plistlib
 from typing import Any
 from uuid import uuid4
 
-from homeassistant.core import HomeAssistant
+from homeassistant.components.media_player import MediaPlayerEntityFeature
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.components import zeroconf
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .const import DOMAIN
@@ -33,7 +50,8 @@ _LOGGER = logging.getLogger(__name__)
 SIGNAL_AIRPLAY = f"{DOMAIN}_airplay"
 
 AIRPLAY_PORT = 7000
-AIRPLAY_PROTOCOL = "3"  # pyatv Protocol.AirPlay – Schlüssel der Kopplung im Eintrag der Apple-TV-Einbindung
+# Kopplungen im Eintrag von Ambiframe: options["airplay"][<Kennung des Apple TV>] = {name, address, credentials}
+PAIRINGS = "airplay"
 FEEDBACK_INTERVAL = 2.0
 COMMAND_USER_AGENT = "AirPlay/870.14.1"
 REMOTE_CONTROL_CLIENT_TYPE = "A6B27562-B43A-4F2D-B75F-82391E250194"
@@ -44,18 +62,66 @@ EVENTS_READ_INFO = "Events-Read-Encryption-Key"
 START_TIMEOUT = 45
 
 
-def apple_tv_target(hass: HomeAssistant, entity_id: str) -> tuple[str, str]:
-    """Adresse und AirPlay-Kopplung eines Apple TV aus dessen HA-Eintrag."""
+def tv_identifiers(hass: HomeAssistant, entity_id: str) -> set[str]:
+    """Kennungen eines Apple TV (wie pyatv sie meldet) – aus dem Gerät seiner Entität."""
     reg = er.async_get(hass).async_get(entity_id)
-    entry = hass.config_entries.async_get_entry(reg.config_entry_id) if reg and reg.config_entry_id else None
-    if entry is None or entry.domain != "apple_tv":
-        raise HomeAssistantError(f"{entity_id} ist kein Apple TV")
-    credentials = (entry.data.get("credentials") or {}).get(AIRPLAY_PROTOCOL)
-    if not credentials:
-        raise HomeAssistantError(
-            "Das Apple TV ist für AirPlay nicht gekoppelt – Apple TV in HA löschen und neu hinzufügen (PIN am Fernseher)"
+    device = dr.async_get(hass).async_get(reg.device_id) if reg and reg.device_id else None
+    if reg is None or reg.platform != "apple_tv" or device is None:
+        raise ServiceValidationError(f"{entity_id} ist kein Apple TV")
+    return {ident for domain, ident in device.identifiers if domain == "apple_tv"}
+
+
+def stored_pairing(hass: HomeAssistant, entity_id: str) -> dict[str, str] | None:
+    entries = hass.config_entries.async_entries(DOMAIN)
+    pairings = entries[0].options.get(PAIRINGS, {}) if entries else {}
+    return next((pairings[i] for i in tv_identifiers(hass, entity_id) if i in pairings), None)
+
+
+async def async_find(hass: HomeAssistant, identifiers: set[str], hosts: list[str] | None = None) -> Any:
+    """Apple TV im Netz suchen (über HAs gemeinsames Zeroconf); None, wenn es nicht antwortet."""
+    from pyatv import scan  # noqa: PLC0415
+
+    # Ohne Protokoll-Filter: sonst trüge das Ergebnis nur die AirPlay-Kennung, nicht die, unter der HA das Gerät führt
+    found = await scan(
+        hass.loop, timeout=5, identifier=identifiers, hosts=hosts, aiozc=await zeroconf.async_get_async_instance(hass)
+    )
+    return found[0] if found else None
+
+
+async def apple_tv_target(hass: HomeAssistant, entity_id: str) -> tuple[str, str]:
+    """Adresse und Ambiframes AirPlay-Kopplung eines Apple TV."""
+    pairing = stored_pairing(hass, entity_id)
+    if not pairing:
+        raise ServiceValidationError(
+            "Das Apple TV ist noch nicht mit Ambiframe gekoppelt – Einstellungen → Geräte & Dienste → Ambiframe → "
+            "Konfigurieren (PIN vom Fernseher)"
         )
-    return entry.data["address"], credentials
+    # Die Adresse kann sich ändern (DHCP) – erst suchen, sonst die beim Koppeln gemerkte
+    conf = await async_find(hass, tv_identifiers(hass, entity_id))
+    return (str(conf.address) if conf else pairing["address"]), pairing["credentials"]
+
+
+@callback
+def async_check_pairings(hass: HomeAssistant, config: dict[str, Any]) -> None:
+    """Hinweis unter Reparaturen für jedes Apple TV, auf das ein Display streamen soll, das aber nicht gekoppelt ist."""
+    wanted = {(d.get("stream") or {}).get("tv") for d in config.get("displays", []) if (d.get("stream") or {}).get("enabled")}
+    wanted.discard(None)
+    for issue in [i for (domain, i) in ir.async_get(hass).issues if domain == DOMAIN and i.startswith("airplay_pairing_")]:
+        if issue.removeprefix("airplay_pairing_") not in wanted:
+            ir.async_delete_issue(hass, DOMAIN, issue)
+    for entity_id in wanted:
+        try:
+            paired = stored_pairing(hass, entity_id) is not None
+        except HomeAssistantError:
+            continue  # kein Apple TV (mehr) – das meldet der Schalter selbst
+        issue = f"airplay_pairing_{entity_id}"
+        if paired:
+            ir.async_delete_issue(hass, DOMAIN, issue)
+        else:
+            ir.async_create_issue(
+                hass, DOMAIN, issue, is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                translation_key="airplay_pairing", translation_placeholders={"entity": entity_id},
+            )
 
 
 def playback_state(payload: Any) -> str | None:
@@ -250,7 +316,8 @@ class _UrlStream:
 async def async_cast_display(
     hass: HomeAssistant, caster: AirPlayCaster, display: dict[str, Any], entity_id: str, wanted: str | None = None
 ) -> None:
-    """Videostream eines Displays als HLS per AirPlay ans Apple TV – braucht den eingeschalteten Videostream."""
+    """Videostream eines Displays als HLS an den Fernseher (Apple TV per AirPlay, sonst play_media) – braucht den
+    eingeschalteten Videostream."""
     from homeassistant.components.camera import async_request_stream  # noqa: PLC0415
 
     available = stream_resolutions(display)
@@ -269,21 +336,37 @@ async def async_cast_display(
     await caster.async_start(entity_id, f"{base}{path}")
 
 
+# Wie camera.play_stream: HLS an ein beliebiges Abspielgerät (Chromecast, Fernseher mit Cast, DLNA …)
+HLS_TYPE = "application/vnd.apple.mpegurl"
+
+
 class AirPlayCaster:
-    """Laufende AirPlay-Sitzungen pro Apple TV (eine je Gerät)."""
+    """Laufende Wiedergaben pro Fernseher: Apple TV über Ambiframes AirPlay-Kopplung, alle anderen über play_media."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._tasks: dict[str, asyncio.Task] = {}
+        # Andere Abspielgeräte: Entität → (Adresse des Streams, Abo auf ihren Zustand)
+        self._media: dict[str, tuple[str, CALLBACK_TYPE]] = {}
 
     def playing(self, entity_id: str) -> bool:
+        if entity_id in self._media:
+            state = self.hass.states.get(entity_id)
+            return state is not None and state.state in ("playing", "buffering", "paused")
         task = self._tasks.get(entity_id)
         return task is not None and not task.done()
 
+    def _is_apple_tv(self, entity_id: str) -> bool:
+        reg = er.async_get(self.hass).async_get(entity_id)
+        return reg is not None and reg.platform == "apple_tv"
+
     async def async_start(self, entity_id: str, url: str) -> None:
-        """Wiedergabe starten und warten, bis das Apple TV „spielt“ meldet."""
+        """Wiedergabe starten; beim Apple TV warten, bis es „spielt“ meldet."""
         await self.async_stop(entity_id)
-        address, credentials = apple_tv_target(self.hass, entity_id)
+        if not self._is_apple_tv(entity_id):
+            await self._async_start_media(entity_id, url)
+            return
+        address, credentials = await apple_tv_target(self.hass, entity_id)
         stream = _UrlStream(address, credentials)
         started: asyncio.Future[None] = self.hass.loop.create_future()
         self._tasks[entity_id] = self.hass.async_create_background_task(
@@ -321,7 +404,47 @@ class AirPlayCaster:
                 self._tasks.pop(entity_id, None)
             async_dispatcher_send(self.hass, SIGNAL_AIRPLAY, entity_id)
 
+    async def _async_start_media(self, entity_id: str, url: str) -> None:
+        state = self.hass.states.get(entity_id)
+        if state is None or not int(state.attributes.get("supported_features", 0)) & MediaPlayerEntityFeature.PLAY_MEDIA:
+            raise ServiceValidationError(f"{entity_id} kann keine Videos abspielen")
+        await self.hass.services.async_call(
+            "media_player", "play_media",
+            {"entity_id": entity_id, "media_content_id": url, "media_content_type": HLS_TYPE}, blocking=True,
+        )
+
+        # Lief der Stream schon an, während play_media wartete, zählt ein späteres idle als Ende
+        now = self.hass.states.get(entity_id)
+        started = now is not None and now.state in ("buffering", "playing") and now.attributes.get("media_content_id") == url
+
+        @callback
+        def _changed(event: Event[EventStateChangedData]) -> None:
+            nonlocal started
+            new = event.data["new_state"]
+            if new is not None and new.state in ("buffering", "playing"):
+                started = True
+            # Erst nach dem Anlaufen zählt „idle“ als beendet – Cast meldet beim Start der Empfänger-App kurz idle
+            ended = new is None or new.state in ("off", "unavailable") or (started and new.state in ("idle", "standby"))
+            if ended or new.attributes.get("media_content_id") not in (None, url):
+                self._forget(entity_id)
+            async_dispatcher_send(self.hass, SIGNAL_AIRPLAY, entity_id)
+
+        self._media[entity_id] = (url, async_track_state_change_event(self.hass, [entity_id], _changed))
+        _LOGGER.info("Ambiframe: Stream auf %s gestartet", entity_id)
+        async_dispatcher_send(self.hass, SIGNAL_AIRPLAY, entity_id)
+
+    @callback
+    def _forget(self, entity_id: str) -> None:
+        if media := self._media.pop(entity_id, None):
+            media[1]()
+
     async def async_stop(self, entity_id: str) -> None:
+        if entity_id in self._media:
+            self._forget(entity_id)
+            with contextlib.suppress(HomeAssistantError):
+                await self.hass.services.async_call("media_player", "media_stop", {"entity_id": entity_id}, blocking=True)
+            async_dispatcher_send(self.hass, SIGNAL_AIRPLAY, entity_id)
+            return
         task = self._tasks.pop(entity_id, None)
         if task and not task.done():
             task.cancel()
@@ -329,5 +452,5 @@ class AirPlayCaster:
                 await task
 
     async def async_stop_all(self) -> None:
-        for entity_id in list(self._tasks):
+        for entity_id in [*self._tasks, *self._media]:
             await self.async_stop(entity_id)

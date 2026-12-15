@@ -39,11 +39,11 @@
     },
     "show_on_tv": {
       "name": "Op de tv tonen",
-      "description": "Zet een Ambiframe-weergave op de tv: Apple TV via AirPlay (de videostream van de weergave moet aan staan), LG-tv (webOS) in de browser. Het apparaat moet aan staan.",
+      "description": "Zet een Ambiframe-display op de tv: als videostream naar Apple TV (AirPlay), Chromecast en andere mediaspelers, LG-tv’s (webOS) in de browser. De videostream van het display moet aan staan (behalve bij LG).",
       "fields": {
         "entity_id": {
           "name": "Tv",
-          "description": "Apple TV of LG-tv (webOS)."
+          "description": "Apple TV, Chromecast, LG-tv of een andere mediaspeler die video afspeelt."
         },
         "display": {
           "name": "Weergave",
@@ -51,17 +51,17 @@
         },
         "resolution": {
           "name": "Resolutie",
-          "description": "Alleen Apple TV: 1080p (standaard) of 4k."
+          "description": "1080p (standaard) of 4k."
         }
       }
     },
     "stop_on_tv": {
-      "name": "Stoppen op de tv",
-      "description": "Stopt de AirPlay-weergave van Ambiframe op de Apple TV.",
+      "name": "Stoppen op tv",
+      "description": "Stopt de weergave van Ambiframe op de tv.",
       "fields": {
         "entity_id": {
-          "name": "Apple TV",
-          "description": "Apple TV die Ambiframe toont."
+          "name": "Tv",
+          "description": "Mediaspeler waarop Ambiframe speelt."
         }
       }
     }
@@ -126,6 +126,36 @@
     "album_empty": {
       "title": "Fotoalbum levert geen foto's: {album}",
       "description": "Ambiframe heeft geen foto's gekregen uit het ingestelde {album}-album. Tot die tijd tonen de displays de laatst geladen foto's of de plaatsvervangers.\n\nControleer of de link nog openbaar gedeeld is en zonder inloggen in een browser opent. Bij Google Foto's kan Google ook de albumpagina hebben gewijzigd – dan helpt een Ambiframe-update.\n\nDeze melding verdwijnt vanzelf zodra er weer foto's binnenkomen."
+    },
+    "airplay_pairing": {
+      "title": "Apple TV niet gekoppeld met Ambiframe: {entity}",
+      "description": "Een display moet via AirPlay op {entity} spelen, maar Ambiframe is nog niet met deze Apple TV gekoppeld. Sinds Ambiframe 1.2 koppelt Ambiframe zelf in plaats van de koppeling van de Apple TV-integratie mee te gebruiken.\n\nInstellingen → Apparaten en diensten → Ambiframe → Configureren, kies de Apple TV en voer de pincode van de tv in. Daarna verdwijnt deze melding."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Apple TV koppelen voor AirPlay",
+        "description": "Ambiframe koppelt zelf met de Apple TV om displays via AirPlay naar de tv te sturen. Kies de Apple TV – daarna verschijnt er een pincode op de tv.",
+        "data": {
+          "apple_tv": "Apple TV"
+        }
+      },
+      "pin": {
+        "title": "Pincode invoeren",
+        "description": "Voer de pincode in die „{name}” nu op de tv toont.",
+        "data": {
+          "pin": "Pincode"
+        }
+      }
+    },
+    "error": {
+      "not_apple_tv": "Dit is geen Apple TV uit de Apple TV-integratie.",
+      "not_found": "De Apple TV reageert niet. Staat hij aan en in hetzelfde netwerk?",
+      "wrong_pin": "De pincode klopte niet. De tv toont nu een nieuwe – voer die in."
+    },
+    "abort": {
+      "pairing_failed": "Koppelen kon niet starten. Zet de Apple TV aan en probeer het opnieuw."
     }
   }
 }

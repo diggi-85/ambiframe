@@ -1927,10 +1927,11 @@ export const DISPLAY_STREAM_FIELDS: Field[] = [
   },
   {
     key: "stream.tv",
-    label: "Fernseher (Apple TV)",
+    label: "Fernseher",
     type: "entity",
     domains: ["media_player"],
-    help: "Legt den Schalter „Auf dem Fernseher“ an – schickt das Display per AirPlay aufs Apple TV",
+    check: "airplay",
+    help: "Legt den Schalter „Auf dem Fernseher“ an – schickt das Display als Video an Apple TV (AirPlay), Chromecast oder ein anderes Abspielgerät. Ein Apple TV wird einmal gekoppelt – direkt hier darunter.",
     when: (v) => !!v.stream?.enabled,
   },
   { key: "stream.interval", label: "Neues Bild alle (s)", type: "number", min: 0.2, max: 60, step: 0.1, placeholder: "0.2", help: "0,2 = flüssig; höher entlastet einen langsamen Home-Assistant-Rechner.", when: (v) => !!v.stream?.enabled, advanced: true },

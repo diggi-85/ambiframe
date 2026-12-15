@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 // Jeder Text muss eine englische, niederländische und französische Übersetzung haben – sonst erscheint Deutsch
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { lang, locale, resolveLang, setLang, t } from "../src/i18n";
 import { EN } from "../src/i18n-en";
 import { FR } from "../src/i18n-fr";
@@ -30,22 +31,37 @@ describe("Übersetzung", () => {
     expect(bad).toEqual([]);
   });
 
-  it("wählt die Sprache: Einstellung vor HA-Benutzer, unbekannte Sprachen werden Englisch", () => {
+  it("wählt die Sprache: Einstellung vor HA-Benutzer, unbekannte Sprachen werden Englisch", async () => {
     expect(resolveLang("de", "en")).toBe("de");
     expect(resolveLang("auto", "de-AT")).toBe("de");
     expect(resolveLang(undefined, "fr")).toBe("fr");
     expect(resolveLang(undefined, "nl-BE")).toBe("nl");
     expect(resolveLang(undefined, "es")).toBe("en");
-    setLang("nl");
+    await setLang("nl");
     expect(locale()).toBe("nl-NL");
     expect(t("vor {n} min", { n: 5 })).toBe("5 min geleden");
-    setLang("fr");
+    await setLang("fr");
     expect(t("vor {n} min", { n: 5 })).toBe("il y a 5 min");
-    setLang("en");
+    await setLang("en");
     expect(lang()).toBe("en");
     expect(locale()).toBe("en-GB");
     expect(t("vor {n} min", { n: 5 })).toBe("5 min ago");
     setLang("de");
     expect(t("vor {n} min", { n: 5 })).toBe("vor 5 min");
+  });
+
+  it("zeichnet nach dem Laden eines Wörterbuchs alles neu, auch in Shadow-Roots", async () => {
+    const host = document.createElement("div");
+    const inner = Object.assign(document.createElement("span"), { requestUpdate: vi.fn() });
+    host.attachShadow({ mode: "open" }).append(inner);
+    document.body.append(host);
+    vi.resetModules(); // frisches Modul: Niederländisch ist noch nicht geladen
+    const fresh = await import("../src/i18n");
+    const pending = fresh.setLang("nl");
+    expect(fresh.t("vor {n} min", { n: 5 })).toBe("vor 5 min"); // bis dahin Deutsch
+    await pending;
+    expect(inner.requestUpdate).toHaveBeenCalled();
+    expect(fresh.t("vor {n} min", { n: 5 })).toBe("5 min geleden");
+    host.remove();
   });
 });

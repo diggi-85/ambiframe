@@ -113,8 +113,21 @@ und tritt danach wieder zurück.
 4. **Tablet verbinden** – Im Studio unter **Gerät** den QR-Code mit dem Tablet scannen oder die angezeigte Adresse
    öffnen (am besten in [Fully Kiosk Browser](https://www.fully-kiosk.com)). Fertig.
 
-Auf iPad und iPhone geht es auch ohne Fully: die Karte `custom:ambiframe-card` in ein Dashboard legen und die HA-App
-im Kiosk-Modus öffnen.
+Auf iPad und iPhone geht es auch ohne Fully: im Studio unter **Gerät** auf **Dashboard für dieses Display anlegen**
+klicken. Ambiframe legt ein Dashboard mit der Karte `custom:ambiframe-card` für dieses Display an; auf dem iPad wählt
+man es in der HA-App unter *Profil → Dashboard*.
+
+```yaml
+type: custom:ambiframe-card
+display: wohnzimmer
+auto_reload: true # optional – sonst gilt die Einstellung im Studio, siehe unten
+```
+
+Auf einem Dashboard startet ein Neuladen ganz Home Assistant neu, für jeden, der es gerade offen hat. Deshalb lädt die
+Karte nie von selbst neu: Nach einem Update, einer verlorenen Verbindung oder bei knappem Speicher zeigt sie einen
+Hinweis mit **Neu laden**. Auf einem Gerät, das nur Ambiframe zeigt (iPad im Kiosk-Modus), im Studio unter
+*Gerät* (Kasten iPad) **iPad/HA-App: selbst neu laden** einschalten – dann aktualisiert und heilt es sich unbeaufsichtigt
+selbst. `auto_reload` in der Karte hat Vorrang.
 
 ## Das Studio – alles mit Live-Vorschau
 
@@ -261,7 +274,7 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 
 - **Jedes Tablet:** Fully Kiosk (weckt den Bildschirm bei Momenten und schaltet ihn aus, wenn alle weg sind), jeder
   Browser, iPad und iPhone über die HA-App.
-- **Auf den Fernseher:** als Videostream an Apple TV (AirPlay) oder LG webOS – siehe
+- **Auf den Fernseher:** als Videostream an Apple TV (AirPlay), Chromecast und andere Abspielgeräte oder im Browser von LG webOS – siehe
   [`docs/airplay-apple-tv.md`](docs/airplay-apple-tv.md).
 - **Quer und hoch:** Seiten ordnen sich hochkant von selbst um; jedes Seitenverhältnis ohne Balken.
 - **Schnellmenü** (lange drücken): anhalten, direkt zu jeder Seite springen, stumm, Helligkeit, **Gäste-Modus** –
@@ -308,6 +321,14 @@ Oder von Hand:
 2. Auf dem Tablet (empfohlen: [Fully Kiosk Browser](https://www.fully-kiosk.com)) als Start-URL eintragen und einmal
    anmelden – am besten mit einem eigenen HA-Benutzer ohne Admin-Rechte.
 3. Optional in Fully die *JavaScript-Schnittstelle* aktivieren: Dann weckt Ambiframe den Bildschirm bei Momenten.
+
+**Bedienmodus „Bildschirmschoner“ (nur Fully):** Fully startet dann mit deinem HA-Dashboard und zeigt Ambiframe als
+Bildschirmschoner. Ambiframe stellt das über die Fully-Kiosk-Integration ein: Start-URL, Bildschirmschoner-Hintergrund,
+-Wartezeit und -Helligkeit. Vor der ersten Änderung merkt es sich deine Werte und stellt beim Zurückwechseln genau diese
+wieder her. Zum Lesen muss in Fully die *JavaScript-Schnittstelle* (Fully PLUS, *Advanced Web Settings → Enable JavaScript Interface*) an sein – sonst ändert
+Ambiframe nichts, und du richtest Fully von Hand ein: Start-URL = dein Dashboard, Bildschirmschoner-Hintergrund-URL =
+die Display-Adresse, Bildschirmschoner-Timer = Sekunden, bis Ambiframe erscheint. Tablets, die Ambiframe 1.1 oder älter
+umgestellt hat, haben keine gemerkten Werte – die einmal von Hand zurückstellen.
 
 ## Häufige Fragen
 
@@ -518,5 +539,8 @@ abgesichert ist, steht in [`docs/testmatrix.md`](docs/testmatrix.md).
 
 ## Lizenz
 
-MIT. Die mitgelieferten Schriften stehen unter der SIL Open Font License 1.1. Die Beispielfotos ab Werk sind von
-[Chris Gunia](https://www.instagram.com/chris.gunia) – alle Rechte vorbehalten, nur zur Nutzung in Ambiframe.
+MIT. Die mitgelieferten Schriften (SIL Open Font License 1.1) und Bibliotheken (Lit, js-yaml, qrcode-generator)
+liegen mit ihren Lizenztexten in [`THIRD_PARTY_LICENSES.txt`](custom_components/ambiframe/frontend/THIRD_PARTY_LICENSES.txt). Die Beispielfotos ab Werk sind von
+[Chris Gunia](https://www.instagram.com/chris.gunia) – alle Rechte vorbehalten, nur zur Nutzung in Ambiframe. Die
+AirPlay-Verbindung in `airplay.py` beruht auf [pyatv](https://github.com/postlund/pyatv) (MIT, © 2020 Pierre Ståhl);
+siehe [NOTICE](NOTICE).

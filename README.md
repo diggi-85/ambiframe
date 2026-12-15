@@ -113,8 +113,20 @@ back again.
 4. **Connect the tablet** – In the Studio under **Device**, scan the QR code with the tablet or open the address shown
    (ideally in [Fully Kiosk Browser](https://www.fully-kiosk.com)). Done.
 
-On iPad and iPhone it works without Fully too: put the `custom:ambiframe-card` card on a dashboard and open the HA app
-in kiosk mode.
+On iPad and iPhone it works without Fully too: in the Studio under **Device**, click **Create a dashboard for this
+display**. Ambiframe creates a dashboard with the `custom:ambiframe-card` card for that display; on the iPad, pick it in
+the HA app under *Profile → Dashboard*.
+
+```yaml
+type: custom:ambiframe-card
+display: living_room
+auto_reload: true # optional – otherwise the Studio setting applies, see below
+```
+
+On a dashboard, a reload restarts all of Home Assistant for whoever has it open. So by default the card never reloads
+by itself: after an update, a lost connection or low memory it shows a notice with a **Reload** button. On a device
+that only shows Ambiframe (an iPad in kiosk mode), turn on **iPad/HA app: reload by itself** in the Studio under
+*Device* (iPad box) so it updates and heals itself unattended. `auto_reload` in the card takes precedence.
 
 ## The Studio – everything with a live preview
 
@@ -262,7 +274,7 @@ The full list with every option is under [Widgets](#widgets).
 
 - **Any tablet:** Fully Kiosk (wakes the screen for moments and turns it off when everyone is away), any browser, iPad
   and iPhone via the HA app.
-- **On the TV:** as a video stream to Apple TV (AirPlay) or LG webOS – see
+- **On the TV:** as a video stream to Apple TV (AirPlay), Chromecast and other media players, or in LG webOS's browser – see
   [`docs/airplay-apple-tv.md`](docs/airplay-apple-tv.md).
 - **Landscape and portrait:** pages rearrange themselves in portrait; any aspect ratio without black bars.
 - **Quick menu** (long press): pause, jump straight to any page, mute, brightness, **guest mode** – pages marked
@@ -307,6 +319,14 @@ Copy `custom_components/ambiframe` to `/config/custom_components/`, restart, add
 2. Enter it as the start URL on the tablet (recommended: [Fully Kiosk Browser](https://www.fully-kiosk.com)) and sign in
    once – ideally with a separate HA user without admin rights.
 3. Optionally enable the *JavaScript interface* in Fully: Ambiframe then wakes the screen for moments.
+
+**Control mode “Screensaver” (Fully only):** here Fully starts with your HA dashboard and shows Ambiframe as its
+screensaver. Ambiframe sets this up through the Fully Kiosk integration: start URL, screensaver wallpaper, screensaver
+timeout and brightness. Before the first change it remembers your values and restores exactly those when you switch
+back. To read them, Fully's *JavaScript interface* (Fully PLUS, *Advanced Web Settings → Enable JavaScript Interface*) must be on – otherwise Ambiframe changes
+nothing and you set Fully up by hand: start URL = your dashboard, screensaver wallpaper URL = the display address,
+screensaver timer = seconds until Ambiframe appears. Tablets switched by Ambiframe 1.1 or earlier have no remembered
+values; set them back by hand once.
 
 ## FAQ
 
@@ -518,5 +538,8 @@ is listed in [`docs/testmatrix.md`](docs/testmatrix.md) (German).
 
 ## License
 
-MIT. The bundled fonts are licensed under the SIL Open Font License 1.1. The built-in sample photos are by
-[Chris Gunia](https://www.instagram.com/chris.gunia) – all rights reserved, for use within Ambiframe only.
+MIT. The bundled fonts (SIL Open Font License 1.1) and libraries (Lit, js-yaml, qrcode-generator) come with their
+license texts in [`THIRD_PARTY_LICENSES.txt`](custom_components/ambiframe/frontend/THIRD_PARTY_LICENSES.txt). The built-in sample photos are by
+[Chris Gunia](https://www.instagram.com/chris.gunia) – all rights reserved, for use within Ambiframe only. The AirPlay
+connection in `airplay.py` is derived from [pyatv](https://github.com/postlund/pyatv) (MIT, © 2020 Pierre Ståhl); see
+[NOTICE](NOTICE).

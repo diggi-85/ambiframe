@@ -2,23 +2,31 @@
 // so kann z. B. der Kiosk-Modus der HA-App (iPad) ein normales Dashboard öffnen und zeigt trotzdem Ambiframe im Vollbild.
 //   type: custom:ambiframe-card
 //   display: wohnzimmer
+//   auto_reload: true   # optional: nach Updates und zur Selbstheilung selbst neu laden (lädt ganz HA neu) –
+//                       # fehlt es, gilt „iPad/HA-App: selbst neu laden“ des Displays im Studio (Standard aus)
 
 interface CardConfig {
   display?: string;
+  auto_reload?: boolean;
 }
 
 // Gleiche Adresse wie das Panel (inkl. ?v=…), damit das Bündel nur einmal geladen wird
 const BUNDLE = new URL(`ambiframe.js${new URL(import.meta.url).search}`, import.meta.url).href;
 
+type Panel = HTMLElement & { hass?: unknown; display?: string; inCard?: boolean; autoReload?: boolean };
+
 class AmbiframeCard extends HTMLElement {
   private config: CardConfig = {};
   private current?: unknown;
-  private panel?: HTMLElement & { hass?: unknown; display?: string };
+  private panel?: Panel;
   private editing = false;
 
   setConfig(config: CardConfig): void {
     this.config = config ?? {};
-    if (this.panel) this.panel.display = this.config.display;
+    if (this.panel) {
+      this.panel.display = this.config.display;
+      this.panel.autoReload = this.config.auto_reload;
+    }
     this.render();
   }
 
@@ -45,6 +53,22 @@ class AmbiframeCard extends HTMLElement {
     this.render();
   }
 
+  // Formular im Karten-Editor statt YAML
+  static getConfigForm() {
+    const de = (document.documentElement.lang || navigator.language).startsWith("de");
+    const labels: Record<string, string> = de
+      ? { display: "Display (ID, leer = auf dem Gerät wählen) – „selbst neu laden“ stellst du im Studio unter Gerät ein" }
+      : { display: "Display (ID, empty = choose on the device) – set “reload by itself” in the Studio under Device" };
+    return {
+      schema: [{ name: "display", selector: { text: {} } }],
+      computeLabel: (s: { name: string }) => labels[s.name],
+    };
+  }
+
+  static getStubConfig(): CardConfig {
+    return {};
+  }
+
   getCardSize(): number {
     return 8;
   }
@@ -63,8 +87,11 @@ class AmbiframeCard extends HTMLElement {
     this.innerHTML = "";
     void import(/* @vite-ignore */ BUNDLE).then(() => {
       if (this.panel || this.editing) return;
-      const panel = document.createElement("ambiframe-display-panel") as HTMLElement & { hass?: unknown; display?: string };
+      const panel = document.createElement("ambiframe-display-panel") as Panel;
       panel.display = this.config.display;
+      // Auf einem Dashboard träfe ein Neuladen ganz HA – nur wenn die Karte es ausdrücklich erlaubt
+      panel.inCard = true;
+      panel.autoReload = this.config.auto_reload;
       panel.hass = this.current;
       this.panel = panel;
       this.append(panel);

@@ -329,6 +329,8 @@ export interface DisplayConfig {
   watchdog?: { button?: string; after?: number; notify?: number };
   /** Selbstheilung: neu laden, wenn die Verbindung zu HA lange weg ist (Minuten, 0 = nie), der Speicher fast voll ist, und nachts zur Uhrzeit „HH:MM“ */
   self_heal?: { enabled?: boolean; offline?: number; memory?: boolean; nightly?: string };
+  /** Als Karte (HA-App, iPad): selbst neu laden statt Hinweis mit Knopf; `auto_reload` in der Karte hat Vorrang (Studio: Gerät → iPad) */
+  card_reload?: boolean;
   /** Pause endet nach so vielen Minuten (0 = nie, Standard 60) */
   pause_minutes?: number;
   /** Lesbarkeit für dieses Display; fehlt = wie Design */

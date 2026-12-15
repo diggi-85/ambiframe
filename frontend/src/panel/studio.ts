@@ -239,6 +239,23 @@ const WEATHER_SIM: [string, string][] = [
 ];
 
 /** Stile nach Wirkung gruppiert: vorne eine kleine Auswahl, der Rest unter „Mehr Stile“; Unbekanntes landet unter „Weitere“ */
+/**
+ * Display aus der Konfiguration nehmen. Aus Listen „nur auf diesen Displays“ verschwindet es mit – war es dort der
+ * einzige Eintrag, bleibt die Liste stehen: das Element war nur dort zu sehen und soll nicht plötzlich überall erscheinen.
+ */
+export const removeDisplay = (c: AmbiframeConfig, id: string): void => {
+  c.displays = c.displays.filter((d) => d.id !== id);
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+        if (k === "displays" && Array.isArray(x) && x.includes(id) && x.length > 1) (v as Record<string, unknown>)[k] = x.filter((y) => y !== id);
+        else walk(x);
+      }
+  };
+  walk({ ...c, displays: undefined });
+};
+
 export const RECOMMENDED = "Empfohlen";
 const THEME_GROUPS: [string, string[]][] = [
   [RECOMMENDED, ["signature", "ruhig", "klar", "glass", "daheim", "wohnapp", "editorial", "bauhaus", "rams", "saisonal"]],
@@ -348,8 +365,8 @@ export class AmbiframeStudio extends LitElement {
   };
 
   /**
-   * Neuere Fassung auf dem Server? Ohne offene Änderungen sofort frisch laden; mit offenen Änderungen erst nach dem
-   * Speichern (Knopf oben) – damit nie eine alte Fassung die Konfiguration schreibt.
+   * Neuere Fassung auf dem Server? Nur einen Knopf oben zeigen – Neuladen träfe ganz Home Assistant, das entscheidet
+   * der Benutzer. Mit offenen Änderungen wird erst gespeichert, damit nie eine alte Fassung die Konfiguration schreibt.
    */
   async checkVersion(): Promise<void> {
     if (__WB_VERSION__ === "test" || __WB_VERSION__ === "dev") return;
@@ -357,8 +374,7 @@ export class AmbiframeStudio extends LitElement {
       const res = await fetch("/ambiframe_static/version.json", { cache: "no-store" });
       const server = res.ok ? ((await res.json()) as { version?: string }).version : undefined;
       if (!server || server === __WB_VERSION__) return;
-      if (this.dirty) this.newVersion = true;
-      else await this.reloadFresh();
+      this.newVersion = true;
     } catch {
       /* nächster Versuch beim nächsten Mal */
     }
@@ -366,7 +382,8 @@ export class AmbiframeStudio extends LitElement {
 
   /** Bundle am Browser-Zwischenspeicher vorbei holen, dann neu laden */
   private async reloadFresh(): Promise<void> {
-    const fresh = fetch(import.meta.url, { cache: "reload" }).catch(() => undefined);
+    // das Studio liegt als Teilpaket neben ambiframe.js – frisch holen muss man das Hauptpaket
+    const fresh = fetch(new URL("./ambiframe.js", import.meta.url), { cache: "reload" }).catch(() => undefined);
     await Promise.race([fresh, new Promise((r) => setTimeout(r, 8000))]);
     location.reload();
   }
@@ -1055,7 +1072,7 @@ export class AmbiframeStudio extends LitElement {
             x.profile = "tv";
           })}
         >
-          <span class="ic">${iconSvg("tv")}</span><b>${t("Fernseher")}</b><small>${t("Als Videostream per AirPlay oder auf LG webOS")}</small>
+          <span class="ic">${iconSvg("tv")}</span><b>${t("Fernseher")}</b><small>${t("Als Videostream an Apple TV, Chromecast oder LG webOS")}</small>
         </button>
       </div>
       <div class="howto">
@@ -1071,11 +1088,22 @@ export class AmbiframeStudio extends LitElement {
               <button class="ghost" type="submit">${t("Verbinden")}</button>
               ${this.pairMsg ? html`<span class="muted">${this.pairMsg}</span>` : nothing}
             </form>
-            <span class="muted">${t("iPad/iPhone: Dashboard mit der Karte custom:ambiframe-card und display: {id}", { id: d.id })}</span>
           </div>
         </div>
+        ${this.renderIpad(d)}
       </div>
+      ${this.wizard
+        ? nothing
+        : html`<button class="ghost danger delete-display" @click=${() => this.deleteDisplay(d)}>${anyIcon("mdi:delete-outline")}<span>${t("Display löschen …")}</span></button>`}
     `;
+  }
+
+  /** Nach Rückfrage löschen; bis zum Speichern lässt es sich mit „Rückgängig“ zurückholen */
+  private deleteDisplay(d: DisplayConfig): void {
+    const question = t("„{name}“ löschen? Geräte, die es zeigen, fragen danach, welches Display sie zeigen sollen. Bis zum Speichern lässt sich das rückgängig machen.", { name: d.name });
+    if (!confirm(question)) return;
+    this.mutate((c) => removeDisplay(c, d.id));
+    this.view = "overview";
   }
 
   /** Geteilte Seite, Stil oder Moment übernehmen (Galerie, Datei, Text) */
@@ -1118,6 +1146,102 @@ export class AmbiframeStudio extends LitElement {
   }
 
   private pairMsg = "";
+
+  /** iPad/iPhone: eigenes Dashboard mit der Karte – angelegt nur auf Klick, nie überschrieben */
+  private ipad?: { id: string; state: "busy" | "missing" | "exists" | "created" | "error"; msg?: string };
+
+  /** HA verlangt einen Bindestrich in der Adresse; Display-IDs haben nur a–z, 0–9 und _ */
+  private ipadUrl = (id: string): string => `ambiframe-${id.replace(/_/g, "-")}`;
+
+  private async ipadExists(url: string): Promise<boolean> {
+    const list = await this.hass!.callWS<{ url_path: string }[]>({ type: "lovelace/dashboards/list" });
+    return list.some((x) => x.url_path === url);
+  }
+
+  private async checkIpad(id: string): Promise<void> {
+    this.ipad = { id, state: "busy" };
+    try {
+      const exists = await this.ipadExists(this.ipadUrl(id));
+      if (this.ipad?.id === id) this.ipad = { id, state: exists ? "exists" : "missing" };
+    } catch {
+      if (this.ipad?.id === id) this.ipad = { id, state: "missing" };
+    }
+    this.requestUpdate();
+  }
+
+  private async createIpad(d: DisplayConfig): Promise<void> {
+    const url = this.ipadUrl(d.id);
+    this.ipad = { id: d.id, state: "busy" };
+    this.requestUpdate();
+    try {
+      // Kurz vorher noch einmal nachsehen – nie ein vorhandenes Dashboard anfassen
+      if (await this.ipadExists(url)) {
+        this.ipad = { id: d.id, state: "exists" };
+      } else if (this.hass!.panels?.[url]) {
+        // Eine andere Seite (kein Dashboard) hat die Adresse schon
+        this.ipad = { id: d.id, state: "error", msg: t("Die Adresse /{url} ist schon belegt.", { url }) };
+      } else {
+        const created = await this.hass!.callWS<{ id: string }>({ type: "lovelace/dashboards/create", url_path: url, title: `Ambiframe ${d.name}`, icon: "mdi:image-frame", show_in_sidebar: true, require_admin: false, mode: "storage" });
+        try {
+          await this.hass!.callWS({
+            type: "lovelace/config/save",
+            url_path: url,
+            config: { views: [{ type: "panel", path: "ambiframe", title: d.name, cards: [{ type: "custom:ambiframe-card", display: d.id }] }] },
+          });
+        } catch (err) {
+          // Kein leeres Dashboard zurücklassen – sonst gälte es danach als „schon da“
+          await this.hass!.callWS({ type: "lovelace/dashboards/delete", dashboard_id: created.id }).catch(() => undefined);
+          throw err;
+        }
+        this.ipad = { id: d.id, state: "created" };
+      }
+    } catch (err) {
+      this.ipad = { id: d.id, state: "error", msg: String((err as Error)?.message ?? err) };
+    }
+    this.requestUpdate();
+  }
+
+  private renderIpad(d: DisplayConfig) {
+    if (this.ipad?.id !== d.id) void this.checkIpad(d.id);
+    const st = this.ipad?.id === d.id ? this.ipad : undefined;
+    let saved = false;
+    try {
+      saved = (JSON.parse(this.saved) as AmbiframeConfig).displays.some((x) => x.id === d.id);
+    } catch {
+      /* noch nichts gespeichert */
+    }
+    const url = this.ipadUrl(d.id);
+    const name = `Ambiframe ${d.name}`;
+    return html`<div class="ipad">
+      <b>${t("iPad oder iPhone (Home-Assistant-App)")}</b>
+      <p class="muted">${t("Ohne Fully: Ambiframe läuft als Karte auf einem eigenen Dashboard. Das legt Ambiframe hier für dich an.")}</p>
+      ${st?.state === "exists" || st?.state === "created"
+        ? html`<p>✓ ${st.state === "created" ? t("Dashboard „{name}“ angelegt.", { name }) : t("Dashboard „{name}“ ist schon da.", { name })} <a href=${`/${url}`} target="_top">${t("Öffnen")}</a></p>`
+        : html`<p>
+            <button class="ghost" ?disabled=${!saved || st?.state === "busy"} @click=${() => this.createIpad(d)}>${t("Dashboard für dieses Display anlegen")}</button>
+            ${!saved ? html`<span class="muted">${t("Erst speichern – dann kennt Home Assistant das Display.")}</span>` : nothing}
+            ${st?.state === "error" ? html`<span class="muted">${t("Das hat nicht geklappt: {error}", { error: st.msg ?? "" })}</span>` : nothing}
+          </p>`}
+      <ol class="muted">
+        <li>${t("Auf dem iPad die Home-Assistant-App öffnen, mit dem Benutzer des Geräts anmelden.")}</li>
+        <li>${t("Unten links auf den Namen tippen (Profil) → „Dashboard“ → „{name}“ wählen. Das gilt nur für dieses Gerät.", { name })}</li>
+      </ol>
+      <label class="check">
+        <input
+          type="checkbox"
+          .checked=${d.card_reload === true}
+          @change=${(e: Event) => {
+            const on = (e.target as HTMLInputElement).checked;
+            this.mutateDisplay((x) => {
+              if (on) x.card_reload = true;
+              else delete x.card_reload;
+            });
+          }}
+        />
+        <span><b>${t("iPad/HA-App: selbst neu laden")}</b><br /><span class="muted">${t("Einschalten, wenn das Gerät nur Ambiframe zeigt: dann holt es Updates und heilt sich selbst. Sonst zeigt die Karte einen Hinweis mit „Neu laden“, weil ein Neuladen die ganze App neu startet.")}</span></span>
+      </label>
+    </div>`;
+  }
 
   private qrSvg(text: string): string {
     const qr = qrcode(0, "M");
@@ -2358,13 +2482,13 @@ export class AmbiframeStudio extends LitElement {
         ${this.newVersion
           ? html`<button
               class="ghost"
-              title=${t("Ambiframe wurde aktualisiert – das Studio lädt die neue Fassung, sobald gespeichert ist.")}
+              title=${t("Ambiframe wurde aktualisiert.")}
               @click=${async () => {
                 if (this.dirty) await this.save();
                 if (!this.dirty) await this.reloadFresh();
               }}
             >
-              ${t("Speichern und neue Fassung laden")}
+              ${this.dirty ? t("Speichern und neue Fassung laden") : t("Neue Fassung laden")}
             </button>`
           : nothing}
         ${this.renderHealth()}
@@ -2956,6 +3080,28 @@ export class AmbiframeStudio extends LitElement {
       padding: 4px 8px;
       letter-spacing: 0.15em;
     }
+    .ipad {
+      margin-top: 8px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--s-line);
+    }
+    .ipad .check {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      margin-top: 8px;
+    }
+    .ipad ol {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+    .ipad p {
+      margin: 6px 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
     .howto {
       margin-top: 16px;
       display: grid;
@@ -3170,6 +3316,12 @@ export class AmbiframeStudio extends LitElement {
       margin-top: 4px;
       font-size: 12px;
       color: var(--s-bad);
+    }
+    .delete-display {
+      margin-top: 24px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     /* Löschen leise – rot erst, wenn man darauf zeigt */
     button.danger {

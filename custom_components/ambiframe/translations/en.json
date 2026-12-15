@@ -39,11 +39,11 @@
     },
     "show_on_tv": {
       "name": "Show on TV",
-      "description": "Puts an Ambiframe display on the TV: Apple TV via AirPlay (the display's video stream must be enabled), LG TV (webOS) in its browser. The device must be on.",
+      "description": "Puts an Ambiframe display on the TV: as a video stream to Apple TV (AirPlay), Chromecast and other media players, LG TVs (webOS) in the browser. The display's video stream must be on (except for LG).",
       "fields": {
         "entity_id": {
           "name": "TV",
-          "description": "Apple TV or LG TV (webOS)."
+          "description": "Apple TV, Chromecast, LG TV or another media player that plays video."
         },
         "display": {
           "name": "Display",
@@ -51,17 +51,17 @@
         },
         "resolution": {
           "name": "Resolution",
-          "description": "Apple TV only: 1080p (default) or 4k."
+          "description": "1080p (default) or 4k."
         }
       }
     },
     "stop_on_tv": {
       "name": "Stop on TV",
-      "description": "Stops Ambiframe's AirPlay playback on the Apple TV.",
+      "description": "Stops Ambiframe playing on the TV.",
       "fields": {
         "entity_id": {
-          "name": "Apple TV",
-          "description": "Apple TV showing Ambiframe."
+          "name": "TV",
+          "description": "Media player Ambiframe is playing on."
         }
       }
     }
@@ -126,6 +126,36 @@
     "album_empty": {
       "title": "Photo album returns no photos: {album}",
       "description": "Ambiframe got no photos from the configured {album} album. Until then the displays show the last loaded photos or the placeholders.\n\nCheck that the link is still shared publicly and opens in a browser without signing in. For Google Photos, Google may also have changed the album page – an Ambiframe update will fix that.\n\nThis notice disappears by itself as soon as photos arrive again."
+    },
+    "airplay_pairing": {
+      "title": "Apple TV not paired with Ambiframe: {entity}",
+      "description": "A display should play on {entity} over AirPlay, but Ambiframe isn’t paired with this Apple TV yet. Since Ambiframe 1.2, Ambiframe pairs by itself instead of sharing the Apple TV integration’s pairing.\n\nGo to Settings → Devices & services → Ambiframe → Configure, choose the Apple TV and enter the PIN from the TV. This notice then disappears."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pair an Apple TV for AirPlay",
+        "description": "Ambiframe pairs with the Apple TV itself to send displays to the TV over AirPlay. Choose the Apple TV – a PIN then appears on the TV.",
+        "data": {
+          "apple_tv": "Apple TV"
+        }
+      },
+      "pin": {
+        "title": "Enter PIN",
+        "description": "Enter the PIN that “{name}” is showing on the TV.",
+        "data": {
+          "pin": "PIN"
+        }
+      }
+    },
+    "error": {
+      "not_apple_tv": "This isn’t an Apple TV from the Apple TV integration.",
+      "not_found": "The Apple TV doesn’t answer. Is it on and in the same network?",
+      "wrong_pin": "The PIN was wrong. The TV now shows a new one – please enter that."
+    },
+    "abort": {
+      "pairing_failed": "Pairing couldn’t start. Turn the Apple TV on and try again."
     }
   }
 }

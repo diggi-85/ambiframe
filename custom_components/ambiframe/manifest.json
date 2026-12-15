@@ -5,8 +5,10 @@
     "apple_tv",
     "camera",
     "ffmpeg",
+    "media_player",
     "media_source",
-    "stream"
+    "stream",
+    "zeroconf"
   ],
   "codeowners": [
     "@diggi-85"
@@ -24,5 +26,5 @@
   "issue_tracker": "https://github.com/diggi-85/ambiframe/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.1.0"
+  "version": "1.2.0"
 }

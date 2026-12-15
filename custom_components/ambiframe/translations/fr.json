@@ -39,11 +39,11 @@
     },
     "show_on_tv": {
       "name": "Afficher sur la télévision",
-      "description": "Affiche un écran Ambiframe sur la télévision : Apple TV via AirPlay (le flux vidéo de l'affichage doit être activé), téléviseur LG (webOS) dans son navigateur. L'appareil doit être allumé.",
+      "description": "Affiche un écran Ambiframe sur le téléviseur : en flux vidéo vers Apple TV (AirPlay), Chromecast et autres lecteurs, téléviseurs LG (webOS) dans le navigateur. Le flux vidéo de l’écran doit être activé (sauf pour LG).",
       "fields": {
         "entity_id": {
-          "name": "Télévision",
-          "description": "Apple TV ou téléviseur LG (webOS)."
+          "name": "Téléviseur",
+          "description": "Apple TV, Chromecast, téléviseur LG ou autre lecteur qui lit des vidéos."
         },
         "display": {
           "name": "Affichage",
@@ -51,17 +51,17 @@
         },
         "resolution": {
           "name": "Résolution",
-          "description": "Apple TV uniquement : 1080p (par défaut) ou 4k."
+          "description": "1080p (par défaut) ou 4k."
         }
       }
     },
     "stop_on_tv": {
-      "name": "Arrêter sur la télévision",
-      "description": "Arrête la diffusion AirPlay d'Ambiframe sur l'Apple TV.",
+      "name": "Arrêter sur le téléviseur",
+      "description": "Arrête la diffusion d’Ambiframe sur le téléviseur.",
       "fields": {
         "entity_id": {
-          "name": "Apple TV",
-          "description": "Apple TV qui affiche Ambiframe."
+          "name": "Téléviseur",
+          "description": "Lecteur sur lequel Ambiframe est diffusé."
         }
       }
     }
@@ -126,6 +126,36 @@
     "album_empty": {
       "title": "L'album photo ne fournit aucune photo : {album}",
       "description": "Ambiframe n'a reçu aucune photo de l'album {album} configuré. En attendant, les écrans affichent les dernières photos chargées ou les images de remplacement.\n\nVérifiez que le lien est toujours partagé publiquement et s'ouvre dans un navigateur sans connexion. Pour Google Photos, Google a peut-être aussi modifié la page de l'album – une mise à jour d'Ambiframe corrigera cela.\n\nCet avis disparaît de lui-même dès que des photos arrivent à nouveau."
+    },
+    "airplay_pairing": {
+      "title": "Apple TV non associée à Ambiframe : {entity}",
+      "description": "Un écran doit être diffusé sur {entity} via AirPlay, mais Ambiframe n’est pas encore associé à cette Apple TV. Depuis Ambiframe 1.2, Ambiframe s’associe lui-même au lieu de réutiliser l’association de l’intégration Apple TV.\n\nParamètres → Appareils et services → Ambiframe → Configurer, choisissez l’Apple TV et saisissez le code PIN du téléviseur. Cet avis disparaît ensuite."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Associer une Apple TV pour AirPlay",
+        "description": "Ambiframe s’associe lui-même à l’Apple TV pour envoyer les écrans sur le téléviseur via AirPlay. Choisissez l’Apple TV – un code PIN s’affiche ensuite sur le téléviseur.",
+        "data": {
+          "apple_tv": "Apple TV"
+        }
+      },
+      "pin": {
+        "title": "Saisir le code PIN",
+        "description": "Saisissez le code PIN que « {name} » affiche sur le téléviseur.",
+        "data": {
+          "pin": "Code PIN"
+        }
+      }
+    },
+    "error": {
+      "not_apple_tv": "Ce n’est pas une Apple TV de l’intégration Apple TV.",
+      "not_found": "L’Apple TV ne répond pas. Est-elle allumée et sur le même réseau ?",
+      "wrong_pin": "Le code PIN était incorrect. Le téléviseur en affiche un nouveau – saisissez celui-ci."
+    },
+    "abort": {
+      "pairing_failed": "L’association n’a pas pu démarrer. Allumez l’Apple TV et réessayez."
     }
   }
 }
