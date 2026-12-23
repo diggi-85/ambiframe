@@ -7,6 +7,7 @@ Standbild der Kamera und merkt sich Moment, Ort und Zeit – die letzten MAX_ENT
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import logging
 from pathlib import Path
@@ -37,6 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 MAX_ENTRIES = 20
 # Bewegung meldet oft mehrfach hintereinander – höchstens ein Bild je Moment und Minute
 MIN_SECONDS = 60
+# Klingel und Bewegung melden fast gleichzeitig: ein Abruf je Kamera reicht für beide (schont Akku-Kameras)
+SHARE_SECONDS = 5
 _FILE = re.compile(r"^\d+-[a-z0-9_]+\.jpg$")
 
 
@@ -57,6 +60,7 @@ class DoorLog:
         self.entries: list[dict[str, Any]] = []
         self._store: Store[list[dict[str, Any]]] = Store(hass, 1, f"{DOMAIN}_doorlog")
         self._last: dict[str, float] = {}
+        self._shots: dict[str, tuple[float, asyncio.Task[camera.Image]]] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_config: CALLBACK_TYPE | None = None
 
@@ -94,9 +98,17 @@ class DoorLog:
                 self._last[ev["id"]] = time.monotonic()
                 self.hass.async_create_task(self.async_record(ev))
 
+    async def async_shot(self, entity_id: str, max_age: float = SHARE_SECONDS) -> camera.Image:
+        """Standbild der Kamera – ein laufender oder höchstens max_age Sekunden alter Abruf gilt für alle Momente und Displays."""
+        started, task = self._shots.get(entity_id, (0.0, None))
+        if task is None or (task.done() and (time.monotonic() - started > max_age or task.cancelled() or task.exception())):
+            task = self.hass.async_create_task(camera.async_get_image(self.hass, entity_id, timeout=10))
+            self._shots[entity_id] = (time.monotonic(), task)
+        return await asyncio.shield(task)  # geht ein Display weg, bekommen die anderen ihr Bild trotzdem
+
     async def async_record(self, ev: dict[str, Any]) -> None:
         try:
-            image = await camera.async_get_image(self.hass, ev["camera"], timeout=10)
+            image = await self.async_shot(ev["camera"])
         except HomeAssistantError as err:
             _LOGGER.debug("Ambiframe: kein Standbild von %s: %s", ev["camera"], err)
             return

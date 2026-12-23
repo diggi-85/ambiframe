@@ -241,6 +241,14 @@ export interface DisplayContext {
   motion?: Motion;
   /** performance.now(), ab dem sich Zahlen bewegen dürfen (Seitenwechsel weitgehend eingeblendet) */
   motionAt?: number;
+  /** Gäste- oder Kinder-Modus: Kacheln, die selbst wählen, zeigen nichts Privates */
+  discreet?: boolean;
+  /** Fenster, die eine Räume-Kachel derselben Seite schon nennt */
+  told?: string[];
+  /** Fernansicht: Kachel zeigt nur ihre Hauptaussage */
+  far?: boolean;
   /** Widget bleibt beim Seitenwechsel stehen (auf beiden Seiten gleich): erstes Zeigen ohne Hochzählen */
   calm?: boolean;
+  /** Seite in Nachtfarben: keine Flächen und Formen des Stils, nur gedämpfte Schrift */
+  night?: boolean;
 }

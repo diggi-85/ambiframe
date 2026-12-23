@@ -22,18 +22,28 @@ const CHROME =
 if (!CHROME) throw new Error("Chrome nicht gefunden – Pfad per CHROME=… angeben");
 
 // Wählbare Stile aus dem Quelltext (die „saison-…“-Fassungen entstehen anders)
-const themes = [...readFileSync(join(ROOT, "frontend/src/styles.ts"), "utf8").matchAll(/^    id: "([a-z]+)",$/gm)].map((m) => m[1]);
+const themes = [...readFileSync(join(ROOT, "frontend/src/styles.ts"), "utf8").matchAll(/^    id: "([a-z_]+)",$/gm)].map((m) => m[1]);
 // Dunkel unter dem alten Namen, hell mit „-hell“ – die hellen Fassungen hatten früher keinen Vergleich
 const shots = PAGES.flatMap((page) =>
   themes.flatMap((theme) => [
     { name: `${page}-${theme}`, page, theme, mode: "dark" },
     { name: `${page}-${theme}-hell`, page, theme, mode: "light" },
+    // Hochformat (Tablet hochkant, Handy-Breite): einmal je Stil und Seite reicht, dunkel
+    { name: `${page}-${theme}-hoch`, page, theme, mode: "dark", tall: true },
   ]),
+).concat(
+  // Fernansicht je Stil, dazu die Textgröße „aus der Ferne“ und die volle Alltagsseite in beiden Formaten
+  themes.map((theme) => ({ name: `fern-${theme}`, page: "wetter", theme, mode: "dark", distance: "" })),
+  [...PAGES, "extras"].flatMap((page) => [false, true].map((tall) => ({ name: `gross-${page}${tall ? "-hoch" : ""}`, page, theme: "signature", mode: "light", tall, distance: "&near&far" }))),
+  // ohne Zusatzzeile (10:10, kein Termin steht an): hier schrumpften Swiss Grid und Axel unbemerkt
+  themes.map((theme) => ({ name: `ruhig-${theme}`, page: "wetter", theme, mode: "dark", distance: "", at: "10:10" })),
+  ["muell", "countdown", "pixel", "daheim", "energie_bilanz", "waesche", "uhren", "foto", "werkstatt", "technik", "ueberblick"].flatMap((page) => [false, true].map((tall) => ({ name: `seite-${page}${tall ? "-hoch" : ""}`, page, theme: "signature", mode: "light", tall }))),
+  [false, true].map((tall) => ({ name: `extras-signature${tall ? "-hoch" : ""}`, page: "extras", theme: "signature", mode: "light", tall })),
 ).filter((s) => !ONLY || s.name.includes(ONLY));
 
 // Eingefrorene Zeit und Zufall – vor jedem Skript der Seite
 const FREEZE = `(() => {
-  const T = new Date("2026-10-30T09:30:00").getTime();
+  const T = new Date("2026-10-30T" + (new URLSearchParams(location.search).get("at") ?? "09:30") + ":00").getTime();
   const D = Date;
   class F extends D { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } }
   globalThis.Date = F;
@@ -80,7 +90,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 await send("Page.enable");
 await send("Page.addScriptToEvaluateOnNewDocument", { source: FREEZE });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-await send("Emulation.setDeviceMetricsOverride", { width: 960, height: 540, deviceScaleFactor: 1, mobile: false });
 await send("Emulation.setTimezoneOverride", { timezoneId: "Europe/Berlin" });
 await send("Emulation.setLocaleOverride", { locale: "de-DE" });
 
@@ -88,10 +97,19 @@ mkdirSync(OUT, { recursive: true });
 rmSync(DIFF, { recursive: true, force: true });
 const failed = [];
 for (const s of shots) {
-  await send("Page.navigate", { url: `${base}/frontend/dev/index.html?demo&clean&page=${s.page}&theme=${s.theme}&mode=${s.mode}` });
+  await send("Emulation.setDeviceMetricsOverride", { width: s.tall ? 480 : 960, height: s.tall ? 800 : 540, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: `${base}/frontend/dev/index.html?demo&clean&page=${s.page}&theme=${s.theme}&mode=${s.mode}${s.distance ?? "&near"}${s.at ? `&at=${s.at}` : ""}` });
   await sleep(1500);
   await evaluate("document.fonts.ready.then(() => true)");
   await sleep(400);
+  // Fernansicht: ohne Zusatzzeile muss die Zahl in voller Größe passen, mit ihr darf sie nur wenig schrumpfen
+  if (s.at || s.distance === "") {
+    const k = await evaluate(`(() => {
+      const all = (r) => [...r.querySelectorAll("*")].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
+      return Number(all(document).filter((e) => e.localName === "af-far").pop()?.style.getPropertyValue("--k"));
+    })()`);
+    if (!(k > (s.at ? 0.9 : 0.6))) failed.push(`${s.name}: auf ${Math.round(k * 100)} % geschrumpft`);
+  }
   // E-Ink: nichts darf sich bewegen – jede Animation oder Überblendung zeichnet den Bildschirm neu
   if (s.theme === "eink") {
     const moving = await evaluate(`(() => {
@@ -102,8 +120,15 @@ for (const s of shots) {
   }
   const png = (await send("Page.captureScreenshot", { format: "png" })).result.data;
   const file = join(OUT, `${s.name}.png`);
-  if (UPDATE || !existsSync(file)) {
+  if (UPDATE) {
     writeFileSync(file, Buffer.from(png, "base64"));
+    continue;
+  }
+  if (!existsSync(file)) {
+    // Neuer Stil ohne Referenz ist ein Fehler, kein „unverändert“ – ansehen, dann mit --update anlegen
+    mkdirSync(DIFF, { recursive: true });
+    writeFileSync(join(DIFF, `${s.name}.png`), Buffer.from(png, "base64"));
+    failed.push(`${s.name} (keine Referenz)`);
     continue;
   }
   const ref = readFileSync(file).toString("base64");
@@ -139,8 +164,15 @@ await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
 server.close();
 rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 
-if (UPDATE) console.log(`${shots.length} Referenzbilder geschrieben.`);
-else if (failed.length) {
+if (UPDATE) {
+  console.log(`${shots.length} Referenzbilder geschrieben.`);
+  if (failed.length) {
+    console.error(`✗ Trotzdem ansehen:\n  ${failed.join("\n  ")}`);
+    process.exit(1);
+  }
+} else if (failed.length) {
   console.error(`✗ ${failed.length} von ${shots.length} Bildern weichen ab (siehe test/visual/_diff):\n  ${failed.join("\n  ")}`);
   process.exit(1);
 } else console.log(`✓ ${shots.length} Bilder unverändert.`);
+// Offene Verbindungen (Browser, Schriften) halten den Prozess sonst am Leben
+process.exit(0);

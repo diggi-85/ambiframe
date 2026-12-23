@@ -19,13 +19,32 @@ export interface NewsItem {
   icon?: string;
 }
 
-/** Quellen abwechselnd statt nur nach Zeit (sonst überdeckt eine fleißige Quelle die anderen); je Quelle neueste zuerst */
-export const interleave = (items: NewsItem[]): NewsItem[] => {
-  const by = new Map<string, NewsItem[]>();
-  for (const i of items) by.set(i.source, [...(by.get(i.source) ?? []), i]);
-  const lists = [...by.values()];
-  return Array.from({ length: Math.max(0, ...lists.map((l) => l.length)) }, (_, n) => lists.map((l) => l[n]).filter(Boolean)).flat();
+/**
+ * Gemischte Auswahl: reihum aus allen Quellen, zuerst was noch nicht lief. shown = gezeigte Meldungen (Titel → Quelle),
+ * älteste zuerst – die Quelle, die am längsten nicht dran war, macht den Anfang. Ist alles durch, geht es von vorn los.
+ */
+export const mixed = (items: NewsItem[], shown: Map<string, string>, max: number): NewsItem[] => {
+  const out: NewsItem[] = [];
+  const order = [...shown.values()];
+  const count = Math.min(max, items.length);
+  let left = items.filter((i) => !shown.has(i.title));
+  while (out.length < count) {
+    if (!left.length) {
+      // alles gezeigt: neue Runde, ohne die Meldungen dieses Durchlaufs zu wiederholen
+      shown.clear();
+      left = items.filter((i) => !out.includes(i));
+      if (!left.length) break;
+    }
+    const next = left.reduce((best, i) => (order.lastIndexOf(i.source) < order.lastIndexOf(best.source) ? i : best));
+    left = left.filter((i) => i !== next);
+    order.push(next.source);
+    out.push(next);
+  }
+  return out;
 };
+
+/** Was je Quellenliste und Darstellung schon lief – bleibt über Seitenwechsel erhalten, sonst begänne jeder Aufruf mit denselben Meldungen */
+const shownNews = new Map<string, Map<string, string>>();
 
 /** Logo vor dem Namen der Quelle – lädt es nicht, verschwindet es */
 const srcIcon = (i: NewsItem) =>
@@ -88,13 +107,13 @@ const REFRESH_MS = 10 * 60e3;
 
 /** Gleiche Feeds → eine gemeinsame Anfrage für alle Widgets; Ergebnis 10 min merken */
 const cache = new Map<string, { at: number; items: NewsItem[]; pending?: Promise<NewsItem[]> }>();
-const loadNews = (hass: Hass, feeds: string[]): Promise<NewsItem[]> => {
-  const key = feeds.join("|");
+const loadNews = (hass: Hass, feeds: string[], limit = 30): Promise<NewsItem[]> => {
+  const key = `${limit}|${feeds.join("|")}`;
   const entry = cache.get(key);
   if (entry?.pending) return entry.pending;
   if (entry && Date.now() - entry.at < REFRESH_MS) return Promise.resolve(entry.items);
   const pending = hass
-    .callWS<{ items?: NewsItem[] }>({ type: "ambiframe/news", feeds, limit: 30 })
+    .callWS<{ items?: NewsItem[] }>({ type: "ambiframe/news", feeds, limit })
     .then((r) => r.items ?? [])
     .catch(() => entry?.items ?? [])
     .then((items) => {
@@ -133,7 +152,7 @@ export const kenBurnsVars = (url: string): string => {
 
 /**
  * Nachrichten. Optionen: feeds (Liste: tagesschau, ntv, spiegel oder RSS-Adressen), variant (hero | list | ticker),
- * interval (s, Wechsel im Großbild), max (Anzahl), label, speed (Laufband, px/s).
+ * interval (s, Wechsel im Großbild), max (Anzahl), label, speed (Laufband, px/s), interleave (Quellen mischen, jeder Durchlauf andere Meldungen).
  */
 class AfNews extends AfWidget {
   static properties = { ...AfWidget.properties, items: { state: true }, idx: { state: true }, lead: { attribute: false } };
@@ -307,7 +326,7 @@ class AfNews extends AfWidget {
         padding-right: 22px;
       }
       .track b {
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         font-weight: 500;
         margin-right: 10px;
       }
@@ -388,15 +407,51 @@ class AfNews extends AfWidget {
     return feedsOf(this.options.feeds, defaultFeeds());
   }
 
+  private get variant(): string {
+    return this.options.variant ?? "hero";
+  }
+
+  /** Quellen mischen: die Meldungen dieses Durchlaufs */
+  private batch: NewsItem[] = [];
+  private batchKey = "";
+
+  private get shown(): Map<string, string> {
+    const key = `${this.variant}|${this.feedsKey}`;
+    if (!shownNews.has(key)) shownNews.set(key, new Map());
+    return shownNews.get(key)!;
+  }
+
+  private markShown(items: NewsItem[]): void {
+    for (const i of items) {
+      this.shown.delete(i.title);
+      this.shown.set(i.title, i.source);
+    }
+  }
+
+  private nextBatch(): void {
+    this.batch = mixed(this.pool, this.shown, this.max);
+    // Das Großbild zählt erst, was wirklich zu sehen war – die Seite wechselt oft vor dem Ende
+    if (this.variant !== "hero") this.markShown(this.batch);
+  }
+
+  private get max(): number {
+    return Number(this.options.max ?? { hero: 8, list: 4 }[this.variant] ?? 12);
+  }
+
   /** Großbild zeigt nur Meldungen mit Bild */
-  private get heroItems(): NewsItem[] {
-    const withImage = this.items.filter((i) => i.image);
-    return (withImage.length ? withImage : this.items).slice(0, Number(this.options.max ?? 8));
+  private get pool(): NewsItem[] {
+    const withImage = this.variant === "hero" ? this.items.filter((i) => i.image) : [];
+    return withImage.length ? withImage : this.items;
+  }
+
+  /** Was gerade gezeigt wird */
+  private get current(): NewsItem[] {
+    return this.options.interleave ? this.batch : this.pool.slice(0, this.max);
   }
 
   connectedCallback(): void {
     super.connectedCallback();
-    this.refreshTimer = window.setInterval(() => void this.load(), REFRESH_MS + 5e3);
+    this.refreshTimer = window.setInterval(() => void this.load(true), REFRESH_MS + 5e3);
   }
 
   disconnectedCallback(): void {
@@ -419,13 +474,26 @@ class AfNews extends AfWidget {
     }
   }
 
-  private async load(): Promise<void> {
+  private async load(refresh = false): Promise<void> {
     if (!this.hass) return;
-    const items = await loadNews(this.hass, this.feeds);
+    const mix = !!this.options.interleave;
+    const items = await loadNews(this.hass, this.feeds, mix ? 100 : 30);
     if (!items.length && this.items.length) return; // lieber alte Meldungen als gar keine
-    this.items = this.options.interleave ? interleave(items) : items;
-    if (this.idx >= this.heroItems.length) this.idx = 0;
-    if ((this.options.variant ?? "hero") === "hero") this.schedule();
+    this.items = items;
+    if (mix) {
+      // Großbild und Laufband spielen ihren Durchlauf zu Ende, die Liste zeigt beim Auffrischen neue Meldungen
+      const key = `${this.variant}|${this.feedsKey}|${this.max}`;
+      if (key !== this.batchKey || !this.batch.length || (this.variant === "list" && refresh)) {
+        this.batchKey = key;
+        this.idx = 0;
+        this.nextBatch();
+      }
+    }
+    if (this.idx >= this.current.length) this.idx = 0;
+    if (this.variant === "hero") {
+      this.markShown(this.current.slice(this.idx, this.idx + 1));
+      this.schedule();
+    }
   }
 
   private schedule(): void {
@@ -436,15 +504,21 @@ class AfNews extends AfWidget {
 
   /** Nächste Meldung: Bild erst laden, dann weich überblenden */
   private async advance(): Promise<void> {
-    const list = this.heroItems;
+    let list = this.current;
     if (list.length > 1) {
+      const old = list[this.idx]?.image ?? "";
       const next = (this.idx + 1) % list.length;
+      if (!next && this.options.interleave) {
+        this.nextBatch();
+        list = this.batch;
+      }
       await preload(list[next].image);
       // Zoom und Schwenk des alten Bilds mitnehmen – sonst springt es beim Wechsel auf Anfang zurück
       const cur = this.renderRoot.querySelector<HTMLElement>(".img.cur");
       this.prevTransform = cur ? getComputedStyle(cur).transform : "";
-      this.prevImage = list[this.idx]?.image ?? "";
+      this.prevImage = old;
       this.idx = next;
+      this.markShown([list[next]]);
     }
     this.schedule();
   }
@@ -458,7 +532,13 @@ class AfNews extends AfWidget {
       return band && lane ? { band, lane } : undefined;
     },
     next: () => {
-      const entries = this.tickerEntries();
+      let entries = this.tickerEntries();
+      // Durchlauf vorbei: andere Meldungen
+      if (this.options.interleave && entries.length && entries.every((e) => this.seen.has(e.key))) {
+        this.nextBatch();
+        this.seen.clear();
+        entries = this.tickerEntries();
+      }
       return entries.length ? nextInRound(entries, this.seen, (e) => e.key).tpl : undefined;
     },
     speed: () => Number(this.options.speed ?? 45),
@@ -468,7 +548,7 @@ class AfNews extends AfWidget {
   private tickerEntries() {
     return [
       ...this.lead.map((l) => ({ key: `h|${tickerKey(l)}`, tpl: html`${tickerLineTpl(l, !!l.detail, (e) => this.openDetail(e, l.detail), "home")}<span class="sep">•</span>` })),
-      ...this.items.slice(0, Number(this.options.max ?? 12)).map((i) => ({ key: `n|${i.title}`, tpl: html`<span><b>${srcIcon(i)}${i.source}</b>${i.title}</span><span class="sep">•</span>` })),
+      ...this.current.map((i) => ({ key: `n|${i.title}`, tpl: html`<span><b>${srcIcon(i)}${i.source}</b>${i.title}</span><span class="sep">•</span>` })),
     ];
   }
 
@@ -478,7 +558,7 @@ class AfNews extends AfWidget {
 
 
   render() {
-    const variant = this.options.variant ?? "hero";
+    const variant = this.variant;
     if (!this.items.length && !(variant === "ticker" && this.lead.length)) {
       return html`<div class="calm">${this.options.empty_text ?? t("Nachrichten werden geladen …")}</div>`;
     }
@@ -490,7 +570,7 @@ class AfNews extends AfWidget {
       return html`<div class="tick"><div class="track lane"></div></div>`;
     }
     if (variant === "list") {
-      const list = this.items.slice(0, Number(this.options.max ?? 4));
+      const list = this.current;
       return html`${this.options.label === false ? nothing : html`<div class="label">${this.options.label ?? t("Nachrichten")}</div>`}
         <div class="rows">
           ${list.map(
@@ -504,7 +584,7 @@ class AfNews extends AfWidget {
           )}
         </div>`;
     }
-    const list = this.heroItems;
+    const list = this.current;
     const item = list[this.idx] ?? list[0];
     const secs = Math.max(5, Number(this.options.interval ?? 14));
     return html`<div class="hero">

@@ -64,6 +64,52 @@
           "description": "Abspielgerät, auf dem Ambiframe läuft."
         }
       }
+    },
+    "notify": {
+      "name": "Nachricht auf Displays zeigen",
+      "description": "Zeigt eine Nachricht als Hinweis-Moment auf den Ambiframe-Displays – mit Titel, Bild, Symbol und Ton. Steht danach in der Mitteilungszentrale.",
+      "fields": {
+        "message": {
+          "name": "Nachricht",
+          "description": "Text der Nachricht."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Große Zeile über der Nachricht."
+        },
+        "displays": {
+          "name": "Displays",
+          "description": "IDs der Displays, z. B. kueche. Leer = alle."
+        },
+        "image": {
+          "name": "Bild",
+          "description": "Link zu einem Bild (https://… oder /local/…) oder eine Kamera-Entität."
+        },
+        "icon": {
+          "name": "Symbol",
+          "description": "z. B. mdi:food."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "So viele Sekunden zu sehen (Standard: wie unter Benachrichtigungen im Studio)."
+        },
+        "sound": {
+          "name": "Ton",
+          "description": "Mitgelieferter Ton (gong, chime …), eigener Ton aus der Tonbibliothek oder Link."
+        },
+        "layout": {
+          "name": "Optik",
+          "description": "Karte oder große Schlagzeile."
+        },
+        "target": {
+          "name": "Wo?",
+          "description": "Überall, nur wo gerade jemand ist, oder nacheinander durchs Haus."
+        },
+        "at_night": {
+          "name": "Auch nachts",
+          "description": "Auch auf der Nachtseite groß zeigen (sonst nur als Erinnerung)."
+        }
+      }
     }
   },
   "entity": {
@@ -120,6 +166,14 @@
       "stream_1080p": {
         "name": "Videostream Full HD"
       }
+    },
+    "notify": {
+      "notify": {
+        "name": "Nachricht"
+      },
+      "notify_all": {
+        "name": "Nachricht an alle Displays"
+      }
     }
   },
   "issues": {
@@ -156,6 +210,21 @@
     },
     "abort": {
       "pairing_failed": "Die Kopplung ließ sich nicht starten. Apple TV einschalten und erneut versuchen."
+    }
+  },
+  "selector": {
+    "notify_layout": {
+      "options": {
+        "card": "Karte",
+        "headline": "Schlagzeile"
+      }
+    },
+    "notify_target": {
+      "options": {
+        "all": "Überall",
+        "present": "Nur wo jemand ist",
+        "wave": "Nacheinander"
+      }
     }
   }
 }

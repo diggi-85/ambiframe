@@ -1,7 +1,9 @@
 // Kamera (nativer HA-Stream mit MJPEG-Rückfall) und „HA-Karte“ (beliebige Lovelace-Karte)
 import { countStall } from "../display/health";
+import { iconSvg } from "../icons";
 import { t } from "../i18n";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
 import { stateOf, videoRatio } from "../util";
@@ -92,6 +94,7 @@ export const WEBCAM_PRESETS: [string, string][] = [
 const STALL_MS = 15e3;
 const STILL_EVERY = 3e3;
 const RETRY_LIVE_MS = 60e3;
+const PULL_EVERY = 1e3;
 
 /** Video (HLS, WebRTC) oder Bild (MJPEG) in HAs Player – steckt je nach Version in verschachtelten Shadow-Roots */
 export const deepMedia = (root: Element): HTMLVideoElement | HTMLImageElement | null => {
@@ -117,6 +120,8 @@ export class AfCameraView extends LitElement {
     osd: {},
     poster: {},
     refresh: { type: Number },
+    fallback: {},
+    pulled: { state: true },
     native: { state: true },
     shown: { state: true },
     broken: { state: true },
@@ -159,7 +164,7 @@ export class AfCameraView extends LitElement {
       filter: blur(28px) brightness(0.5) saturate(1.2);
       transform: scale(1.15);
     }
-    :host([streaming]) .ph.poster::before,
+    :host([streaming]) .ph.poster .ic,
     :host([streaming]) .ph.poster span {
       display: none;
     }
@@ -192,21 +197,21 @@ export class AfCameraView extends LitElement {
       object-fit: contain;
       border-radius: var(--af-radius, 0);
     }
-    /* Platzhalter bis zum ersten Kamerabild: das Ambiframe-Zeichen (Rahmen mit Punkt) – passt zu jeder Kamera */
+    /* Platzhalter bis zum ersten Kamerabild: ruhige dunkle Fläche mit kleinem Kamera-Zeichen – kein großes Logo */
     .ph {
-      background: radial-gradient(ellipse 40% 50% at 50% 50%, rgba(255, 255, 255, 0.05), transparent 70%),
-        linear-gradient(180deg, #1c1d20 0%, #131416 55%, #0d0e10 100%);
+      background: radial-gradient(ellipse 60% 70% at 50% 45%, rgba(255, 255, 255, 0.045), transparent 72%),
+        linear-gradient(180deg, #1c1d20 0%, #141517 55%, #0e0f11 100%);
     }
-    .ph::before {
-      content: "";
+    .ph .ic {
       position: absolute;
       inset: 0;
       margin: auto;
-      width: min(22%, 30cqh);
-      aspect-ratio: 112 / 84;
-      opacity: 0.55;
-      background: center / contain no-repeat
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='10 22 112 84'%3E%3Cpath d='M110 57.17V80A18 18 0 0 1 92 98H36A18 18 0 0 1 18 80V48A18 18 0 0 1 36 30H82.83' fill='none' stroke='%23F4F1EA' stroke-width='8' stroke-linecap='round'/%3E%3Ccircle cx='104' cy='36' r='12' fill='%23F4B14A'/%3E%3C/svg%3E");
+      /* Rückfall für Geräte ohne Container-Einheiten – sonst wäre das SVG 300×150 groß */
+      width: 36px;
+      height: 36px;
+      width: clamp(24px, 9cqmin, 48px);
+      height: clamp(24px, 9cqmin, 48px);
+      color: rgba(255, 255, 255, 0.26);
     }
     .ph span {
       position: absolute;
@@ -229,6 +234,13 @@ export class AfCameraView extends LitElement {
   poster?: string;
   osd = "";
   refresh = 0;
+  /** Kein Livebild: „proxy“ = nach STALL_MS eigene Standbilder; „retry“ = nur das Video neu versuchen;
+   *  „shared“ (Klingel) = Video neu versuchen und bis es läuft jede Sekunde das gemeinsame Standbild von HA */
+  fallback: "proxy" | "retry" | "shared" = "proxy";
+  private pulled?: string;
+  private pulling = false;
+  private pullTimer?: number;
+  private attempt = 0;
   private refreshTimer?: number;
   private native = false;
   /** HAs Videoplayer (ha-camera-stream) ließ sich nicht laden – dann MJPEG als Rückfall */
@@ -262,7 +274,12 @@ export class AfCameraView extends LitElement {
     if (changed.has("entity")) {
       this.src = undefined;
       this.stalled = false;
+      this.pulled = undefined;
       clearInterval(this.stillTimer);
+    }
+    if (this.fallback === "shared" && this.hass && this.entity && !this.pullTimer) {
+      void this.pull();
+      this.pullTimer = window.setInterval(() => void this.pull(), PULL_EVERY);
     }
     if (changed.has("url")) {
       this.shown = undefined;
@@ -293,6 +310,25 @@ export class AfCameraView extends LitElement {
     }
   }
 
+  /** Nächstes gemeinsames Standbild – das Video hat Vorrang: läuft es, wird nichts mehr geholt */
+  private async pull(): Promise<void> {
+    const entity = this.entity;
+    if (this.pulling || this.nativeFailed || this.hasAttribute("streaming") || !this.hass?.callWS) return;
+    this.pulling = true;
+    try {
+      const { image } = await this.hass.callWS<{ image: string }>({ type: "ambiframe/still", entity });
+      // erst fertig entschlüsseln, dann tauschen – sonst blitzt es zwischen zwei Bildern
+      const img = new Image();
+      img.src = image;
+      await img.decode?.();
+      if (this.isConnected && entity === this.entity && !this.hasAttribute("streaming")) this.pulled = image;
+    } catch {
+      // Kamera wacht noch auf: das letzte Bild bleibt stehen, gleich der nächste Versuch
+    } finally {
+      this.pulling = false;
+    }
+  }
+
   /** Webcam-Bild erst laden, dann tauschen – kein Flackern, und bei Fehlern bleibt das alte Bild stehen */
   private loadWebcamImage(candidates = this.url ? webcamStill(this.url) : null): void {
     const url = this.url;
@@ -311,7 +347,7 @@ export class AfCameraView extends LitElement {
   }
 
   private renderWebcam(url: string) {
-    if (webcamStill(url)) return this.shown ? html`<img src=${this.shown} alt="" />` : html`<div class="ph"><span>${this.osd}</span></div>`;
+    if (webcamStill(url)) return this.shown ? html`<img src=${this.shown} alt="" />` : this.placeholder();
     const w = webcamKind(url);
     switch (w.kind) {
       case "youtube": {
@@ -325,12 +361,17 @@ export class AfCameraView extends LitElement {
       case "mjpeg":
         return this.broken ? this.renderBroken() : html`<img src=${url} alt="" @error=${this.onBroken} />`;
       default:
-        return this.shown ? html`<img src=${this.shown} alt="" />` : html`<div class="ph"><span>${this.osd}</span></div>`;
+        return this.shown ? html`<img src=${this.shown} alt="" />` : this.placeholder();
     }
   }
 
   private renderBroken() {
-    return html`<div class="ph"><span>${this.osd}</span></div>`;
+    return this.placeholder();
+  }
+
+  /** Noch kein Kamerabild: das vorgegebene Standbild, sonst dunkle Fläche mit kleinem Kamera-Zeichen */
+  private placeholder() {
+    return this.poster ? html`<img class="poster" src=${this.poster} alt="" />` : html`<div class="ph">${iconSvg("cam")}<span>${this.osd}</span></div>`;
   }
 
   /** Wächter für HAs Player: läuft das Video, bekommt er .playing; kommt in STALL_MS kein Bild (oder ein Fehler), Standbilder */
@@ -359,6 +400,11 @@ export class AfCameraView extends LitElement {
     countStall();
     clearInterval(this.watch);
     this.watch = undefined;
+    if (this.fallback !== "proxy") {
+      this.attempt++; // Player neu aufbauen: das Video sofort wieder versuchen
+      this.requestUpdate();
+      return;
+    }
     this.stalled = true;
     const next = () => {
       const token = stateOf(this.hass, this.entity)?.attributes.access_token as string | undefined;
@@ -386,16 +432,16 @@ export class AfCameraView extends LitElement {
       const pic = s.attributes.entity_picture as string | undefined;
       return pic
         ? html`<img src=${pic} alt="" style="object-fit:contain;background:var(--af-surface)" @error=${this.onBroken} @load=${this.onLoaded} />`
-        : html`<div class="ph"><span>${this.osd}</span></div>`;
+        : this.placeholder();
     }
-    if (!s) return html`<div class="ph"><span>${this.osd}</span></div>`;
+    if (!s) return this.placeholder();
     // Standbild darunter, bis der Live-Player das erste Bild hat (Türklingel: Stream braucht oft Sekunden)
-    const still = this.poster ?? (s.attributes.entity_picture as string | undefined);
-    const poster = still ? html`<img class="poster" src=${still} alt="" />` : html`<div class="ph poster"><span>${t("Kamera wird verbunden …")}</span></div>`;
+    const still = this.pulled ?? this.poster ?? (s.attributes.entity_picture as string | undefined);
+    const poster = still ? html`<img class="poster" src=${still} alt="" />` : html`<div class="ph poster">${iconSvg("cam")}<span>${t("Kamera wird verbunden …")}</span></div>`;
     // Kein Livebild auf diesem Gerät: Standbilder im Takt, darunter das erste als Rückfall
     if (this.mode === "live" && this.stalled) return this.stillSrc ? html`${poster}<img src=${this.stillSrc} alt="" />` : poster;
     if (this.mode === "live" && this.native) {
-      return html`${poster}<ha-camera-stream .hass=${this.hass} .stateObj=${s} .muted=${true} .controls=${false} .fitMode=${"contain"} allow-exoplayer></ha-camera-stream>`;
+      return html`${poster}${keyed(this.attempt, html`<ha-camera-stream .hass=${this.hass} .stateObj=${s} .muted=${true} .controls=${false} .fitMode=${"contain"} allow-exoplayer></ha-camera-stream>`)}`;
     }
     // Live: auf HAs Player warten statt eine eigene MJPEG-Verbindung zur Kamera zu öffnen
     if (this.mode === "live" && !this.nativeFailed) return poster;
@@ -405,7 +451,7 @@ export class AfCameraView extends LitElement {
       const path = this.mode === "live" ? "camera_proxy_stream" : "camera_proxy";
       this.src = `/api/${path}/${this.entity}?token=${token}${this.mode === "snapshot" ? `&t=${Date.now()}` : ""}`;
     }
-    return this.src ? html`<img src=${this.src} alt="" @error=${this.onBroken} @load=${this.onLoaded} />` : html`<div class="ph"><span>${this.osd}</span></div>`;
+    return this.src ? html`<img src=${this.src} alt="" @error=${this.onBroken} @load=${this.onLoaded} />` : this.placeholder();
   }
 
   disconnectedCallback(): void {
@@ -417,6 +463,8 @@ export class AfCameraView extends LitElement {
     clearInterval(this.watch);
     clearInterval(this.stillTimer);
     clearTimeout(this.liveTimer);
+    clearInterval(this.pullTimer);
+    this.pullTimer = undefined;
     this.watch = undefined;
     this.stalled = false;
     this.src = undefined;

@@ -3,6 +3,7 @@
 import { css, html, nothing } from "lit";
 import { t } from "../i18n";
 import { anyIcon } from "../icons";
+import { livingIcon } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { Hass, HassEntity } from "../types";
 import { fmt, nameOf, stateOf } from "../util";
@@ -45,9 +46,21 @@ class AfHomeTiles extends AfWidget {
   static styles = [
     widgetStyles,
     css`
+      :host {
+        display: flex;
+        flex-direction: column;
+      }
+      .label {
+        margin-bottom: 12px;
+      }
+      /* Kacheln wachsen in freien Platz hinein, statt ein Loch darunter zu lassen */
       .grid {
+        flex: 1 1 auto;
+        min-height: 0;
+        grid-auto-rows: minmax(min-content, 190px);
+        align-content: start;
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
         gap: 12px;
       }
       .tile {
@@ -56,9 +69,9 @@ class AfHomeTiles extends AfWidget {
         gap: 14px;
         padding: 14px 18px 14px 14px;
         border-radius: 22px;
-        background: var(--af-tile-off, rgba(0, 0, 0, 0.22));
-        backdrop-filter: blur(24px) saturate(1.5);
-        -webkit-backdrop-filter: blur(24px) saturate(1.5);
+        /* aus = nur ein Umriss: der Blick geht zu dem, was an ist */
+        background: var(--af-tile-off, transparent);
+        box-shadow: inset 0 0 0 1.5px var(--af-line);
         color: var(--af-ink);
         cursor: pointer;
         transition:
@@ -73,6 +86,12 @@ class AfHomeTiles extends AfWidget {
       .tile.on {
         background: var(--af-tile-on, rgba(255, 255, 255, 0.94));
         color: #1c1c1e;
+        box-shadow: 0 2px 14px rgba(0, 0, 0, 0.1);
+      }
+      /* abgeschlossen: gut und sicher, nicht „aus“ */
+      .safe .ic {
+        background: color-mix(in srgb, var(--af-good) 20%, transparent);
+        color: var(--af-good-text);
       }
       .ic {
         width: 52px;
@@ -82,7 +101,7 @@ class AfHomeTiles extends AfWidget {
         display: grid;
         place-items: center;
         font-size: 28px;
-        background: rgba(0, 0, 0, 0.2);
+        background: color-mix(in srgb, var(--af-ink) 9%, transparent);
         color: var(--af-ink-2);
       }
       .on .ic {
@@ -92,13 +111,16 @@ class AfHomeTiles extends AfWidget {
       .n {
         font-size: calc(19px * var(--af-fs, 1));
         font-weight: 600;
-        white-space: nowrap;
+        line-height: 1.2;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
         overflow: hidden;
-        text-overflow: ellipsis;
+        overflow-wrap: anywhere;
       }
       .s {
         font-size: calc(16px * var(--af-fs, 1));
-        opacity: 0.66;
+        opacity: 0.75;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -115,17 +137,18 @@ class AfHomeTiles extends AfWidget {
   }
 
   render() {
-    const ids = listOf(this.options.entities);
+    const chosen = listOf(this.options.entities);
+    const ids = this.options.only_on ? chosen.filter((id) => tileOn(stateOf(this.hass, id))) : chosen;
     const label = this.options.label ? html`<div class="label">${this.options.label}</div>` : nothing;
-    if (!ids.length) return html`${label}<div class="calm">${t("Geräte wählen")}</div>`;
+    if (!ids.length) return html`${label}<div class="calm">${chosen.length ? t("Alles aus") : t("Geräte wählen")}</div>`;
     return html`${label}
       <div class="grid">
         ${ids.map((id) => {
           const s = stateOf(this.hass, id);
           const on = tileOn(s);
           const icon = (s?.attributes.icon as string | undefined) ?? DOMAIN_ICON[id.split(".")[0]] ?? "mdi:circle-outline";
-          return html`<div class="tile ${on ? "on" : ""}" @click=${() => this.toggle(id)}>
-            <span class="ic">${anyIcon(icon)}</span>
+          return html`<div class="tile ${on ? "on" : ""} ${s?.state === "locked" ? "safe" : ""}" @click=${() => this.toggle(id)}>
+            <span class="ic">${livingIcon(icon, s)}</span>
             <div><div class="n">${nameOf(this.hass, id)}</div><div class="s">${tileState(this.hass, s)}</div></div>
           </div>`;
         })}

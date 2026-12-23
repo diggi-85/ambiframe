@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FONTS } from "../src/fonts";
-import { MERGED_THEMES, THEME_DEFS, THEMES, haThemeLook, haThemeName } from "../src/styles";
+import { MERGED_THEMES, THEME_DEFS, THEMES, haThemeLook, haThemeName, liquidCard, sunLight } from "../src/styles";
+import { themeGroups } from "../src/panel/studio";
 import { AMBIENT_OPTIONS, PLACEHOLDER_OPTIONS } from "../src/editor/schemas";
 
 const constPy = readFileSync(new URL("../../custom_components/ambiframe/const.py", import.meta.url), "utf8");
@@ -53,11 +54,12 @@ describe("Stile insgesamt", () => {
     for (const [id] of AMBIENT_OPTIONS) if (id) expect(allowed.has(id as string), String(id)).toBe(true);
   });
 
-  it("Ziffern-Schriften decken nur Zahlen und Zahlzeichen ab", async () => {
-    const src = readFileSync(new URL("../src/fonts.ts", import.meta.url), "utf8");
-    expect(src).toMatch(/unicode-range/);
-    expect(src).toMatch(/U\+0030-0039/);
-    expect(src).not.toMatch(/U\+0041/); // keine Buchstaben
+  it("jeder Stil benutzt nur eine Schrift – für Uhr, Titel, Werte und Texte", async () => {
+    const { themeTokens } = await import("../src/styles");
+    const css = themeTokens.map(String).join("\n");
+    const blocks = [...css.matchAll(/--af-display: ([^;]+);[\s\S]*?--af-sans: ([^;]+);/g)];
+    expect(blocks.length).toBeGreaterThan(THEMES.length);
+    for (const [, display, sans] of blocks) expect(sans).toBe(display);
   });
 
   it("Platzhalter-Quellen und Kartenstile stimmen mit dem Backend überein", () => {
@@ -95,15 +97,15 @@ describe("Ränder pro Stil", () => {
 
 describe("Lesbarkeit aller Stile", () => {
   it("hält in hell und dunkel die Mindestkontraste für Zweittext, leisen Text und Akzent ein", async () => {
-    const { THEME_DEFS, MIN_CONTRAST, contrastOn } = await import("../src/styles");
+    const { THEME_DEFS, MIN_CONTRAST, worstContrast } = await import("../src/styles");
     const fails: string[] = [];
     for (const t of THEME_DEFS)
       for (const mode of ["dark", "light"] as const) {
         const v = t[mode];
-        const ink = contrastOn(v.ink, v.bg);
+        const ink = worstContrast(v.ink, v.bg, v.card); // auch auf der Karte, nicht nur auf dem Hintergrund
         if (ink == null) continue; // Hintergrund als Verlauf – nicht messbar
         for (const [key, min] of Object.entries(MIN_CONTRAST)) {
-          const c = contrastOn(v[key], v.bg);
+          const c = worstContrast(v[key], v.bg, v.card);
           if (c != null && c < Math.min(min, ink * 0.92) - 0.01) fails.push(`${t.id} ${mode} ${key} ${c.toFixed(2)}`);
         }
       }
@@ -115,6 +117,19 @@ describe("Lesbarkeit aller Stile", () => {
     expect(contrastOn("#000000", "#ffffff")).toBeCloseTo(21, 0);
     expect(contrastOn("rgba(0, 0, 0, 0)", "#ffffff")).toBeCloseTo(1, 5);
     expect(contrastOn("linear-gradient(red, blue)", "#fff")).toBeNull();
+  });
+});
+
+describe("Helle Stile auf Fotos", () => {
+  it("nehmen die Flächen ihrer dunklen Fassung, eigene Einstellungen bleiben", async () => {
+    const { onPhotoVars, worstContrast } = await import("../src/styles");
+    for (const t of THEME_DEFS) {
+      expect(onPhotoVars(t.id, () => false)).toContain(`--af-bg:${t.dark.bg};`);
+      const c = worstContrast("#ffffff", t.dark.bg, t.dark.card);
+      if (c != null) expect(c, t.id).toBeGreaterThan(4.5);
+    }
+    expect(onPhotoVars("bauhaus", (n) => n === "--af-card")).not.toContain("--af-card:");
+    expect(onPhotoVars("gibtsnicht", () => false)).toBe("");
   });
 });
 
@@ -204,5 +219,68 @@ describe("Wie mein HA-Theme", () => {
     expect(haThemeName("ha_theme", undefined, themes)).toBe("Nacht");
     expect(haThemeName("hemma_schlicht", "NurAkzent", themes)).toBe("Hemma");
     expect(haThemeName("glass", "NurAkzent", themes)).toBeUndefined();
+  });
+});
+
+describe("Analog", () => {
+  it("ist wählbar und steht in genau einer Stil-Gruppe", () => {
+    expect(THEMES.some((t) => t.id === "analog")).toBe(true);
+    expect(themeGroups().filter(([, ids]) => ids.includes("analog")).map(([g]) => g)).toEqual(["Spezial"]);
+  });
+
+  it("hat Papierkorn, Karten ohne Schatten und Glas", () => {
+    const t = THEME_DEFS.find((x) => x.id === "analog")!;
+    for (const m of [t.dark, t.light]) {
+      expect(m["bg-art"]).toContain("feTurbulence");
+      expect(m["card-shadow"]).toBe("none");
+      expect(m["card-filter"]).toBe("none");
+    }
+  });
+});
+
+describe("Liquid Glass", () => {
+  it("Licht kommt mittags von oben, morgens von links, abends von rechts, nachts von oben", () => {
+    expect(sunLight(180, 60)).toEqual({ angle: 180, x: 0, y: 1 });
+    expect(sunLight(90, 5).angle).toBeLessThan(180);
+    expect(sunLight(270, 5).angle).toBeGreaterThan(180);
+    expect(sunLight(90, -10)).toEqual({ angle: 180, x: 0, y: 1 });
+    expect(sunLight(undefined, undefined)).toEqual({ angle: 180, x: 0, y: 1 });
+    // in 15°-Schritten: kleine Sonnenbewegungen ändern nichts
+    expect(sunLight(120, 20)).toEqual(sunLight(121, 20.3));
+    expect(sunLight(100, 10).angle % 15).toBe(0);
+  });
+
+  it("setzt Lichtkante und Sättigung nur bei Milchglas-Karten", () => {
+    const glass = THEME_DEFS.find((x) => x.id === "glass")!.dark;
+    const v = liquidCard(glass["card-filter"], glass["card-shadow"], "dark", sunLight(180, 60));
+    expect(v["--af-card-filter"]).toBe("blur(24px) saturate(1.8) saturate(1.25)");
+    expect(v["--af-card-shadow"]).toMatch(/^inset 0px 1.5px 0 rgba\(255, 255, 255, 0.55\)/);
+    // äußerer Schatten des Stils bleibt, seine feste Lichtkante weicht der wandernden
+    expect(v["--af-card-shadow"]).toContain("0 20px 50px rgba(0, 0, 30, 0.3)");
+    expect(v["--af-card-shadow"]).not.toContain("inset 0 1px 0");
+    expect(liquidCard("blur(22px)", "none", "light", sunLight(90, 10))["--af-card-shadow"]).not.toContain("none");
+    expect(liquidCard("none", "none", "dark", sunLight(180, 60))).toEqual({});
+    expect(liquidCard(undefined, undefined, "dark", sunLight(180, 60))).toEqual({});
+  });
+});
+
+describe("Seitenwechsel und Momente je Stil", () => {
+  it("jeder Stil hat einen Auftritt, alte Namen folgen dem Nachfolger, unbekannt steigt auf", async () => {
+    const { themeMoment, themeTransition } = await import("../src/styles");
+    expect(themeMoment("fallblatt")).toBe("flap");
+    expect(themeMoment("roehre")).toBe("glow");
+    expect(themeMoment("gibtsnicht")).toBe("rise");
+    expect(themeTransition("papier")).toEqual({ type: "page", duration: 1.8 });
+    expect(themeTransition("signature")).toEqual({});
+    for (const t of THEMES) expect(typeof themeMoment(t.id)).toBe("string");
+  });
+
+  it("neue Stile: Nachtwache bleibt immer dunkel, Röhre glimmt in beiden Modi", () => {
+    const nw = THEME_DEFS.find((t) => t.id === "nachtwache")!;
+    expect(nw.light.bg).toBe("#000000");
+    expect(nw.dark.ink).toBe(nw.light.ink);
+    const roehre = THEME_DEFS.find((t) => t.id === "roehre")!;
+    expect(roehre.dark.glow).toBeTruthy();
+    expect(roehre.light.glow).toBeTruthy();
   });
 });

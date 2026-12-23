@@ -4,16 +4,12 @@ import { css, html, nothing, svg, type PropertyValues } from "lit";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 import type { DisplayContext, Forecast } from "../data";
 import { PATHS, iconSvg, weatherIcon, weatherLabel } from "../icons";
+import { weatherArt, weatherArtStyles, windKmh } from "./weather-art";
+import { rainOf, toHours, type Hour } from "../statement";
 import { widgetStyles } from "../styles";
-import { compass, dayDiff, fmt, stateOf, weekdayShort } from "../util";
-import { AfWidget, define } from "./base";
+import { compass, dayDiff, fmt, fmtUnit, stateOf, weekdayShort } from "../util";
+import { AfWidget, DENSITY_LIMITS, define } from "./base";
 
-interface Hour {
-  t: Date;
-  temp: number;
-  cond?: string;
-  pp: number;
-}
 interface Day {
   t: Date;
   hi: number;
@@ -22,12 +18,6 @@ interface Day {
   pp: number;
 }
 
-const toHours = (list: Forecast[] | undefined): Hour[] => {
-  const from = Date.now() - 30 * 60e3;
-  return (list ?? [])
-    .map((f) => ({ t: new Date(f.datetime), temp: Number(f.temperature), cond: f.condition, pp: f.precipitation_probability ?? 0 }))
-    .filter((h) => h.t.getTime() > from && Number.isFinite(h.temp));
-};
 const toDays = (list: Forecast[] | undefined): Day[] =>
   (list ?? [])
     .map((f) => ({ t: new Date(f.datetime), hi: Number(f.temperature), lo: Number(f.templow ?? f.temperature), cond: f.condition, pp: f.precipitation_probability ?? 0 }))
@@ -36,19 +26,29 @@ const toDays = (list: Forecast[] | undefined): Day[] =>
 class AfWeather extends AfWidget {
   static styles = [
     widgetStyles,
+    weatherArtStyles,
     css`
       .now > .ic {
         font-size: 76px;
         color: var(--af-accent);
       }
       .now .temp {
-        font-size: 184px;
+        /* face-…: Material der großen Zahl (Fallblatt, Schild, Röhre) kommt vom Stil */
+        box-sizing: border-box;
+        width: fit-content;
+        padding: var(--af-face-pad, 0);
+        border-radius: var(--af-face-radius, 0);
+        background: var(--af-face, none);
+        box-shadow: var(--af-face-line, none);
+        text-shadow: var(--af-face-shadow, var(--af-photo-shadow, var(--af-glow, none)));
+        color: var(--af-face-ink, var(--af-lead, inherit));
+        font-size: var(--af-face-size, 184px);
         line-height: 0.9;
-        margin-top: 10px;
+        margin-top: 32px;
       }
       .now .cond {
         font-size: 32px;
-        margin-top: 12px;
+        margin-top: 20px;
       }
       .now .range {
         font-size: calc(22px * var(--af-fs, 1));
@@ -61,9 +61,19 @@ class AfWeather extends AfWidget {
         margin-top: 28px;
         line-height: 1.75;
       }
+      /* Stundenzeile ganz oder gar nicht: Passt sie nicht mehr unter den Rest (erstes Kind, bricht nie um), wandert
+         sie in eine zweite Spalte rechts daneben – außerhalb der Karte, also abgeschnitten statt halb zu sehen */
+      .card {
+        flex-wrap: wrap;
+        align-content: flex-start;
+        column-gap: 100%;
+      }
+      .card > * {
+        width: 100%;
+      }
       .card .bigic {
         font-size: 60px;
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         margin-top: 26px;
       }
       .card .big {
@@ -79,6 +89,57 @@ class AfWeather extends AfWidget {
         font-size: calc(19px * var(--af-fs, 1));
         color: var(--af-ink-2);
         margin-top: 8px;
+      }
+      .cardbox {
+        height: 100%;
+        container-type: size;
+      }
+      /* niedrige Kachel: Symbol, Temperatur und Text nebeneinander – nichts wird abgeschnitten */
+      @container (max-height: 420px) {
+        .card .bigic {
+          margin-top: 12px;
+          font-size: 48px;
+        }
+        .card .big {
+          margin-top: 10px;
+          font-size: clamp(44px, 26cqh, 104px);
+        }
+        .card .cond {
+          margin-top: 10px;
+          font-size: 24px;
+        }
+      }
+      @container (max-height: 420px) and (min-width: 440px) {
+        .card > div:first-child {
+          flex: 1 0 auto;
+          display: grid;
+          grid-template: "l l l" auto "i b c" 1fr "i b s" 1fr / auto auto 1fr;
+          column-gap: 28px;
+          align-items: center;
+        }
+        .card .label {
+          grid-area: l;
+          margin-bottom: 14px;
+        }
+        .card .bigic {
+          grid-area: i;
+          margin: 0;
+          font-size: clamp(48px, 24cqh, 92px);
+        }
+        .card .big {
+          grid-area: b;
+          margin: 0;
+          font-size: clamp(56px, 32cqh, 120px);
+        }
+        .card .cond {
+          grid-area: c;
+          align-self: end;
+          margin: 0;
+        }
+        .card .sub {
+          grid-area: s;
+          align-self: start;
+        }
       }
       .mini {
         display: grid;
@@ -101,6 +162,14 @@ class AfWeather extends AfWidget {
       .mini .v {
         font-size: calc(20px * var(--af-fs, 1));
       }
+      @container (max-height: 420px) {
+        .mini {
+          padding-top: 12px;
+        }
+        .mini .ic {
+          margin: 4px auto;
+        }
+      }
       svg.chart {
         display: block;
         overflow: visible;
@@ -108,7 +177,9 @@ class AfWeather extends AfWidget {
       }
       svg.chart text {
         font-family: var(--af-sans);
-        font-variant-numeric: tabular-nums;
+      }
+      .wet {
+        color: var(--af-cold);
       }
       .t1 {
         fill: var(--af-ink);
@@ -130,10 +201,11 @@ class AfWeather extends AfWidget {
       }
       .day {
         display: grid;
-        grid-template-columns: calc(100px * var(--af-fs, 1)) 30px 52px 44px 1fr 44px;
+        grid-template-columns: calc(100px * var(--af-fs, 1)) 30px calc(56px * var(--af-fs, 1)) calc(44px * var(--af-fs, 1)) 1fr calc(44px * var(--af-fs, 1));
+        white-space: nowrap;
         align-items: center;
         column-gap: 12px;
-        height: 50px;
+        height: calc(50px * var(--af-dense, 1));
         border-top: 1px solid var(--af-line);
         font-size: calc(20px * var(--af-fs, 1));
       }
@@ -164,6 +236,35 @@ class AfWeather extends AfWidget {
         bottom: 0;
         border-radius: var(--af-bar-radius, 3px);
         background: var(--af-bar-fill, linear-gradient(90deg, var(--af-cold), var(--af-accent)));
+      }
+      /* kompakt: Symbol und Temperatur füllen die Kachel */
+      :host([density="compact"]) {
+        container-type: size;
+      }
+      .tiny {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: var(--af-align, flex-start);
+      }
+      .tiny .ic {
+        font-size: min(76px, 26cqh);
+        color: var(--af-accent);
+      }
+      .tiny .temp {
+        font-size: min(184px, 56cqh, 48cqw);
+        line-height: 0.9;
+        margin-top: 6px;
+      }
+      /* ausführlich: jetzt links, die nächsten Tage rechts */
+      .wide {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        column-gap: 56px;
+      }
+      .wide .temp {
+        font-size: 128px;
       }
       .line {
         display: flex;
@@ -211,6 +312,7 @@ class AfWeather extends AfWidget {
 
   protected updated(changed: PropertyValues): void {
     if (changed.has("ctx")) this.listen();
+    this.fitToBox();
   }
 
   private listen(): void {
@@ -222,6 +324,18 @@ class AfWeather extends AfWidget {
 
   protected shouldUpdate(changed: PropertyValues): boolean {
     return changed.has("ctx") || changed.has("options") || super.shouldUpdate(changed);
+  }
+
+  /** Großes Wetterbild: bewegt je nach Zustand und Wind – ruhig bei still/E-Ink oder „Bewegtes Wetter: aus“ */
+  private art(state: string, a: Record<string, unknown>) {
+    return this.calm ? iconSvg(weatherIcon(state)) : weatherArt(state, windKmh(a));
+  }
+  /** Ruhige Symbole bei still/E-Ink oder „Bewegtes Wetter: aus“ */
+  private get calm() {
+    return !!this.ctx?.still || this.options.animate === false;
+  }
+  private small(cond?: string) {
+    return this.calm ? iconSvg(weatherIcon(cond)) : weatherArt(cond);
   }
 
   private hours(): Hour[] {
@@ -237,7 +351,7 @@ class AfWeather extends AfWidget {
     const a = s.attributes;
     switch (this.options.variant ?? "now") {
       case "line":
-        return html`<div class="line">${iconSvg(weatherIcon(s.state))}<span class="num">${fmt(a.temperature, 0)}°</span><span>${weatherLabel(s.state)}</span></div>`;
+        return html`<div class="line">${this.small(s.state)}<span class="num">${fmtUnit(a.temperature, 0, "°")}</span><span>${weatherLabel(s.state)}</span></div>`;
       case "card":
         return this.renderCard(s.state, a);
       case "hourly":
@@ -247,10 +361,23 @@ class AfWeather extends AfWidget {
       case "daily":
         return this.renderDaily();
       default: {
+        const stage = this.density(DENSITY_LIMITS.weather, this.options.variant != null);
+        if (stage === "compact")
+          return html`<div class="tiny">${this.art(s.state, a)}<div class="temp display num">${fmtUnit(a.temperature, 0, "°")}</div></div>`;
         const today = this.days().find((d) => dayDiff(d.t) === 0);
+        if (stage === "full")
+          return html`<div class="wide">
+            <div class="now">
+              ${this.art(s.state, a)}
+              <div class="temp display num">${fmtUnit(a.temperature, 0, "°")}</div>
+              <div class="cond">${weatherLabel(s.state)}</div>
+              ${today ? html`<div class="range num">${t("Heute {lo}° bis {hi}°", { lo: fmt(today.lo, 0), hi: fmt(today.hi, 0) })}</div>` : nothing}
+            </div>
+            <div>${this.renderDaily(Math.max(2, Math.min(5, Math.floor((this.offsetHeight - 40) / 50))))}</div>
+          </div>`;
         return html`<div class="now">
-          ${iconSvg(weatherIcon(s.state))}
-          <div class="temp display num">${fmt(a.temperature, 0)}°</div>
+          ${this.art(s.state, a)}
+          <div class="temp display num">${fmtUnit(a.temperature, 0, "°")}</div>
           <div class="cond">${weatherLabel(s.state)}</div>
           ${today ? html`<div class="range num">${t("Heute {lo}° bis {hi}°", { lo: fmt(today.lo, 0), hi: fmt(today.hi, 0) })}</div>` : nothing}
           <div class="meta num">
@@ -265,28 +392,32 @@ class AfWeather extends AfWidget {
   private renderCard(state: string, a: Record<string, any>) {
     const today = this.days().find((d) => dayDiff(d.t) === 0);
     const hrs = this.hours().filter((_, i) => i % 3 === 0).slice(0, 4);
-    return html`<div class="card">
-      <div class="label">${this.options.name ?? a.friendly_name ?? ""}</div>
-      <div class="bigic">${iconSvg(weatherIcon(state))}</div>
-      <div class="big display num">${fmt(a.temperature, 0)}°</div>
-      <div class="cond">${weatherLabel(state)}</div>
-      ${today ? html`<div class="sub num">${t("Bis {hi}°, nachts {lo}°", { hi: fmt(today.hi, 0), lo: fmt(today.lo, 0) })}</div>` : nothing}
+    return html`<div class="cardbox"><div class="card">
+      <div>
+        <div class="label">${this.options.name ?? a.friendly_name ?? ""}</div>
+        <div class="bigic">${this.art(state, a)}</div>
+        <div class="big display num">${fmtUnit(a.temperature, 0, "°")}</div>
+        <div class="cond">${weatherLabel(state)}</div>
+        ${today ? html`<div class="sub num">${t("Bis {hi}°, nachts {lo}°", { hi: fmt(today.hi, 0), lo: fmt(today.lo, 0) })}</div>` : nothing}
+      </div>
       ${hrs.length
         ? html`<div class="mini">
-            ${hrs.map((h) => html`<div><div class="h num">${t("{h} Uhr", { h: h.t.getHours() })}</div>${iconSvg(weatherIcon(h.cond))}<div class="v num">${fmt(h.temp, 0)}°</div></div>`)}
+            ${hrs.map((h) => html`<div><div class="h num">${t("{h} Uhr", { h: h.t.getHours() })}</div>${this.small(h.cond)}<div class="v num">${fmtUnit(h.temp, 0, "°")}</div></div>`)}
           </div>`
         : nothing}
-    </div>`;
+    </div></div>`;
   }
 
   private renderHourly() {
     const pts = this.hours().slice(0, Number(this.options.hours) || 12);
     const W = this.size.w || 668;
-    const H = Math.max(140, Math.min(220, (this.size.h || 254) - 40));
-    const label = html`<div class="label">${this.options.label ?? t("Nächste Stunden")}</div>`;
+    const H = Math.max(88, Math.min(220, (this.size.h || 254) - 40));
+    const flat = H < 140; // flache Kachel (Hochformat): ohne Regenprozente, dafür nichts abgeschnitten
+    const rain = flat ? pts.find((p) => p.pp >= 30) : undefined;
+    const label = html`<div class="label">${this.options.label ?? t("Nächste Stunden")}${rain ? html` · <span class="wet">${t("Regen ab {h} Uhr", { h: rain.t.getHours() })}, ${fmt(rain.pp, 0)} %</span>` : nothing}</div>`;
     if (pts.length < 2) return label;
-    const top = 76;
-    const bot = H - 34;
+    const top = flat ? 52 : 76;
+    const bot = H - (flat ? 26 : 34);
     const temps = pts.map((p) => p.temp);
     const lo = Math.min(...temps) - 1;
     const hi = Math.max(...temps) + 1;
@@ -314,10 +445,12 @@ class AfWeather extends AfWidget {
           const cx = x(i);
           const cy = y(p.temp);
           return svg`
-            <g class="gi" transform="translate(${cx - 13},0) scale(1.08)" fill="none" stroke="currentColor" stroke-width="1.4"
-              stroke-linecap="round" stroke-linejoin="round">${unsafeSVG(PATHS[weatherIcon(p.cond)])}</g>
-            ${p.pp >= 30 ? svg`<text class="tc" x=${cx} y="46" text-anchor="middle">${fmt(p.pp, 0)} %</text>` : nothing}
-            <text class="t1" x=${cx} y=${cy - 14} text-anchor="middle">${fmt(p.temp, 0)}°</text>
+            ${this.calm
+              ? svg`<g class="gi" transform="translate(${cx - 13},0) scale(1.08)" fill="none" stroke="currentColor" stroke-width="1.4"
+              stroke-linecap="round" stroke-linejoin="round">${unsafeSVG(PATHS[weatherIcon(p.cond)])}</g>`
+              : svg`<g class="gi" transform="translate(${cx - 13},0)">${weatherArt(p.cond, null, 26)}</g>`}
+            ${p.pp >= 30 && !flat ? svg`<text class="tc" x=${cx} y="46" text-anchor="middle">${fmt(p.pp, 0)} %</text>` : nothing}
+            <text class="t1" x=${cx} y=${cy - 14} text-anchor="middle">${fmtUnit(p.temp, 0, "°")}</text>
             <circle cx=${cx} cy=${cy} r="3.5" fill="var(--af-bg)" stroke="var(--af-accent)" stroke-width="2" />
             <text class="t3" x=${cx} y=${H - 6} text-anchor="middle">${t("{h} Uhr", { h: p.t.getHours() })}</text>`;
         })}
@@ -328,34 +461,17 @@ class AfWeather extends AfWidget {
   private renderRain() {
     const o = this.options;
     const raining = o.rain_sensor ? this.hass?.states[o.rain_sensor]?.state === "on" : false;
-    const threshold = Number(o.threshold ?? 40);
-    const hours = this.hours().slice(0, Number(o.hours ?? 12));
-    const rainy = (h: Hour) => h.pp >= threshold || ["rainy", "pouring", "lightning-rainy", "snowy-rainy"].includes(h.cond ?? "");
-    const next = hours.find(rainy);
-    const dryFrom = raining ? hours.find((h) => !rainy(h)) : undefined;
-    const last = hours[hours.length - 1];
-    let title: string;
-    let sub = "";
-    if (raining) {
-      title = t("Es regnet gerade");
-      sub = dryFrom ? t("Trocken ab etwa {h} Uhr", { h: dryFrom.t.getHours() }) : t("Bleibt vorerst nass");
-    } else if (next) {
-      title = t("Regen ab {h} Uhr", { h: next.t.getHours() });
-      sub = t("{n} % Wahrscheinlichkeit", { n: fmt(next.pp, 0) });
-    } else {
-      title = t("Trocken");
-      sub = last ? t("Kein Regen bis {h} Uhr", { h: last.t.getHours() }) : "";
-    }
+    const { title, sub, wet } = rainOf(this.hours().slice(0, Number(o.hours ?? 12)), raining, Number(o.threshold ?? 40));
     return html`<div class="line" style="align-items:flex-start">
-      <span style="font-size:30px;color:var(--af-accent)">${iconSvg(raining || next ? "rain" : "sun")}</span>
+      <span style="font-size:30px;color:var(--af-accent)">${iconSvg(wet ? "rain" : "sun")}</span>
       <div><div style="font-size: calc(24px * var(--af-fs, 1));color:var(--af-ink)">${title}</div><div style="font-size: calc(17px * var(--af-fs, 1));color:var(--af-ink-3);margin-top:6px">${sub}</div></div>
     </div>`;
   }
 
-  private renderDaily() {
+  private renderDaily(max?: number) {
     const days = this.days()
       .filter((d) => dayDiff(d.t) >= 1)
-      .slice(0, Number(this.options.days) || 5);
+      .slice(0, max ?? (Number(this.options.days) || 5));
     const label = html`<div class="label">${this.options.label ?? t("Nächste Tage")}</div>`;
     if (!days.length) return label;
     const gMin = Math.min(...days.map((d) => d.lo));
@@ -366,11 +482,11 @@ class AfWeather extends AfWidget {
         ${days.map(
           (d) => html`<div class="day num">
             <span>${dayDiff(d.t) === 1 ? t("Morgen") : weekdayShort(d.t)}</span>
-            ${iconSvg(weatherIcon(d.cond))}
+            ${this.small(d.cond)}
             <span class="pp">${d.pp >= 20 ? `${fmt(d.pp, 0)} %` : ""}</span>
-            <span class="lo">${fmt(d.lo, 0)}°</span>
+            <span class="lo">${fmtUnit(d.lo, 0, "°")}</span>
             <span class="bar"><i style="left:${pos(d.lo)}%;right:${100 - pos(d.hi)}%"></i></span>
-            <span>${fmt(d.hi, 0)}°</span>
+            <span>${fmtUnit(d.hi, 0, "°")}</span>
           </div>`,
         )}
       </div>`;

@@ -3,6 +3,7 @@ import { build, context } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { litFix } from "./tools/lit-fix.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const out = join(root, "..", "custom_components", "ambiframe", "frontend");
@@ -39,6 +40,7 @@ const options = {
   sourcemap: watch ? "inline" : false,
   legalComments: "none", // stattdessen alle Lizenztexte gesammelt in THIRD_PARTY_LICENSES.txt
   metafile: true,
+  plugins: [litFix],
   logLevel: "info",
 };
 

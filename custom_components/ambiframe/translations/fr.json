@@ -64,6 +64,52 @@
           "description": "Lecteur sur lequel Ambiframe est diffusé."
         }
       }
+    },
+    "notify": {
+      "name": "Afficher un message sur les écrans",
+      "description": "Affiche un message comme moment d’information sur les écrans Ambiframe – avec titre, image, icône et son. Il reste ensuite dans le centre de notifications.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "Texte du message."
+        },
+        "title": {
+          "name": "Titre",
+          "description": "Grande ligne au-dessus du message."
+        },
+        "displays": {
+          "name": "Écrans",
+          "description": "ID des écrans, p. ex. cuisine. Vide = tous."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Lien vers une image (https://… ou /local/…) ou une entité caméra."
+        },
+        "icon": {
+          "name": "Icône",
+          "description": "p. ex. mdi:food."
+        },
+        "duration": {
+          "name": "Durée",
+          "description": "Visible pendant ce nombre de secondes (par défaut : comme sous Notifications dans le Studio)."
+        },
+        "sound": {
+          "name": "Son",
+          "description": "Son fourni (gong, chime …), le vôtre depuis la bibliothèque de sons ou un lien."
+        },
+        "layout": {
+          "name": "Apparence",
+          "description": "Carte ou grand titre."
+        },
+        "target": {
+          "name": "Où ?",
+          "description": "Partout, seulement là où quelqu’un se trouve, ou l’un après l’autre dans la maison."
+        },
+        "at_night": {
+          "name": "Aussi la nuit",
+          "description": "L’afficher en grand aussi sur la page de nuit (sinon seulement comme rappel)."
+        }
+      }
     }
   },
   "entity": {
@@ -120,6 +166,14 @@
       "stream_1080p": {
         "name": "Flux vidéo Full HD"
       }
+    },
+    "notify": {
+      "notify": {
+        "name": "Message"
+      },
+      "notify_all": {
+        "name": "Message à tous les écrans"
+      }
     }
   },
   "issues": {
@@ -156,6 +210,21 @@
     },
     "abort": {
       "pairing_failed": "L’association n’a pas pu démarrer. Allumez l’Apple TV et réessayez."
+    }
+  },
+  "selector": {
+    "notify_layout": {
+      "options": {
+        "card": "Carte",
+        "headline": "Grand titre"
+      }
+    },
+    "notify_target": {
+      "options": {
+        "all": "Partout",
+        "present": "Seulement là où quelqu’un se trouve",
+        "wave": "L’un après l’autre"
+      }
     }
   }
 }

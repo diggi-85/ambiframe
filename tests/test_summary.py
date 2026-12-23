@@ -42,3 +42,22 @@ def test_evening_review_lists_today_only():
         "an_der_tuer": [{"um": "14:05", "was": "Klingel", "wo": "Haustür"}],
         "erledigt": [{"um": "16:30", "was": "Wäsche fertig"}],
     }
+
+
+def test_evening_review_names_daily_values():
+    from homeassistant.util import dt as dt_util
+
+    states = {
+        "sensor.strom_heute": SimpleNamespace(state="7.4", attributes={"unit_of_measurement": "kWh", "friendly_name": "Strom heute"}),
+        "sensor.schritte": SimpleNamespace(state="8120", attributes={"friendly_name": "Schritte"}),
+        "sensor.weg": SimpleNamespace(state="unavailable", attributes={}),
+    }
+    service = SummaryService.__new__(SummaryService)
+    service.hass = SimpleNamespace(states=SimpleNamespace(get=states.get))
+    service.store = SimpleNamespace(
+        config={"events": [], "summary": {"review_entities": ["sensor.strom_heute", "sensor.schritte", "sensor.weg", "sensor.fehlt"]}},
+        doorlog=SimpleNamespace(entries=[]),
+    )
+    assert service._review(dt_util.now()) == {
+        "werte_heute": [{"was": "Strom heute", "wert": "7.4 kWh"}, {"was": "Schritte", "wert": "8120"}],
+    }

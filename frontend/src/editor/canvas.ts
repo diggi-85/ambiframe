@@ -81,6 +81,10 @@ export class AfCanvas extends LitElement {
   private down(e: PointerEvent, w: WidgetConfig, pos: Pos, mode: Drag["mode"], layout: Record<string, Pos>): void {
     e.stopPropagation();
     e.preventDefault();
+    // preventDefault lässt den Fokus im Eingabefeld – ⌘C, ⌘V und Entf gälten dann weiter dem Feld statt der Kachel
+    let focused = document.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    (focused as HTMLElement | null)?.blur?.();
     if (mode === "move" && (e.shiftKey || e.metaKey || e.ctrlKey)) {
       this.emit("select", { id: w.id, toggle: true });
       return;

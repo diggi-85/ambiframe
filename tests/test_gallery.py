@@ -24,3 +24,12 @@ async def test_gallery_items_are_valid(hass):
         else:
             config["events"].append({**data["ambiframe_moment"], "id": "galerie"})
         validate_config(config)
+
+
+async def test_new_install_shows_no_photos(hass):
+    """Fotos sind ab Werk aus – die Fotoseite liegt nur bereit."""
+    config = validate_config(build_default_config(hass))
+    photo = {p["id"] for p in config["pages"] if p["background"]["type"] == "photo"}
+    assert photo
+    assert not photo & {x["page"] for d in config["displays"] for x in d["playlist"]}
+    assert config["pages"][0]["id"] not in photo

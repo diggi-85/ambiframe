@@ -8,7 +8,7 @@ import { batteryOverview, checkCondition, checkConditions, effectiveConfig } fro
 import { PROFILES, profilePlaylist } from "../src/editor/profiles";
 import { checkHealth } from "../src/editor/health";
 import { PhotoProvider, placeholderOf } from "../src/data";
-import { THEMES, digitFace, easter, seasonTheme } from "../src/styles";
+import { THEMES, easter, seasonTheme } from "../src/styles";
 
 const ent = (entity_id: string, state: string, attributes: Record<string, unknown> = {}, changedMinutesAgo = 0): HassEntity => {
   const t = new Date(Date.now() - changedMinutesAgo * 60e3).toISOString();
@@ -188,12 +188,17 @@ describe("Profile", () => {
 
   it("Fernseher: Fotos zwischen Webcams, Wetter, Nachrichten und StandBy", () => {
     const tv = PROFILES.find((p) => p.id === "tv")!;
-    expect(profilePlaylist(tv, pages).map((p) => p.page)).toEqual(["foto", "webcams", "wetter", "foto", "nachrichten", "standby_wetter"]);
+    expect(profilePlaylist(tv, pages, true).map((p) => p.page)).toEqual(["foto", "webcams", "wetter", "foto", "nachrichten", "standby_wetter"]);
+  });
+
+  it("ohne Entscheidung für Fotos bleibt die Fotoseite draußen", () => {
+    for (const p of PROFILES) expect(profilePlaylist(p, pages, false).map((x) => x.page)).not.toContain("foto");
+    expect(profilePlaylist(PROFILES[0], pages.slice(0, 1).concat(pages[4]), false).map((x) => x.page)).toEqual(["nachrichten"]);
   });
 
   it("Schlafzimmer: StandBy statt Wetter-Seite doppelt", () => {
     const bed = PROFILES.find((p) => p.id === "bedroom")!;
-    expect(profilePlaylist(bed, pages).map((p) => p.page)).toEqual(["foto", "standby_wetter", "wetter"]);
+    expect(profilePlaylist(bed, pages, true).map((p) => p.page)).toEqual(["foto", "standby_wetter", "wetter"]);
   });
 });
 
@@ -345,14 +350,6 @@ describe("Tastenkürzel", () => {
     expect(keys("Rückgängig (⌘Z)", false, "de")).toBe("Rückgängig (Strg+Z)");
     expect(keys("Redo (⇧⌘Z)", false, "en")).toBe("Redo (Ctrl+Shift+Z)");
     expect(keys("⇧/⌘-Klick wählt mehrere", false, "de")).toBe("Umschalt/Strg-Klick wählt mehrere");
-  });
-});
-
-describe("Zahlen in der Titelschrift", () => {
-  it("nimmt die Ziffern aus der Titelschrift des Stils, bei Systemschriften nichts", () => {
-    expect(digitFace('"Ambiframe Fraunces", Georgia, serif')).toBe('"Ambiframe Fraunces Ziffern"');
-    expect(digitFace("ui-monospace, monospace")).toBe("");
-    expect(digitFace(undefined)).toBe("");
   });
 });
 

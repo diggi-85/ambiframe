@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 import json
 import logging
 import time
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
@@ -162,7 +163,8 @@ class DisplayHub:
     @callback
     def report(
         self, display_id: str, client_id: str, page: str | None, hidden: bool, version: str | None, safe: str | None = None, health: dict[str, Any] | None = None
-    ) -> None:
+    ) -> bool:
+        """Herzschlag übernehmen; False = dieses Gerät ist nicht (mehr) angemeldet."""
         rt = self.runtime(display_id)
         now = dt_util.utcnow()
         if (client := rt.clients.get(client_id)) is not None:
@@ -178,6 +180,7 @@ class DisplayHub:
         if page:
             rt.page = page
         self._notify(display_id)
+        return client is not None
 
     def online(self, display_id: str) -> bool:
         """Verbunden und meldet sich – oder schläft gerade (Bildschirm aus)."""
@@ -237,6 +240,25 @@ class DisplayHub:
     def command(self, display_id: str, command: str, **data: Any) -> None:
         for client in list(self.runtime(display_id).clients.values()):
             client.send({"command": command, **data})
+
+    @callback
+    def message(self, display_ids: list[str] | None, message: str, title: str | None = None, **extra: Any) -> str:
+        """Benachrichtigung an Displays (None = alle) – erscheint dort als Hinweis-Moment.
+
+        Steht auch in der Mitteilungszentrale, wenn gerade kein Display an ist; die Displays melden dieselbe ID,
+        dadurch bleibt es ein Eintrag.
+        """
+        msg_id = f"notify-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
+        known = [d["id"] for d in self.store.config.get("displays", [])]
+        targets = known if not display_ids else [d for d in display_ids if d in known]
+        # Die Ziel-Displays reisen mit: „nur wo jemand ist“ und „nacheinander“ rechnen damit auf jedem Display
+        payload = {k: v for k, v in {"id": msg_id, "title": title, "message": message, "displays": targets, **extra}.items() if v not in (None, "", [])}
+        for display_id in targets:
+            self.command(display_id, "notify", **payload)
+        icon = extra.get("icon") or (self.store.config.get("notify") or {}).get("icon") or "mdi:message-text-outline"
+        heading = f"{title} – {message}" if title and message else (title or message)
+        self.store.history.add({"id": msg_id, "kind": "info", "title": heading[:200], "icon": icon})
+        return msg_id
 
     @callback
     def show_page(self, display_id: str, page_id: str) -> None:

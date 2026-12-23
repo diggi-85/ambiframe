@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 from typing import Any
 
 import voluptuous as vol
@@ -17,9 +18,11 @@ from .history import SIGNAL_HISTORY
 from .const import DATA_WS_REGISTERED, DOMAIN, LANGUAGES, PLACEHOLDERS, SIGNAL_CONFIG_UPDATED
 from .daily import ARTICLE_LANGUAGES, QUOTE_SOURCES
 from .defaults import build_default_config
+from .doorlog import camera_moments
 from .lang import resolve_lang
 from .news import PRESETS, VIDEO_SOURCES
 from .summary import SIGNAL_SUMMARY_UPDATED
+from .look import async_suggest
 from .store import AmbiframeStore
 
 
@@ -50,14 +53,19 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_google_photos,
         ws_route,
         ws_doorlog,
+        ws_still,
         ws_summary_subscribe,
         ws_summary_generate,
+        ws_look_suggest,
         ws_template_subscribe,
         ws_config_previous,
+        ws_config_versions,
+        ws_config_version,
         ws_history_subscribe,
         ws_history_add,
         ws_history_seen,
         ws_history_clear,
+        ws_display_test,
         ws_pair_wait,
         ws_pair_assign,
         ws_airplay_status,
@@ -114,7 +122,7 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     if (store := _store(hass, connection, msg)) is None:
         return
     try:
-        config = await store.async_save(msg["config"], msg["language"])
+        config = await store.async_save(msg["config"], msg["language"], connection.user.name if connection.user else None)
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
@@ -218,8 +226,8 @@ async def ws_display_report(hass: HomeAssistant, connection: websocket_api.Activ
     """Herzschlag eines Displays: aktuelle Seite, Bildschirm an/aus; Antwort enthält die installierte Version."""
     if (store := _display_store(hass, connection, msg)) is None:
         return
-    store.hub.report(msg["display_id"], msg["client_id"], msg.get("page"), msg["hidden"], msg.get("version"), msg.get("safe"), msg.get("health"))
-    connection.send_result(msg["id"], {"version": await store.hub.async_frontend_version()})
+    known = store.hub.report(msg["display_id"], msg["client_id"], msg.get("page"), msg["hidden"], msg.get("version"), msg.get("safe"), msg.get("health"))
+    connection.send_result(msg["id"], {"version": await store.hub.async_frontend_version(), "known": known})
 
 
 @websocket_api.websocket_command(
@@ -234,6 +242,22 @@ def ws_display_pause(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         store.hub.pause(msg["display_id"])
     else:
         store.hub.resume(msg["display_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "ambiframe/display/test", vol.Required("display_id"): str, vol.Required("event"): dict}
+)
+@websocket_api.require_admin
+@callback
+def ws_display_test(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Studio: einen Moment jetzt auf einem echten Display zeigen – aus dem Entwurf, also auch vor dem Speichern."""
+    if (store := _display_store(hass, connection, msg)) is None:
+        return
+    if not store.hub.runtime(msg["display_id"]).clients:
+        connection.send_error(msg["id"], "offline", "Display ist nicht verbunden")
+        return
+    store.hub.command(msg["display_id"], "test", event=msg["event"])
     connection.send_result(msg["id"])
 
 
@@ -398,6 +422,23 @@ def ws_doorlog(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
         connection.send_result(msg["id"], store.doorlog.listing())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/still", vol.Required("entity"): str})
+@websocket_api.async_response
+async def ws_still(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Aktuelles Standbild einer Moment-Kamera, solange das Livebild noch lädt – ein Abruf für alle Displays."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    if msg["entity"] not in {e["camera"] for e in camera_moments(store.config)}:
+        connection.send_error(msg["id"], "unknown_camera", "Diese Kamera ist in keinem Moment eingetragen")
+        return
+    try:
+        image = await store.doorlog.async_shot(msg["entity"], 0.8)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "no_image", str(err))
+        return
+    connection.send_result(msg["id"], {"image": f"data:{image.content_type};base64,{b64encode(image.content).decode()}"})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "ambiframe/summary/subscribe"})
 @callback
 def ws_summary_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -412,6 +453,25 @@ def ws_summary_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveCo
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_SUMMARY_UPDATED, forward)
     connection.send_result(msg["id"])
     forward(store.summarizer.summary)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/look/suggest",
+        vol.Required("colors"): vol.All([vol.Match(r"^#[0-9a-fA-F]{6}$")], vol.Length(min=1, max=6)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_look_suggest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Look zum Foto: Gemini schlägt Stil, Akzent und Atmosphäre zu den Fotofarben vor (Studio → Aussehen)."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    result = await async_suggest(hass, store.summarizer._ai_task(), msg["colors"], resolve_lang(hass, store.config))
+    if result is None:
+        connection.send_error(msg["id"], "failed", "Kein Vorschlag – Gemini (ai_task) einrichten, Details im HA-Log")
+    else:
+        connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "ambiframe/summary/generate"})
@@ -482,6 +542,28 @@ def ws_config_previous(hass: HomeAssistant, connection: websocket_api.ActiveConn
     """Die Fassung vor dem letzten Speichern – zum Zurückholen im Editor."""
     if (store := _store(hass, connection, msg)) is not None:
         connection.send_result(msg["id"], store.previous)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/config/versions"})
+@websocket_api.require_admin
+@callback
+def ws_config_versions(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Änderungsverlauf ohne die Fassungen selbst: Nummer, Zeit, Person, was sich änderte."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], store.versions.listing())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/config/version", vol.Required("n"): int})
+@websocket_api.require_admin
+@callback
+def ws_config_version(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Eine Fassung aus dem Verlauf – der Editor lädt sie in den Entwurf."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    if (config := store.versions.get(msg["n"])) is None:
+        connection.send_error(msg["id"], "not_found", "Fassung nicht mehr im Verlauf")
+        return
+    connection.send_result(msg["id"], config)
 
 
 # ───────── Mitteilungszentrale (gemeinsam für alle Displays) ─────────

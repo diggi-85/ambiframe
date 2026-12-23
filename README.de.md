@@ -1,14 +1,11 @@
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/brand/logo-claim-de-light.svg">
-  <img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/brand/logo-claim-de.svg" alt="Ambiframe – Ruhig, bis es zählt." width="560">
-</picture></p>
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/brand/logo-claim-de-card.svg" alt="Ambiframe – Ruhig, bis es zählt." width="560"></p>
 
-<h3 align="center">Dein Tablet wird zum schönsten Bildschirm im Haus.</h3>
+<h3 align="center">Das Tablet an deiner Wand – endlich schön.</h3>
 
 <p align="center">
-  Ein Bilderrahmen, der mitdenkt: Fotos, Uhr und Wetter – und genau dann, wenn es zählt,<br>
-  die Haustür, die fertige Wäsche oder das Lied, das gerade läuft.<br>
-  <b>Für Home Assistant. Kostenlos. Ohne Cloud-Konto.</b>
+  Die meiste Zeit ist es ein Bilderrahmen: deine Fotos, die Uhr, das Wetter.<br>
+  Klingelt es, ist die Wäsche fertig oder läuft ein Lied, meldet es sich – und tritt danach wieder zurück.<br>
+  <b>Für Home Assistant. Kostenlos. Ohne Cloud-Konto. Eingerichtet ohne eine Zeile YAML.</b>
 </p>
 
 <p align="center">
@@ -24,24 +21,36 @@
 
 <p align="center"><a href="README.md">English</a> · <b>Deutsch</b></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/hero.jpg" alt="Ambiframe auf einem Tablet: große Uhr, Datum und Wetter über einem Foto"></p>
+
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/geraete.jpg" alt="Ein Tablet mit großer Uhr über dem Foto eines Treppenhauses, daneben ein Handy mit dem Ambiframe-Studio im Reiter Aussehen"></p>
 
 ---
 
 ## Warum Ambiframe?
 
-Ein Dashboard an der Wand ist praktisch – und meistens unruhig: Knöpfe, Zahlen und Kacheln, die niemand ansieht.
-Ambiframe dreht das um. **Im Alltag ist es ein ruhiger, schöner Bildschirm.** Erst wenn etwas passiert, meldet er sich –
-und tritt danach wieder zurück.
+Ein Dashboard an der Wand ist praktisch – und meistens laut: Knöpfe, Zahlen und Kacheln, die den ganzen Tag niemand
+ansieht. Ambiframe dreht das um. **Es ist ruhig, bis etwas zählt.** Dann zeigt es genau dieses eine Ding, groß und
+klar, und verschwindet danach wieder im Bild.
 
 <table>
   <tr>
-    <td width="25%" valign="top"><b>🖼️ Schön statt laut</b><br><sub>33 Stile, jeder hell und dunkel, mit geprüftem Kontrast. Vom Galerie-Passepartout bis zur Neon-Arcade – jede Seite wie aus einem Guss.</sub></td>
-    <td width="25%" valign="top"><b>🔔 Meldet sich, wenn es zählt</b><br><sub>Klingel mit Livebild, Wäsche fertig, Musik, Geburtstag mit Konfetti – „Momente“ unterbrechen die Anzeige und verschwinden wieder.</sub></td>
-    <td width="25%" valign="top"><b>🎛️ Einrichten ohne YAML</b><br><sub>Das Studio mit Live-Vorschau – am Computer oder am Handy: Inhalte, Aussehen, Momente, Gerät. Ein Assistent baut beim ersten Start alles aus deinen Geräten.</sub></td>
-    <td width="25%" valign="top"><b>🏠 Ganz deins</b><br><sub>Läuft komplett in deinem Home Assistant und steckt in jedem Backup. Kein Konto, kein Abo, keine fremde Cloud.</sub></td>
+    <td width="25%" valign="top"><b>Schön statt laut</b><br><sub>38 Stile, jeder hell und dunkel, mit geprüftem Kontrast – vom Galerie-Passepartout über Washi-Papier bis zur glühenden Röhre. Jede Seite wie aus einem Guss.</sub></td>
+    <td width="25%" valign="top"><b>Meldet sich, wenn es zählt</b><br><sub>Klingel mit Livebild, Wäsche fertig, Musik, eine Nachricht aus einer Automation – „Momente“ erscheinen sanft und verschwinden wieder.</sub></td>
+    <td width="25%" valign="top"><b>In Minuten eingerichtet</b><br><sub>Ein Assistent baut das erste Display aus deinen Geräten. Das Studio zeigt jede Änderung live – am Computer oder am Handy.</sub></td>
+    <td width="25%" valign="top"><b>Ganz deins</b><br><sub>Läuft komplett in Home Assistant und steckt in jedem Backup. Kein Konto, kein Abo, keine fremde Cloud.</sub></td>
   </tr>
 </table>
+
+## Ein Tag mit Ambiframe
+
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/ein-tag.jpg" alt="Fünf Tablets auf einer Zeitleiste: Wetter um 07:05, die Haustür-Kamera um 12:40, Wäsche fertig um 16:10, Musik um 19:30 und eine gedimmte Nachtuhr um 23:20"></p>
+
+Um sieben zeigt die Küche das Wetter und welche Tonne morgen raus muss. Mittags klingelt es – die Haustür erscheint auf
+allen Displays gleichzeitig, ein Tippen schickt eine Schnellantwort. Am Nachmittag ist die Waschmaschine fertig:
+*Erledigt* oder *in einer Stunde nochmal*. Abends nimmt der Bildschirm die Farben des Albums an, das gerade läuft.
+Nachts bleibt nur eine gedimmte Uhr, die niemanden weckt.
+
+Nichts davon baust du von Hand. Du wählst, was dir wichtig ist – um das Wann kümmert sich Ambiframe.
 
 ## So sieht es aus
 
@@ -55,7 +64,7 @@ und tritt danach wieder zurück.
     <td align="center"><b>Läuft gerade.</b> Beim Liedwechsel das Cover – auf Wunsch nimmt der ganze Bildschirm die Farben des Albums an.</td>
   </tr>
   <tr>
-    <td><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/waesche.jpg" alt="Wäsche: zwei Waschmaschinen und ein Trockner mit Programm, Leistung, Restzeit und Kosten"></td>
+    <td><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/waesche.jpg" alt="Wäsche aus der Ferne: welche Maschine wann fertig ist, mit Leistung und Kosten"></td>
     <td><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/energie.jpg" alt="Energie-Bilanz: Verbrauch, Kosten, Solaranteil und Stundenverlauf"></td>
   </tr>
   <tr>
@@ -75,7 +84,7 @@ und tritt danach wieder zurück.
     <td><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/geburtstag.jpg" alt="Geburtstag mit Konfetti über dem Bilderrahmen"></td>
   </tr>
   <tr>
-    <td align="center"><b>28 Hintergrund-Animationen.</b> Polarlicht, Schnee, Kaminfeuer, Regentropfen am Fenster – oder einfach „wie das Wetter“.</td>
+    <td align="center"><b>10 ruhige Hintergrund-Animationen.</b> Polarlicht, Nebel, Kaminfeuer, Lavalampe – nie aufdringlich.</td>
     <td align="center"><b>Besondere Momente.</b> Konfetti, Feuerwerk oder Herzen – etwa automatisch aus dem Geburtstagskalender.</td>
   </tr>
   <tr>
@@ -96,20 +105,51 @@ und tritt danach wieder zurück.
   </tr>
 </table>
 
-### 33 Stile – ein Klick
+## Zeichnungen, die leben
 
-<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/stile.jpg" alt="Dieselbe Wetterseite in neun Stilen: Ambiframe, Glas, Daheim, Editorial, Pixel, Bauhaus, Lobby, Swiss Grid und Bilderbuch"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/lebendig.webp" alt="Bewegtes Bild: ein ladendes Auto, 3D-Drucker und Saugroboter, danach ein Solarhaus mit laufenden Geräten und Mähroboter"></p>
 
-<p align="center"><sub>Dieselbe Seite in Ambiframe, Glas, Daheim, Editorial, Pixel, Bauhaus, Lobby, Swiss Grid und Bilderbuch.<br>Im Studio zeigt die Vorschau jeden Stil, sobald die Maus darüber fährt.</sub></p>
+Das Auto lädt, die Tonne rollt an die Straße, im Drucker wächst die Vase, Licht fällt aufs Solardach. Es bewegt sich nur, was
+wirklich etwas tut – nachts, auf E-Ink und bei *weniger Bewegung* steht alles still.
 
-<sub>Bildschirmfotos mit Beispieldaten. Fotos: <a href="https://www.instagram.com/chris.gunia">Chris Gunia</a> (die Beispielfotos ab Werk); Haustür, Nachrichtenbilder und Cover: Unsplash. Die Nachrichtenquellen in den Bildern sind erfunden.</sub>
+## 38 Stile – ein Klick
+
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/stile-raster.jpg" alt="Dieselbe Wetterseite in zwölf Stilen: Ambiframe, Röhre, Japandi, Liquid Glass, Nachtwache, Fallblatt, Editorial, Glas, Bauhaus, Swiss Grid, Lobby und Bilderbuch"></p>
+
+<p align="center"><sub>Dieselbe Wetterseite in zwölf der 38 Stile. Neu in 1.3: <b>Röhre</b>, <b>Japandi</b>, <b>Liquid Glass</b>, <b>Nachtwache</b> und <b>Analog</b>.<br>Jeder Stil bringt seinen eigenen Seitenwechsel und seinen eigenen Auftritt für Momente mit – Fallblatt klappt, Röhre glüht auf, Glas wird scharf.<br>Im Studio zeigt die Vorschau jeden Stil, sobald die Maus darüber fährt.</sub></p>
+
+## Bis ins Detail durchdacht
+
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/details.jpg" alt="Drei Tablets: das Display erklärt, warum eine Seite dran ist, ein Wäsche-Hinweis mit den Knöpfen In 10 min, In 1 Std. und Heute Abend, und der Verlauf im Studio mit Knöpfen zum Zurückholen"></p>
+
+- **„Warum diese Seite?“** Lang drücken, und das Display erklärt, warum es zeigt, was es zeigt: dran in der
+  Wiedergabeliste, feste Uhrzeit, ein Moment und sein Auslöser, die Nacht – und welche Seiten gerade übersprungen
+  werden und warum.
+- **Später erinnern.** *In 10 min*, *In 1 Std.* oder *Heute Abend*: Der Hinweis kommt auf diesem Display wieder – auch
+  nach einem Neuladen, in der Ruhezeit ohne Ton.
+- **Verlauf.** Jedes Speichern legt eine Fassung an, mit Zeit, Person und was sich geändert hat. Etwas ausprobiert und
+  bereut? Eine der letzten 15 zurückholen.
+- **Seiten zur richtigen Zeit.** Jede Runde, jede dritte Runde, zu festen Uhrzeiten, nur am Wochenende, *frühestens
+  wieder nach 45 Minuten*, *immer direkt nach dem Wetter* – die Wiedergabeliste folgt einfachen Regeln statt einer
+  Stoppuhr.
+- **Hinweise stapeln sich** wie am Handy, statt sich gegenseitig zu verdrängen. **Nachrichten** aus jeder Automation
+  oder der HA-App landen als Karte auf dem Display.
+- **Es merkt, ob jemand da ist.** Mit einem Präsenzmelder dimmt oder ruht es, wenn der Raum leer ist; mit einem
+  Lichtsensor folgt es der Helligkeit im Raum.
+- **Ruhig, wenn Home Assistant weg ist.** Die letzten Werte bleiben, leicht ausgegraut, mit einem kleinen Hinweis –
+  keine leeren Kacheln, kein Fehlerbildschirm.
+- **Ein ehrlicher Assistent.** Keine Klingel? Dann ein Satz statt eines leeren Schalters. Was nicht erreichbar ist, wird
+  markiert und nie vorausgewählt.
+
+<sub>Bildschirmfotos mit Beispieldaten. Fotos: <a href="https://www.instagram.com/chris.gunia">Chris Gunia</a> (die Beispielfotos ab Werk); Haustür und Cover sind gezeichnet. Die Nachrichtenquellen in den Bildern sind erfunden.</sub>
 
 ## In fünf Minuten an der Wand
 
 1. **Installieren** – mit dem Knopf oben über HACS (oder [manuell](#manuell)), dann Home Assistant neu starten.
 2. **Integration hinzufügen** – *Einstellungen → Geräte & Dienste → Integration hinzufügen → Ambiframe*.
 3. **Assistent folgen** – In der Seitenleiste **Ambiframe** öffnen. Der Assistent fragt nach Ort, Inhalten, Momenten und
-   Fotos und baut aus deinen Geräten eine fertige Startkonfiguration: Wetter, Räume nach Bereichen, Müllkalender.
+   Fotos und baut aus deinen Geräten eine fertige Startkonfiguration: Wetter, Räume nach Bereichen, Müllkalender – und bietet nur an,
+   was du wirklich hast.
 4. **Tablet verbinden** – Im Studio unter **Gerät** den QR-Code mit dem Tablet scannen oder die angezeigte Adresse
    öffnen (am besten in [Fully Kiosk Browser](https://www.fully-kiosk.com)). Fertig.
 
@@ -131,17 +171,18 @@ selbst. `auto_reload` in der Karte hat Vorrang.
 
 ## Das Studio – alles mit Live-Vorschau
 
-![Studio: Aussehen eines Displays mit Live-Vorschau](https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/studio-display.jpg)
+<p align="center"><img src="https://raw.githubusercontent.com/diggi-85/ambiframe/main/docs/screenshots/studio-geraete.jpg" alt="Das Studio auf einem Laptop: links die Live-Vorschau, rechts der Reiter Aussehen mit Stil-Kacheln"></p>
 
 Kein YAML, kein Raten – und keine Wand aus Einstellungen. Links läuft groß die Vorschau, rechts stehen die
-Einstellungen in vier Reitern:
+Einstellungen in fünf Reitern:
 
 | Reiter | Frage | Was du einstellst |
 |---|---|---|
-| **Inhalte** | Was soll es zeigen? | Seiten der Wiedergabeliste, Reihenfolge per Ziehen, Dauer, „Wann?“ (z. B. nur morgens), die Laufbänder dieses Displays und die Nacht |
-| **Aussehen** | Wie soll es wirken? | Oben Stil und Hell/Dunkel; darunter zugeklappt Farben, Kacheln, Hintergrund-Animation, Bewegung, Schrift und Fotos – jeweils mit einer Zeile, was eingestellt ist |
-| **Momente** | Wann soll etwas passieren? | Klingel, Bewegung, Wäsche fertig, Musik, Geburtstag … jeweils in drei Schritten – **Wann? · Was? · Wie?** – mit **▶ Testen** und eigenen Tönen |
-| **Gerät** | Wo hängt es? | Tablet per **QR-Code oder Kopplungscode** verbinden, Bedienmodus, Neustart-Taste, Offline-Meldung, Selbstheilung, Töne, Videostream zum Fernseher |
+| **Inhalte** | Was soll es zeigen? | Seiten der Wiedergabeliste, Reihenfolge per Ziehen, Dauer, wann jede Seite kommt (Runden, feste Uhrzeiten, Wochentage, Paare), die Laufbänder dieses Displays und die Nacht |
+| **Aussehen** | Wie soll es wirken? | Oben Stil und Hell/Dunkel; darunter zugeklappt Farben, Kacheln, Schrift und Fotos – jeweils mit einer Zeile, was eingestellt ist |
+| **Bewegung** | Wie soll es sich bewegen? | Alles, was sich bewegt, an einem Ort: Stimmung, Seitenwechsel, Zahlen und Diagramme, Atmosphäre, Fotobewegung, wie Momente erscheinen |
+| **Momente** | Wann soll etwas passieren? | Klingel, Bewegung, Wäsche fertig, Musik, Geburtstag, Nachrichten … jeweils in drei Schritten – **Wann? · Was? · Wie?** – mit **▶ Testen** und eigenen Tönen |
+| **Gerät** | Wo hängt es? | Tablet per **QR-Code oder Kopplungscode** verbinden, Anwesenheit und Raumlicht, Bedienmodus, Neustart-Taste, Offline-Meldung, Selbstheilung, Töne, Videostream zum Fernseher |
 
 Die **Vorschau läuft immer mit deinen echten Daten**: Seiten durchblättern, Hell/Dunkel/Nacht umschalten, Wetter
 simulieren und Momente testen – ohne etwas zu speichern. Ein **Gerät** wählen (iPad, Galaxy Tab, Fire, Shelly Wall
@@ -152,7 +193,7 @@ Display, NSPanel Pro, Fernseher …) zeigt den genauen Bildschirm, auf Wunsch **
 - **Für alle oder nur hier:** **Alle Displays** hält, was überall gilt. In einem Display zeigt jede Einstellung den
   gemeinsamen Wert; **Nur hier anders** gibt ihm einen eigenen, **↺** holt den gemeinsamen zurück.
 - **Jede Einstellung finden** mit **⌘K** (oder der Lupe) – springt direkt ins Feld.
-- **↶ ↷** nimmt jeden Schritt zurück; der Punkt oben zeigt, wenn etwas fehlt oder ein Gerät Probleme hat.
+- **↶ ↷** nimmt jeden Schritt zurück, **… → Verlauf** holt frühere Fassungen zurück; der Punkt oben zeigt, wenn etwas fehlt oder ein Gerät Probleme hat.
 - **Auch am Handy:** Reiter wie in einer App, die Vorschau bleibt beim Scrollen im Blick, große Tippflächen.
 - **Galerie:** Seiten, Stile und Momente übernehmen, die andere geteilt haben – oder eigene als Datei speichern und
   teilen (im Menü **…**).
@@ -173,14 +214,24 @@ Display, NSPanel Pro, Fernseher …) zeigt den genauen Bildschirm, auf Wunsch **
 ## Was Ambiframe alles kann
 
 <details open>
-<summary><b>🔔 Momente – der Bildschirm meldet sich, wenn es zählt</b></summary>
+<summary><b>Momente – der Bildschirm meldet sich, wenn es zählt</b></summary>
 
 - **Klingel und Kamera:** Vollbild mit Livebild (`alarm`) oder Bild-im-Bild (`live`) – zwei Kameras auch nebeneinander,
   Antippen vergrößert, Ecke, Größe und Form einstellbar. Alle Displays teilen sich **eine** Verbindung zur Kamera
   (wichtig bei Kameras, die nur wenige erlauben, z. B. Tapo); bis das Livebild läuft, steht das letzte Standbild da.
+  Startet das Video auf einem Gerät nicht, folgen alle paar Sekunden Standbilder, und das Livebild wird neu versucht.
+  Die Klingel wartet nicht: Bis das Video läuft, zeigt sie jede Sekunde ein neues Standbild. Eine zweite Kamera
+  (`camera_hd`, z. B. der hochauflösende Stream) liefert auf Wunsch das große Bild, der normale Stream das kleine. Die
+  Klingel startet immer mit dem schnellen normalen Stream und bietet einen *HD*-Knopf.
 - **Hinweise:** erst eine Karte, dann eine kleine Erinnerung oben rechts – etwa „Wäsche fertig“. Mehrere stapeln sich
   wie Mitteilungen auf dem iPhone; die **Mitteilungszentrale** zeigt, was los war, nach Tagen gruppiert – und zwar auf
   allen Displays gleich: auf einem gelesen, überall gelesen.
+- **Später erinnern:** *In 10 min*, *In 1 Std.* oder *Heute Abend* (abends *Morgen früh*) – der Hinweis kommt auf
+  diesem Display wieder, übersteht ein Neuladen und klingelt nie in der Ruhezeit.
+- **Nachrichten:** Jedes Display ist ein `notify`-Ziel – Automationen oder die HA-App schicken Text; die Aktion
+  `ambiframe.notify` ergänzt Bild, Symbol, Ton und Aussehen.
+- **Sanft erscheinen:** einblenden, aus der Unschärfe, aufsteigen oder wachsen – oder der eigene Auftritt des Stils
+  (Fallblatt klappt, Röhre glüht auf). Mehrere Displays zusammen: nur wo jemand ist, oder nacheinander durchs Haus.
 - **Musik:** Cover beim Liedwechsel als Karte, Vollbild, Leiste, Pille oder Mini-Karte – auch Mini *und* kurz Vollbild.
   Auf Wunsch nimmt der ganze Bildschirm die Farben des Albums an.
 - **Seite zeigen:** Ein Bewegungsmelder schlägt an, die passende Seite erscheint – solange er an ist, mit Nachlauf,
@@ -197,7 +248,7 @@ Display, NSPanel Pro, Fernseher …) zeigt den genauen Bildschirm, auf Wunsch **
 </details>
 
 <details>
-<summary><b>🧩 55 Widgets – von der Uhr bis zur Lovelace-Karte</b></summary>
+<summary><b>59 Widgets – von der Uhr bis zur Lovelace-Karte</b></summary>
 
 - **Zeit:** Uhr, Datum, Wortuhr (4 Sprachen, 4 Fronten), analoge Uhren (Bahnhof, schlicht, elegant, Punkte), Fallblatt,
   LED-Pixel-Anzeige, **Tagesuhr für Senioren** („Dienstag – Nachmittag“, ganz ohne Ziffern).
@@ -205,12 +256,12 @@ Display, NSPanel Pro, Fernseher …) zeigt den genauen Bildschirm, auf Wunsch **
   DWD- und NINA-**Warnungen** mit dem Logo der Quelle.
 - **Zuhause:** Räume mit Lüftungs-Tipps, „Gerade“-Status, **Smart-Home-Kacheln** mit Übersichts-Pillen, Rollläden,
   Akkus, Saugroboter mit Karte, Haustier, Auftrag/3D-Druck, WLAN-QR-Code für Gäste.
-- **Energie:** Strompreis (Tibber, günstigste Stunden), PV und Verbrauch, größte Verbraucher, **Tages- und
+- **Energie:** Strompreis (Tibber, günstigste Stunden), PV und Verbrauch, **Energiefluss** live, größte Verbraucher, **Tages- und
   Wochenbilanz** mit Stundenverlauf, Kosten und Solaranteil, **Haushaltsgeräte** mit Programm, Restzeit und Kosten,
   Auto (Akku, Reichweite, Laden, Schloss).
 - **Unterwegs:** Karte mit Personen und Autos, Pendelzeit („losfahren bis 7:29“), Abfahrten, Kalender und Agenda,
   Müll mit **deutschen Tonnen in ihren echten Farben** – oder dem Gelben Sack.
-- **Alltag:** Küchentimer, Pinnwand (vom Handy gesetzt), Countdown, To-do- und Einkaufsliste (Antippen hakt ab).
+- **Alltag:** **Das Wichtigste** („Küchenfenster schließen“, „Biotonne rausstellen“), Küchentimer, Pinnwand (vom Handy gesetzt), Countdown, To-do- und Einkaufsliste (Antippen hakt ab).
 - **Lesen:** Nachrichten aus jedem RSS-/Atom-Feed (mit Logo, und die Quelle wird schon beim Eintragen geprüft),
   *tagesschau in 100 Sekunden* als Video, Wikipedia-Artikel und Zitat des Tages, **KI-Zusammenfassung** am Morgen
   (über `ai_task`) – abends beginnt sie mit einem Rückblick auf den Tag.
@@ -224,19 +275,26 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>🎨 Aussehen – 33 Stile, Animationen, Bewegung</b></summary>
+<summary><b>Aussehen – 38 Stile, Animationen, Bewegung</b></summary>
 
-- **33 Stile, jeder hell und dunkel:** **Ambiframe** (der Stil der Marke und Standard: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein), Ruhig, **Klar** (wie StandBy), Glas, Aurora, Editorial, Pixel, Arcade, Cockpit,
+- **38 Stile, jeder hell und dunkel:** **Ambiframe** (der Stil der Marke und Standard: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein), Ruhig, **Klar** (wie StandBy), Glas, Aurora, Editorial, Pixel, Arcade, Cockpit,
   Daheim, Wohn-App, Axel, Klartext, Fallblatt, Bauhaus, Soft-UI, Boho, Landhaus, **Galerie**, **Papier**, **E-Ink**
   (für E-Paper-Displays), Art déco, Terminal, Verspielt, **Leitsystem**, **Swiss Grid**, **Rams**, **Lobby**,
-  **Bilderbuch** (für Kinder), **Hemma Glas** und **Hemma Schlicht** (passend zum Dashboard [Hemma](https://github.com/willsanderson/Hemma), folgen live dessen Theme-Farben) – und **Jahreszeiten**, das von selbst wechselt: Frühling bis Winter, Weihnachten,
+  **Bilderbuch** (für Kinder), **Analog**, **Röhre** (Ziffern glühen wie Nixie-Röhren), **Japandi** (Washi-Papier,
+  Tusche und Eiche), **Liquid Glass**, **Nachtwache** (gedämpftes Rot auf Schwarz fürs Schlafzimmer), **Hemma Glas** und **Hemma Schlicht** (passend zum Dashboard [Hemma](https://github.com/willsanderson/Hemma), folgen live dessen Theme-Farben), **Wie mein HA-Theme** (übernimmt die Farben jedes Home-Assistant-Themes) – und **Jahreszeiten**, das von selbst wechselt: Frühling bis Winter, Weihnachten,
   Silvester, Valentinstag, Ostern, Halloween. Jeder Stil hält einen geprüften Mindestkontrast ein.
 - **Hell und dunkel nach Sonnenstand** – weich überblendet – oder fest, pro Display.
 - **Farbpaletten** (Nordisch, Vampir, Mocha, Retro, Nachtstadt) oder **Tagesverlauf**: die Farben wandern mit der Uhrzeit.
-- **28 Hintergrund-Animationen:** Partikel, Polarlicht, Nebel, Schnee, Regentropfen am Fenster, Wind, Wolken,
-  Sternenhimmel, Glühwürmchen, Blätter, Kirschblüten, Kaminfeuer, Lavalampe, Wellen … oder **wie das Wetter**.
+- **10 ruhige Hintergrund-Animationen:** Partikel, Glitzer, fließender Verlauf, Farbwechsel, Polarlicht, Lichtschimmer,
+  Nebel, Kaminfeuer, Lavalampe und Wellen. Jahreszeiten-Stile bringen ihre eigene mit (Schnee zu Weihnachten, Blüten im Frühling); das
+  Wetter kann auch riesig und dezent hinter den Kacheln laufen.
 - **Bewegung mit Gefühl:** Balken wachsen, Kurven zeichnen sich ein, Zahlen zählen hoch – ruhig, federnd oder
   einblendend. Widgets, die auf der nächsten Seite gleich sind, bleiben beim Wechsel einfach stehen.
+- **Zeichnungen, die leben:** Der Kalender reißt sein Blatt ab, Tonnen rollen am Vorabend an die Straße, das Auto lädt, fährt und
+  zeigt offene Türen, Licht fällt aufs Solardach und fließt ins Haus. Wärmepumpe, Ventilator, Rollladen, Garagentor,
+  Kaffeemaschine, Bewässerung, Mähroboter und mehr bewegen sich nur, solange sie wirklich laufen – nachts, auf E-Ink und bei
+  „weniger Bewegung“ stehen sie still. Jede Kachel hat ihren eigenen Schalter (`animate: false`), und `design.motion.change`
+  bestimmt, ob ein neuer Wert rollt (`roll`) oder zählt (`count`).
 - **10 Seitenwechsel:** Überblenden, Unschärfe, Schieben, Zoom, Würfel, Umdrehen, Blättern, Vorhang, Kreis,
   Aufsteigen – oder jedes Mal ein anderer.
 - **Laufbänder im Stil:** schwebend, als Leiste oder nur als Linie – passend zum gewählten Stil.
@@ -246,7 +304,7 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>📰 Laufbänder – nur da, wenn etwas zutrifft</b></summary>
+<summary><b>Laufbänder – nur da, wenn etwas zutrifft</b></summary>
 
 - **Laufband für Zuhause:** erscheint nur, solange etwas zutrifft – Fenster seit 20 Minuten offen, Waschmaschine
   fertig, Akku unter 15 %, eine Unwetterwarnung. Gruppen fassen zusammen („3 Fenster offen“), ein Tipp auf eine Zeile
@@ -259,8 +317,9 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>📷 Fotos – deine, aus jeder Quelle</b></summary>
+<summary><b>Fotos – deine, aus jeder Quelle</b></summary>
 
+- **Aus, bis du sie willst:** Eine neue Installation zeigt keine Fotos; einschalten im Assistenten oder je Seite im Studio.
 - Jede **HA-Medienquelle** (Ordner, Immich, Synology Photos …), ein geteiltes **iCloud-** oder **Google-Fotos-Album**.
 - Hochkant-Fotos auf Querformat-Displays als **Paar nebeneinander** statt abgeschnitten.
 - Solange keine eigenen da sind: Beispielfotos ab Werk (auch offline), Wikimedia-Bild des Tages, gemeinfreie Gemälde,
@@ -270,7 +329,7 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
 </details>
 
 <details>
-<summary><b>📺 Geräte und Betrieb – läuft einfach</b></summary>
+<summary><b>Geräte und Betrieb – läuft einfach</b></summary>
 
 - **Jedes Tablet:** Fully Kiosk (weckt den Bildschirm bei Momenten und schaltet ihn aus, wenn alle weg sind), jeder
   Browser, iPad und iPhone über die HA-App.
@@ -281,7 +340,12 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
   als *privat* markierte Seiten (Kameras, wer wo ist) werden auf allen Displays übersprungen; auch als Schalter in HA.
 - **Kinder-Modus** (Schnellmenü oder Schalter in HA): nur Seiten *für Kinder*, Kamera-Momente aus außer der Klingel
   (je Moment einstellbar), auf Wunsch größere Schrift – mit fertiger Seitenvorlage *Für Kinder*.
-- **Nachtmodus** mit gedimmter, wandernder Uhr. **Bedienmodus:** Tippen holt das HA-Dashboard, nach einer Minute geht es zurück.
+- **Anwesenheit und Raumlicht:** Niemand da – es dimmt, schaltet ab (Fully) oder zeigt eine ruhige Seite; ein
+  Lux-Sensor stellt die Helligkeit weich nach. Momente wecken es immer.
+- **„Warum diese Seite?“** im Schnellmenü – und je Gerät in der Ansicht *Zustand* im Studio.
+- **Ruhig, wenn HA weg ist:** Die letzten Werte bleiben, leicht ausgegraut, mit kleinem Hinweis statt leerer Kacheln.
+- **Nachtmodus** mit gedimmter, wandernder Uhr. **Bedienmodus:** Tippen holt das HA-Dashboard, nach einer Minute geht es zurück (in der Fernansicht
+  zeigt das erste Tippen die Kacheln).
 - **Steuerbar aus Home Assistant:** Jedes Display ist ein Gerät mit *Seite*, *Pause*, *Nächste Seite*, *Neu laden* und
   *Verbunden* – ideal für Automationen („Auto kommt heim → Seite Energie“).
 - **Läuft von selbst weiter:** Verliert ein Display die Verbindung, hängt es oder wird der Speicher knapp, lädt
@@ -290,7 +354,8 @@ Die vollständige Liste mit allen Optionen steht unter [Widgets](#widgets).
   Studio zeigt jedes Gerät: online, Version, Akku, Speicher, Neustarts und die letzten Fehler.
 - **In Sekunden verbunden:** QR-Code scannen oder den Code, den ein neues Tablet anzeigt, im Studio eingeben – ohne
   Tippen am Tablet.
-- **Lesbar von weit weg:** Fernseiten mit einer einzigen, riesigen Information.
+- **Lesbar von weit weg:** Wetter, Wäsche, Tagesvorschau und Energie sagen quer durch den Raum eine große Sache; ein
+  Tippen zeigt 45 Sekunden die Kacheln, das nächste öffnet dein Dashboard. Dazu Fernseiten mit einer einzigen Information.
 - **Vier Sprachen:** Deutsch, Englisch, Niederländisch, Französisch – Oberfläche, Studio und KI-Zusammenfassung.
 - Alles wird **in Home Assistant gespeichert** und ist Teil jedes Backups.
 
@@ -455,24 +520,28 @@ events:
 | `infoline` | `items: [{type: weather/calendar/entity/text, …}]` |
 | `camera` | `entity` oder `url` (Webcam), `mode` (live/snapshot), `refresh`, `title`, `text`, `radius` |
 | `agenda` | `calendars`, `days`, `max`, `location` |
+| `important` | Das eine, was gerade zählt, das Dringendste zuerst: `max` (Zeilen), `calm` (Text, wenn nichts ansteht), `danger`, `warning`, `window`, `lock`, `waste`, `event`, `done`, `running`, `rain` (jeweils `false` = aus), `weather`, `calendars`, `exclude` |
+| `headline` | `text` (darf Jinja enthalten), `subtitle`, `size: huge`, `accent`, `icon` |
 | `today` | `calendars`, `weather` – Termine, Wetter und Müll des Tages |
 | `waste` | `bins: [{name, entity, color, out}]`, `max`, `highlight` (Tage) |
 | `activity` | `variant: list` (Standard: eine Zeile), `entities`, `exclude`, `max`, `within` (Minuten) |
+| `notifications` | Die Mitteilungszentrale als Widget: `max`, `photo: false` (kein großes Bild), `label` |
 | `warnings` | Offene Warnungen mit Überschrift, Stufe, Zeitraum, Absender und Beschreibung – NINA (alte und neue Integration) und DWD, dieselbe Meldung nur einmal: `entities` (leer = automatisch gefunden), `variant: full` (je Warnung eine Karte mit Beschreibung, Empfehlung, Messwerten, Zeitraum, Absender, betroffenen Gebieten und Warnfarbe), `calm_text` |
 | `list` | `rows: [{name, entity, attribute, icon, format, unit, decimals}]` |
 | `persons` | `persons: [{entity, name, location}]` |
 | `media` | `entities`, `variant: full` (Standard: kompakt), `show_paused` |
 | `appliances` | `items: [{name, running, icon, power, progress, end, cost, program}]`, `variant: cards` (animierte Karte je laufendem Gerät), `empty_text` |
 | `price` | `entity`, `home` (Tibber), `window` (günstigste Stunden), `tomorrow`, `note` |
-| `power` | `production: [{name, entity}]`, `consumption`, `consumption_first`, `forecast`, `forecast_remaining`, `extra`, `extra_name` |
+| `power` | `production: [{name, entity}]`, `consumption`, `consumption_first`, `forecast`, `forecast_remaining`, `extra`, `extra_name`, `battery_soc` (Hausakku in %), `picture: false` (ohne Solarhaus) |
+| `energyflow` | Energiefluss live zwischen Sonne, Netz, Akku, Haus und Auto: `solar`, `grid`, `battery`, `home`, `car` (Leistungssensoren in W), `grid_invert`, `battery_invert`, `battery_soc`, `label` |
 | `consumers` | `count`, `devices`, `exclude` |
 | `balance` | `switch_hour`, `period: week` (Wochenrückblick), `profile: {entity, solar}` (Stundenverlauf), `compare` (Vergleich mit dem Durchschnitt), `groups` (YAML) |
 | `batteries` | `part`, `devices`, `threshold`, `max`, `exclude` |
-| `car` | `name`, `battery`, `range`, `location`, `charging`, `plugged`, `charger_power`, `time_full`, `lock`, `limit`, `inside_temp` |
-| `vacuum` | `vacuums: [{entity, name, battery, room, map}]` |
+| `car` | `name`, `battery`, `range`, `location`, `charging`, `plugged`, `charger_power`, `time_full`, `lock`, `limit`, `inside_temp`, `driving` (Sensor, Gang oder Tempo), `climate`, `door`, `trunk`, `hood`, `color` (Lack), `image` (dein eigenes Auto, am besten freigestellt; endet der Dateiname auf `-360-8x10`, ist es ein Bogen aus 8 × 10 Einzelbildern und das Auto dreht sich), `image_charging` (zweites Bild oder Nummer des Einzelbilds beim Laden), `plug_at` (Ladeanschluss im Bild, z. B. `57, 59` = Prozent von links und oben) |
+| `vacuum` | `vacuums: [{entity, name, battery, room, map}]` – `vacuum` oder `lawn_mower` |
 | `covers` | `covers: [{entity, name, invert}]`, `only_open` |
 | `pet` | `name`, `visits`, `unit`, `days`, `icon` |
-| `job` | `title`, `progress`, `remaining`, `end`, `layer`, `layers`, `status`, `temps` (z. B. 3D-Drucker) |
+| `job` | `title`, `progress`, `remaining`, `end`, `layer`, `layers`, `status`, `temps` (z. B. 3D-Drucker), `picture` (`printer` oder `false`; Standard: gezeichnet, wenn `layers` gesetzt ist) |
 | `qr` | `ssid`, `password`, `encryption`, `hidden`, `show_password`, `hint` oder `image` |
 | `news` | `variant` (`list`/`ticker`, Standard: Großbild), `feeds`, `interval`, `max`, `speed` |
 | `newsvideo` | Die neueste *tagesschau in 100 Sekunden*, stumm und in Dauerschleife, daneben oder darunter die aktuellen Schlagzeilen (auf E-Ink nur das Vorschaubild). Nur für den privaten, nicht-kommerziellen Gebrauch, wie es die tagesschau erlaubt (höchstens 60 Abrufe pro Stunde – die Video-Prüfung braucht 4, alle 15 Minuten): `headlines` (false = nur Video), `layout` (`below`, oder `fullscreen` – nur Video, bis an die Ränder), `until_end` (nächste Seite erst nach dem Video, höchstens 5 Minuten), `feeds`, `max`, `label` |
@@ -480,7 +549,7 @@ events:
 | `summary` | `style: card` (Standard: ohne Rahmen), `size` |
 | `timer` | `entities` (timer.*, leer = alle), `presets` („5, 10, 15“ Minuten), `target`, `show_idle` |
 | `board` | `entities` (input_text/text, leer = Namen mit „pinnwand“, „nachricht“, „notiz“), `expire_hours`, `size`, `empty_text` |
-| `countdown` | `items: [{name, date \| entity, icon}]` (input_datetime, Zeitstempel-Sensor, Kalender), `max`, `show_past` |
+| `countdown` | `items: [{name, date \| entity, icon, start}]` (input_datetime, Zeitstempel-Sensor, Kalender; `start` = erster Tag des Balkens), `max`, `show_past`, `pictograms`, `progress` (`false` = aus) |
 | `departures` | `entities` (ÖPNV-Sensoren, leer = automatisch), `lines`, `walk` (Minuten), `max`, `show_platform`, `attribute` |
 | `doorlog` | Wer war an der Tür: die letzten Klingel- und Kamera-Momente mit Standbild (HA merkt sich 20, unter `/config/ambiframe/snapshots`): `max` |
 | `map` | Personen und Fahrzeuge auf einer Karte, die sich selbst einpasst (wer am selben Ort ist, erscheint als Avatar-Stapel): `entities` (person.*, device_tracker.*; leer = alle mit Standort), `exclude` (nie zeigen), `away_only` (nur wer unterwegs ist), `tags` (full/name/none), `routes` (Reisezeit-Sensoren – ihre Strecke wird eingezeichnet; Start- und Zieladresse gehen dafür einmal an Nominatim und OSRM von OpenStreetMap, ein unbekannter Start wird `zone.home`), `zone`, `max_zoom`, `map` (auto/light/dark/osm) |

@@ -22,6 +22,24 @@ SERVICE_GET_CONFIG = "get_config"
 SERVICE_GENERATE_SUMMARY = "generate_summary"
 SERVICE_SHOW_ON_TV = "show_on_tv"
 SERVICE_STOP_ON_TV = "stop_on_tv"
+SERVICE_NOTIFY = "notify"
+
+NOTIFY_SCHEMA = vol.Schema(
+    {
+        vol.Required("message"): cv.string,
+        vol.Optional("title"): cv.string,
+        # IDs der Displays; fehlt = alle
+        vol.Optional("displays"): vol.All(cv.ensure_list, [cv.string]),
+        # Bild: Link (https://…, /local/…) oder Kamera-Entität
+        vol.Optional("image"): cv.string,
+        vol.Optional("icon"): cv.icon,
+        vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(min=5, max=3600)),
+        vol.Optional("sound"): cv.string,
+        vol.Optional("layout"): vol.In(["card", "headline"]),
+        vol.Optional("target"): vol.In(["all", "present", "wave"]),
+        vol.Optional("at_night"): cv.boolean,
+    }
+)
 
 SHOW_ON_TV_SCHEMA = vol.Schema(
     {
@@ -130,6 +148,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
         """Wiedergabe von Ambiframe auf dem Fernseher beenden."""
         await _store().airplay.async_stop(call.data["entity_id"])
 
+    async def notify(call: ServiceCall) -> ServiceResponse:
+        store = _store()
+        data = dict(call.data)
+        displays = data.pop("displays", None)
+        known = {d["id"] for d in store.config.get("displays", [])}
+        if unknown := [d for d in displays or [] if d not in known]:
+            raise ServiceValidationError(f"Display gibt es nicht: {', '.join(unknown)}")
+        msg_id = store.hub.message(displays, data.pop("message"), data.pop("title", None), **data)
+        return {"id": msg_id}
+
+    hass.services.async_register(DOMAIN, SERVICE_NOTIFY, notify, schema=NOTIFY_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
     hass.services.async_register(DOMAIN, SERVICE_IMPORT_CONFIG, import_config, schema=IMPORT_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STOP_ON_TV, stop_on_tv, schema=STOP_ON_TV_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_SHOW_ON_TV, show_on_tv, schema=SHOW_ON_TV_SCHEMA)

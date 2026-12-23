@@ -1,14 +1,15 @@
 // Weitere Widgets: Timer, Pinnwand, Countdown, Abfahrten, Wetterradar, Sonne & Mond, Pollen & Luft.
 // Alle finden passende Entitäten selbst, lassen sich aber vollständig einstellen. Die Rechenlogik (Mondphase,
 // Sonnenzeiten, Abfahrten lesen, Stufen für Pollen/Luft) steht als eigene Funktionen darunter – sie ist getestet.
-import { locale, t } from "../i18n";
+import { lang, locale, t } from "../i18n";
 import { css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { iconSvg } from "../icons";
 import { widgetStyles } from "../styles";
 import type { Hass, HassEntity } from "../types";
-import { ago, dayDiff, fmtTime, nameOf, parseDate, stateOf } from "../util";
+import { ago, dayDiff, fmtDate, fmtTime, nameOf, parseDate, stateOf } from "../util";
 import { AfWidget, define } from "./base";
 import "./clocks";
+import { pictogram } from "./pictograms";
 
 /* ───────── Gemeinsame Helfer ───────── */
 
@@ -191,7 +192,7 @@ class AfTimer extends AfWidget {
             (r) => html`<div class="row ${r.left === null ? "idle" : r.s!.state}">
               ${iconSvg("timer")}
               <span class="name">${nameOf(this.hass, r.id)}</span>
-              <span class="left display num">${r.left === null ? t("bereit") : mmss(r.left)}</span>
+              <span class="left display num tick">${r.left === null ? t("bereit") : mmss(r.left)}</span>
               ${r.left === null
                 ? nothing
                 : html`<button class="ctl" title=${r.s!.state === "active" ? t("Anhalten") : t("Weiter")} @click=${(e: Event) => this.act(e, r.s!.state === "active" ? "pause" : "start", r.id)}>
@@ -303,8 +304,19 @@ export const countdownText = (days: number): string => {
 };
 
 /**
- * Countdown: Tage bis zu Ereignissen. Optionen: items [{name, date | entity, icon}] (Datum, input_datetime, Zeitstempel,
- * Kalender = nächster Termin), show_past, max, label. Ein einzelner Eintrag wird groß gezeigt.
+ * Wie weit der Weg zum Ereignis geschafft ist (0–1). Mit Start genau; ohne Start aus der Nähe geschätzt: ein Jahr = leer,
+ * heute = voll, logarithmisch – so läuft der Balken nie rückwärts und die letzten Wochen sind gut zu unterscheiden.
+ */
+export const countdownProgress = (days: number, target: Date, start?: Date | null, now = Date.now()): number => {
+  const span = start ? target.getTime() - start.getTime() : 0;
+  const p = days <= 0 ? 1 : span > 0 ? (now - start!.getTime()) / span : 1 - Math.log(1 + days) / Math.log(366);
+  return Math.min(1, Math.max(0, p));
+};
+
+/**
+ * Countdown: Tage bis zu Ereignissen. Optionen: items [{name, date | entity, icon, start}] (Datum, input_datetime,
+ * Zeitstempel, Kalender = nächster Termin), show_past, max, label, progress und pictograms (beide an, false = aus).
+ * Das nächste Ereignis steht groß, sobald Platz ist – dieselben Bausteine, nur anders angeordnet.
  */
 class AfCountdown extends AfWidget {
   static styles = [
@@ -313,49 +325,234 @@ class AfCountdown extends AfWidget {
       :host {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 14px;
+      }
+      .body {
+        flex: 1;
+        min-height: 0;
         container-type: size;
       }
-      .one {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
+      .list {
+        height: 100cqh;
+        display: grid;
+        grid-template-rows: repeat(var(--n), minmax(0, 1fr));
+        --rh: calc(100cqh / var(--n));
+        --rw: 100cqw;
       }
-      .one .n {
-        font-size: min(46cqh, 200px);
-        line-height: 0.95;
+      .ev {
+        /* Maß einer Zeile: aus Höhe und Breite, damit nichts überläuft */
+        --u: clamp(15px, min(calc(var(--rh) * 0.2), calc(var(--rw) * 0.05)), 38px);
+        min-width: 0;
+        min-height: 0;
+        display: grid;
+        grid-template: "pic txt num" auto "pic bar bar" auto / auto minmax(0, 1fr) auto;
+        align-content: center;
+        align-items: center;
+        column-gap: calc(var(--u) * 0.9);
+        row-gap: calc(var(--u) * 0.4);
+        font-size: calc(var(--u) * var(--af-fs, 1));
       }
-      .one .unit {
-        font-size: calc(26px * var(--af-fs, 1));
-        color: var(--af-ink-2);
-        margin-top: 8px;
+      .ev + .ev {
+        border-top: 1px solid var(--af-line);
       }
-      .one .what {
-        font-size: calc(30px * var(--af-fs, 1));
-        margin-top: 6px;
+      .pic {
+        grid-area: pic;
+        display: grid;
+        place-items: center;
+        width: min(calc(var(--u) * 3), calc(var(--rh) * 0.86));
+        height: min(calc(var(--u) * 3), calc(var(--rh) * 0.86));
+        font-size: calc(var(--u) * 2.4);
+        color: var(--af-ink);
       }
-      .row {
-        display: flex;
-        align-items: baseline;
-        gap: 14px;
-        padding: calc(10px * var(--af-dense, 1)) 0;
-        border-bottom: 1px solid var(--af-line);
-        font-size: calc(22px * var(--af-fs, 1));
+      .picto {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
       }
-      .row:last-of-type {
-        border-bottom: 0;
+      .picto .f {
+        fill: color-mix(in srgb, var(--af-accent) 22%, transparent);
       }
-      .row .what {
-        flex: 1;
+      .picto .a {
+        stroke: var(--af-accent);
+      }
+      .picto .s {
+        fill: var(--af-accent);
+        stroke-width: 1;
+      }
+      .txt {
+        grid-area: txt;
         min-width: 0;
       }
-      .row .when {
-        color: var(--af-accent);
+      .name,
+      .date {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        line-height: 1.25;
+      }
+      .date {
+        font-size: 0.7em;
+        color: var(--af-ink-2);
+      }
+      .num {
+        grid-area: num;
+        white-space: nowrap;
+        line-height: 1;
+      }
+      .n {
+        font-size: 1.7em;
+      }
+      .n.word {
+        font-size: 1.2em;
+        color: var(--af-accent-text);
+      }
+      .unit {
+        font-size: 0.66em;
+        color: var(--af-ink-2);
+        margin-left: 0.35em;
+      }
+      .bar {
+        grid-area: bar;
+        height: var(--af-bar-h, 8px);
+        border-radius: var(--af-bar-radius, 4px);
+        background: color-mix(in srgb, var(--af-ink) 13%, transparent);
+        -webkit-mask-image: var(--af-bar-mask, none);
+        mask-image: var(--af-bar-mask, none);
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--af-bar-fill, linear-gradient(90deg, color-mix(in srgb, var(--af-accent) 45%, transparent), var(--af-accent)));
       }
       .calm {
         font-size: calc(20px * var(--af-fs, 1));
         color: var(--af-ink-3);
+      }
+      /* Flache Kacheln: nur Name und Balken, höchstens drei Ereignisse */
+      @container (max-height: 130px) {
+        .ev + .ev .date,
+        .ev:has(+ .ev) .date,
+        .ev:nth-child(n + 4) {
+          display: none;
+        }
+      }
+
+      .weeks {
+        display: none;
+      }
+      /* Ein einzelnes Ereignis steht schon in kleinen Kacheln groß */
+      @container (min-height: 100px) {
+        .solo .one {
+          --u: clamp(14px, min(calc(100cqh * 0.12), 5cqw), 54px);
+          grid-template: "num pic" auto "txt pic" auto "bar bar" auto / minmax(0, 1fr) auto;
+          row-gap: calc(var(--u) * 0.6);
+        }
+        .solo .one .pic {
+          width: calc(var(--u) * 6.4);
+          height: calc(var(--u) * 6.4);
+          font-size: calc(var(--u) * 5);
+        }
+        .solo .one .n {
+          font-size: 4.2em;
+          line-height: 0.95;
+        }
+        .solo .one .n.word {
+          font-size: 3em;
+        }
+        .solo .one .unit {
+          font-size: 1.1em;
+        }
+        .solo .one .name {
+          font-size: 1.35em;
+        }
+        .solo .one .date {
+          font-size: 0.85em;
+        }
+        .solo .one .bar {
+          height: calc(var(--af-bar-h, 8px) * 1.5);
+        }
+      }
+      @container (max-height: 170px) {
+        .solo .date {
+          display: none;
+        }
+      }
+
+      /* Genug Platz: das nächste Ereignis als Bühne – oben, in breiten Kacheln links */
+      @container (min-height: 300px) {
+        .list {
+          grid-template-rows: minmax(0, 2fr) repeat(calc(var(--n) - 1), minmax(0, 1fr));
+          --rh: calc(100cqh / (var(--n) + 1));
+          --hh: calc(var(--rh) * 2);
+          --hw: 100cqw;
+        }
+        .list.solo {
+          grid-template-rows: minmax(0, 1fr);
+          --hh: 100cqh;
+        }
+        .weeks {
+          display: inline;
+        }
+        .one {
+          --u: clamp(16px, min(calc(var(--hh) * 0.085), calc(var(--hw) * 0.05)), 54px);
+          grid-template: "num pic" auto "txt pic" auto "bar bar" auto / minmax(0, 1fr) auto;
+          row-gap: calc(var(--u) * 0.6);
+        }
+        .one .pic {
+          width: calc(var(--u) * 6.4);
+          height: calc(var(--u) * 6.4);
+          font-size: calc(var(--u) * 5);
+        }
+        .one .n {
+          font-size: 4.2em;
+          line-height: 0.95;
+        }
+        .one .n.word {
+          font-size: 3em;
+        }
+        .one .unit {
+          font-size: 1.1em;
+        }
+        .one .name {
+          font-size: 1.35em;
+        }
+        .one .date {
+          font-size: 0.85em;
+        }
+        .one .bar {
+          height: calc(var(--af-bar-h, 8px) * 1.5);
+        }
+      }
+      @container (min-width: 700px) and (min-height: 300px) {
+        .list:not(.solo) {
+          grid-template: repeat(calc(var(--n) - 1), minmax(0, 1fr)) / minmax(0, 0.8fr) minmax(0, 1fr);
+          column-gap: 5cqw;
+          --rh: min(calc(100cqh / (var(--n) - 1)), 190px);
+          --rw: 52cqw;
+          --hh: 100cqh;
+          --hw: 42cqw;
+        }
+        .list:not(.solo) .one {
+          --u: clamp(16px, min(calc(100cqh * 0.055), calc(var(--hw) * 0.075)), 44px);
+          grid-row: 1 / -1;
+          grid-template: "pic" auto "num" auto "txt" auto "bar" auto / minmax(0, 1fr);
+        }
+        .list:not(.solo) .one .pic {
+          width: calc(var(--u) * 7.6);
+          height: calc(var(--u) * 7.6);
+          margin-left: calc(var(--u) * -0.6);
+        }
+        .list:not(.solo) .one .name {
+          white-space: normal;
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+        }
+        .ev.one + .ev {
+          border-top: 0;
+        }
       }
     `,
   ];
@@ -365,25 +562,35 @@ class AfCountdown extends AfWidget {
   }
 
   render() {
-    const items = ((this.options.items ?? []) as { name?: string; date?: string; entity?: string; icon?: string }[])
+    const items = ((this.options.items ?? []) as { name?: string; date?: string; entity?: string; icon?: string; start?: string }[])
       .map((i) => {
         const d = targetDate(this.hass, i);
-        return d ? { ...i, days: dayDiff(d), name: i.name || (i.entity ? nameOf(this.hass, i.entity) : "") } : null;
+        return d ? { ...i, d, days: dayDiff(d), name: i.name || (i.entity ? nameOf(this.hass, i.entity) : "") } : null;
       })
       .filter((i): i is NonNullable<typeof i> => !!i && (i.days >= 0 || !!this.options.show_past))
       .sort((a, b) => a.days - b.days)
       .slice(0, Number(this.options.max ?? 5));
     if (!items.length) return html`${label(this.options, t("Countdown"))}<div class="calm">${t("Nichts geplant")}</div>`;
-    if (items.length === 1) {
-      const i = items[0];
-      return html`${label(this.options, t("Countdown"))}
-        <div class="one">
-          ${i.days > 1 ? html`<div class="n display num">${i.days}</div><div class="unit">${t("Tage bis")}</div>` : html`<div class="n display">${countdownText(i.days)}</div>`}
-          <div class="what">${i.icon ? iconSvg(i.icon) : nothing} ${i.name}</div>
-        </div>`;
-    }
+    // groß steht das nächste kommende Ereignis, nicht ein vergangenes
+    const first = Math.max(0, items.findIndex((i) => i.days >= 0));
+    items.unshift(...items.splice(first, 1));
     return html`${label(this.options, t("Countdown"))}
-      ${items.map((i) => html`<div class="row"><span class="what">${i.icon ? iconSvg(i.icon) : nothing} ${i.name}</span><span class="when num">${countdownText(i.days)}</span></div>`)}`;
+      <div class="body">
+        <div class="list ${items.length === 1 ? "solo" : ""}" style="--n:${items.length}">${items.map((i, n) => this.event(i, !n))}</div>
+      </div>`;
+  }
+
+  private event(i: { name: string; icon?: string; start?: string; d: Date; days: number }, big: boolean) {
+    const p = countdownProgress(i.days, i.d, i.start ? targetDate(undefined, { date: i.start }) : null);
+    return html`<div class="ev ${big ? "one" : ""}">
+      ${this.options.pictograms === false ? nothing : html`<span class="pic">${pictogram(i.icon, i.name, big ? i.days : undefined)}</span>`}
+      <div class="num">${i.days > 1 ? html`<span class="n display">${i.days}</span><span class="unit">${lang() === "de" ? t("Tage") : t("Tage").toLowerCase()}</span>` : html`<span class="n display word">${countdownText(i.days)}</span>`}</div>
+      <div class="txt">
+        <div class="name">${i.name}</div>
+        <div class="date">${fmtDate(i.d)}${i.days >= 21 && big ? html`<span class="weeks"> · ${countdownText(i.days)}</span>` : nothing}</div>
+      </div>
+      ${this.options.progress === false ? nothing : html`<div class="bar" role="progressbar" aria-label=${i.name} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(p * 100)}><i style="width:${(p * 100).toFixed(1)}%"></i></div>`}
+    </div>`;
   }
 }
 
@@ -454,12 +661,17 @@ export const readDepartures = (s: HassEntity | undefined, attribute?: string, no
  * lines (nur diese Linien, „S1, 42“), max (6), walk (Minuten Fußweg: frühere ausblenden), show_platform, label.
  */
 class AfDepartures extends AfWidget {
+  protected dropRows = true;
+
   static styles = [
     widgetStyles,
     css`
       :host {
         display: flex;
         flex-direction: column;
+      }
+      .label {
+        margin-bottom: 8px;
       }
       .row {
         display: flex;
@@ -477,12 +689,10 @@ class AfDepartures extends AfWidget {
         text-align: center;
         padding: 3px 10px;
         border-radius: 8px;
-        background: var(--af-accent);
-        color: var(--af-on-accent, var(--af-bg, #000));
+        background: color-mix(in srgb, var(--af-accent) 18%, transparent);
+        color: var(--af-accent-text);
         font-weight: 600;
         font-size: 0.85em;
-        /* Linie ist ein Name (S1, RE5) – ganz in der Textschrift, ohne Ziffern der Titelschrift */
-        font-family: var(--af-sans-plain, var(--af-sans));
       }
       .dest {
         flex: 1;
@@ -821,8 +1031,11 @@ export const moonPhase = (d: Date): { phase: number; lit: number; name: string; 
   const age = (((d.getTime() / 864e5 - ref) % synodic) + synodic) % synodic;
   const phase = age / synodic;
   const lit = (1 - Math.cos(2 * Math.PI * phase)) / 2;
-  const name = MOON[Math.round(phase * 8) % 8];
   const toFull = ((0.5 - phase + 1) % 1) * synodic;
+  // „Vollmond“ nur am Tag selbst – ein, zwei Tage daneben sieht er schon voll aus, das Datum daneben sagt aber etwas anderes
+  const full = new Date(d.getTime() + (0.5 - phase) * synodic * 864e5);
+  const step = Math.round(phase * 8) % 8;
+  const name = step === 4 && full.toDateString() !== d.toDateString() ? (phase < 0.5 ? "Zunehmend, fast voll" : "Abnehmend, noch fast voll") : MOON[step];
   return { phase, lit, name, next_full: new Date(d.getTime() + toFull * 864e5) };
 };
 
@@ -1004,12 +1217,17 @@ const AIR_LEVELS = ["gut", "mäßig", "schlecht", "sehr schlecht"];
  * Optionen: entities [{entity, name, kind, scale}] (leer = automatisch), only_elevated (nur ab „gering“/„mäßig“), max, label.
  */
 class AfAir extends AfWidget {
+  protected dropRows = true;
+
   static styles = [
     widgetStyles,
     css`
       :host {
         display: flex;
         flex-direction: column;
+      }
+      .label {
+        margin-bottom: 8px;
       }
       .row {
         display: flex;

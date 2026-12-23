@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Studio: YAML, eigene Stile, Hinweise „Zeigen“, Rückgängig-Schritte, Tastenkürzel
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { dump } from "js-yaml";
 
 if (typeof globalThis.localStorage === "undefined") {
@@ -42,6 +42,9 @@ const mount = async () => {
   return { el, saved };
 };
 
+// Der erste Test lädt das ganze Studio – unter Last dauert das länger als 5 s
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("Studio: YAML", () => {
   it("übernimmt gültiges YAML in den Entwurf, ohne zu speichern", async () => {
     const { el, saved } = await mount();
@@ -50,7 +53,7 @@ describe("Studio: YAML", () => {
     el.openDisplay("__all");
     el.step = "technik";
     await el.updateComplete;
-    const btn = [...el.shadowRoot!.querySelectorAll("button")].find((b: HTMLButtonElement) => b.textContent!.includes("In den Editor übernehmen")) as HTMLButtonElement;
+    const btn = [...el.shadowRoot!.querySelectorAll("button")].find((b: HTMLButtonElement) => b.textContent!.includes("In den Entwurf übernehmen")) as HTMLButtonElement;
     btn.click();
     expect(el.draft.design.theme).toBe("editorial");
     expect(el.dirty).toBe(true);
@@ -65,7 +68,7 @@ describe("Studio: YAML", () => {
     el.openDisplay("__all");
     el.step = "technik";
     await el.updateComplete;
-    ([...el.shadowRoot!.querySelectorAll("button")].find((b: HTMLButtonElement) => b.textContent!.includes("In den Editor übernehmen")) as HTMLButtonElement).click();
+    ([...el.shadowRoot!.querySelectorAll("button")].find((b: HTMLButtonElement) => b.textContent!.includes("In den Entwurf übernehmen")) as HTMLButtonElement).click();
     expect(JSON.stringify(el.draft)).toBe(before);
     expect(el.note.kind).toBe("error");
   });
@@ -118,6 +121,31 @@ describe("Studio: eigene Stile", () => {
     ([...el.shadowRoot!.querySelectorAll("button")].find((b: HTMLButtonElement) => b.textContent!.trim() === "Anwenden") as HTMLButtonElement).click();
     expect(el.draft.design.theme).toBe("artdeco");
     expect(el.draft.design.presets).toHaveLength(1); // Anwenden löscht die gespeicherten Stile nicht
+  });
+
+  it("Variante mit eigenem Akzent, und auf einem Display gilt Anwenden nur dort", async () => {
+    const { el } = await mount();
+    el.mutate((c: any) => (c.design.theme = "artdeco"));
+    el.openDisplay("__all");
+    el.step = "aussehen";
+    el.variantAccent = "#336699";
+    el.presetName = "Blau";
+    await el.updateComplete;
+    const btn = (text: string) => [...el.shadowRoot!.querySelectorAll("button")].find((b: HTMLButtonElement) => b.textContent!.trim() === text) as HTMLButtonElement;
+    btn("Variante anlegen").click();
+    expect(el.draft.design.presets[0]).toMatchObject({ name: "Blau", design: { theme: "artdeco", accent: "#336699" } });
+    expect(el.draft.design.accent).toBe("#336699");
+    el.mutate((c: any) => {
+      c.design.theme = "ruhig";
+      delete c.design.accent;
+    });
+    el.openDisplay("kueche");
+    el.step = "aussehen";
+    await el.updateComplete;
+    btn("Hier anwenden").click();
+    const d = el.draft.displays[0];
+    expect([d.theme, d.design.accent]).toEqual(["artdeco", "#336699"]);
+    expect([el.draft.design.theme, el.draft.design.accent]).toEqual(["ruhig", undefined]);
   });
 });
 
@@ -314,14 +342,14 @@ describe("Studio: Einstellung suchen", () => {
     expect(hits.length).toBeGreaterThan(0);
     // beide Laufband-Tempos – und das Tempo der Animation unter „Aussehen“ ebenso
     expect(hits.filter((h: { step: string }) => h.step === "laufband").map((h: { key: string }) => h.key).sort()).toEqual(["design.home_ticker_speed", "design.news_band.speed"]);
-    el.settingQuery = "Bewegung"; // Feinschliff unter „Aussehen“ – liegt in einer zugeklappten Gruppe
-    const motion = el.settingMatches().find((h: { step: string }) => h.step === "aussehen");
+    el.settingQuery = "Bewegung"; // alles, was sich bewegt, steht im Reiter „Bewegung“ – in einer zugeklappten Gruppe
+    const motion = el.settingMatches().find((h: { step: string }) => h.step === "bewegung");
     expect(motion).toBeDefined();
     el.goToSetting(motion);
     await el.updateComplete;
-    expect(el.step).toBe("aussehen");
+    expect(el.step).toBe("bewegung");
     // die Gruppe mit der Einstellung steht offen; „Erweitert“ nur, wenn die Einstellung selbst erweitert ist
-    expect([...el.openFolds].some((f: string) => f.startsWith("look:"))).toBe(true);
+    expect([...el.openFolds].some((f: string) => f.startsWith("look:") || f.startsWith("move:"))).toBe(true);
     expect(el.advanced).toBe(motion.advanced);
     expect(el.findKey).toBe(motion.key);
     expect(el.settingQuery).toBe("");
@@ -415,9 +443,9 @@ describe("Studio: iPad-Dashboard anlegen", () => {
     el.openDisplay("flur_oben");
     el.step = "ort";
     await el.updateComplete;
-    await vi.waitFor(() => expect(el.ipad?.state).toBe("missing"));
-    await el.updateComplete;
-    expect(button()!.disabled).toBe(true);
+    // Verbinden (QR-Code, iPad-Dashboard) erst, wenn Home Assistant das Display kennt
+    expect(button()).toBeNull();
+    expect(el.shadowRoot!.querySelector(".howto")).toBeNull();
     expect(el.ipadUrl("flur_oben")).toBe("ambiframe-flur-oben");
   });
 
@@ -446,4 +474,183 @@ describe("Studio: iPad-Dashboard anlegen", () => {
     box.dispatchEvent(new Event("change"));
     expect("card_reload" in el.draft.displays[0]).toBe(false);
   });
+});
+
+describe("Studio: fertige Schriften", () => {
+  it("setzt nur die vorhandenen Schrift-Felder und lässt sich zurücknehmen", async () => {
+    const { el } = await mount();
+    el.openDisplay("__all");
+    el.step = "aussehen";
+    el.openFolds.add("look:type");
+    el.requestUpdate();
+    await el.updateComplete;
+    const chip = (name: string) => [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.chip")].find((b) => b.textContent!.trim() === name)!;
+    chip("Klassisch").click();
+    await el.updateComplete;
+    expect(el.draft.design.fonts).toEqual({ display: "fraunces", text: "fraunces" });
+    expect(chip("Klassisch").classList.contains("on")).toBe(true);
+    chip("Schrift des Stils").click();
+    await el.updateComplete;
+    expect(el.draft.design.fonts).toBeUndefined();
+  });
+});
+
+describe("Studio: Vorschau „Nacht“", () => {
+  it("zeigt ohne eigene Nachtseite die eingebaute Nachtseite, sonst die eigene", async () => {
+    const { el } = await mount();
+    el.openDisplay("kueche");
+    expect(el.currentPage()).toBe("a");
+    el.previewMode = "night";
+    expect(el.currentPage()).toBe("__nacht");
+    el.draft.displays[0].night = { page: "a" };
+    expect(el.currentPage()).toBe("a");
+    el.remove();
+  });
+});
+
+describe("Studio: ⋯-Menü in Inhalte und Momente", () => {
+  const openMenu = async (el: El, row: Element) => {
+    (row.querySelector('[aria-haspopup="menu"]') as HTMLButtonElement).click();
+    await el.updateComplete;
+    return [...row.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
+  };
+
+  it("Inhalte: Entfernen über das Menü nimmt die Seite aus der Liste, Escape schließt das Menü", async () => {
+    const { el } = await mount();
+    el.openDisplay("kueche");
+    el.step = "inhalte";
+    await el.updateComplete;
+    const row = el.shadowRoot!.querySelector(".playlist li")!;
+    let items = await openMenu(el, row);
+    expect(items.map((b) => b.textContent!.trim())).toEqual(["Nach oben", "Nach unten", "Bedingung …", "Regeln …", "Entfernen"]);
+    expect(items[0].disabled && items[1].disabled).toBe(true); // nur eine Seite
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await el.updateComplete;
+    expect(row.querySelector('[role="menu"]')).toBeNull();
+    items = await openMenu(el, row);
+    items.find((b) => b.textContent!.includes("Entfernen"))!.click();
+    expect(el.draft.displays[0].playlist).toEqual([]);
+    el.remove();
+  });
+
+  it("Momente: Löschen über das Menü entfernt den Moment mit Hinweis zum Zurückholen", async () => {
+    const { el } = await mount();
+    el.openDisplay("kueche");
+    el.step = "momente";
+    await el.updateComplete;
+    const row = el.shadowRoot!.querySelector(".moment .sentence")!;
+    expect(row.querySelector(".kind")!.textContent).toBe("Vollbild");
+    const items = await openMenu(el, row);
+    expect(items.map((b) => b.querySelector("span")!.textContent)).toEqual(["Jetzt auf „Küche“ zeigen", "Teilen", "Löschen"]);
+    items[2].click();
+    expect(el.draft.events).toEqual([]);
+    expect(el.note.text).toContain("zurückholen");
+    el.remove();
+  });
+});
+
+describe("Studio: Moment auf einem echten Display", () => {
+  const item = (el: El, text: string) => [...el.shadowRoot!.querySelectorAll("[role=menuitem]")].find((b: Element) => b.textContent!.includes(text)) as HTMLButtonElement;
+  const open = async (el: El) => {
+    el.openDisplay("__all");
+    el.step = "momente";
+    el.rowMenu = "m:klingel";
+    await el.updateComplete;
+  };
+
+  it("schickt den Entwurf an das Display, aber nur wenn es verbunden ist", async () => {
+    const { el } = await mount();
+    el.status = {};
+    await open(el);
+    expect(item(el, "Jetzt auf „Küche“ zeigen").disabled).toBe(true);
+    el.status = { kueche: { clients: [{ name: "Tablet" }] } };
+    await el.updateComplete;
+    item(el, "Jetzt auf „Küche“ zeigen").click();
+    await vi.waitFor(() => expect(el.note?.kind).toBe("ok"));
+    expect(el.hass.callWS).toHaveBeenCalledWith({ type: "ambiframe/display/test", display_id: "kueche", event: expect.objectContaining({ id: "klingel" }) });
+  });
+
+  it("sagt auf einem alten Server, dass ein Neustart fehlt", async () => {
+    const { el } = await mount();
+    el.hass.callWS = vi.fn().mockRejectedValue({ code: "unknown_command" });
+    await el.showOnDisplay(el.draft.events[0], el.draft.displays[0]);
+    expect(el.note).toMatchObject({ kind: "error", text: expect.stringContaining("Neustart") });
+  });
+
+  it("zeigt, wann ein Moment zuletzt kam", async () => {
+    const { el } = await mount();
+    el.momentLast = { klingel: Date.now() - 5 * 60e3 };
+    await open(el);
+    expect(el.shadowRoot!.textContent).toContain("Zuletzt vor 5 min");
+  });
+});
+
+describe("Studio: Bedienung mit Tastatur und Vorlesen", () => {
+  it("jede Beschriftung im Formular gehört zu ihrem Feld, der Hilfeknopf nicht", async () => {
+    const { el } = await mount();
+    el.openDisplay("kueche");
+    el.step = "ort";
+    await el.updateComplete;
+    let checked = 0;
+    for (const form of el.shadowRoot!.querySelectorAll("af-form") as Iterable<El>) {
+      await form.updateComplete;
+      for (const label of form.shadowRoot!.querySelectorAll(".lbl > label") as Iterable<HTMLLabelElement>) {
+        expect(label.querySelector("button")).toBeNull();
+        const field = label.closest(".field")!;
+        const native = field.querySelector(".ctl")!.querySelector("input, select, textarea");
+        if (!native || field.querySelector("ha-entity-picker, .item")) continue;
+        expect(native.id).toBe(label.htmlFor);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
+    el.remove();
+  });
+
+  it("Pfeiltasten wechseln den Reiter, der Bereich darunter nennt ihn", async () => {
+    const { el } = await mount();
+    el.openDisplay("kueche");
+    await el.updateComplete;
+    const tab = el.shadowRoot!.querySelector(".tablist [aria-selected=true]")!;
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await el.updateComplete;
+    expect(el.step).toBe("aussehen");
+    expect(el.shadowRoot!.querySelector("#tabpanel")!.getAttribute("aria-labelledby")).toBe("tab-aussehen");
+    el.remove();
+  });
+});
+
+describe("Studio: Display hinzufügen", () => {
+  it("Verwerfen stellt den Stand davor wieder her", async () => {
+    const { el } = await mount();
+    const before = JSON.stringify(el.draft);
+    el.addDisplay();
+    await el.updateComplete;
+    expect(el.draft.displays).toHaveLength(2);
+    expect(el.shadowRoot!.querySelector(".bar .save")).toBeNull(); // eine Hauptaktion: „Weiter“
+    el.cancelAdd();
+    expect(JSON.stringify(el.draft)).toBe(before);
+    expect([el.wizard, el.view, el.dirty]).toEqual([false, "overview", false]);
+    el.remove();
+  });
+});
+
+describe("Studio: Momente in Alltagssprache", () => {
+  it("nennt Zustände, wie man sie sagt", async () => {
+    const { el } = await mount();
+    el.hass = { ...el.hass, states: { "sensor.wama": { state: "run", attributes: { friendly_name: "Waschmaschine" } }, "binary_sensor.tuer": { state: "on", attributes: { friendly_name: "Terrassentür", device_class: "door" } } } };
+    const says = (entity: string, to: string) => el.sentence({ id: "x", kind: "info", entity, to }, true);
+    expect(says("sensor.wama", "run")).toBe("Wenn Waschmaschine läuft");
+    expect(says("binary_sensor.tuer", "on")).toBe("Wenn Terrassentür aufgeht");
+    expect(says("binary_sensor.haustuer_klingel", "on")).toBe("Wenn haustuer klingel auslöst");
+    el.remove();
+  });
+});
+
+// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
+afterAll(async () => {
+  document.body.replaceChildren();
+  const display = customElements.get("af-display");
+  if (display) display.prototype.requestUpdate = () => undefined;
+  await new Promise((r) => setTimeout(r, 50));
 });

@@ -1,3 +1,5 @@
+import { BIN_COLORS, binColor } from "../src/icons";
+import { vsTone } from "../src/widgets/extras";
 import { describe, expect, it } from "vitest";
 import { dayAverage, profileFacts, vsAverage } from "../src/widgets/extras";
 
@@ -62,5 +64,20 @@ describe("Warnungen", () => {
     expect(sourceLogo(undefined)).toBeUndefined();
     const hass = { states: { "sensor.dwd": { entity_id: "sensor.dwd", state: "1", attributes: { warning_count: 1, warning_1_headline: "Frost", warning_1_level: 2 } } } } as never;
     expect(warningLines(hass)[0].logo).toContain("dwd_weather_warnings");
+  });
+});
+
+describe("Farbe des Vergleichs", () => {
+  it("mehr Verbrauch warnt, mehr Sonne ist gut", () => {
+    expect([vsTone("up", false), vsTone("down", false), vsTone("up", true), vsTone("down", true), vsTone("same", true)]).toEqual(["up", "down", "down", "up", ""]);
+  });
+});
+
+describe("Farbe der Tonne", () => {
+  it("versteht deutsche, englische, französische und niederländische Namen", () => {
+    for (const n of ["Biotonne", "Organic waste", "GFT"]) expect(binColor(n)).toBe(BIN_COLORS.bio);
+    for (const n of ["Gelber Sack", "Recycling", "Poubelle jaune"]) expect(binColor(n)).toBe(BIN_COLORS.gelb);
+    for (const n of ["Altpapier", "Blue bin (recycling)", "Oud papier"]) expect(binColor(n)).toBe(BIN_COLORS.papier);
+    expect(binColor("Garbage")).toBe(BIN_COLORS.rest);
   });
 });

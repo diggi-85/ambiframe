@@ -8,7 +8,8 @@ import "../src/widgets/energy";
 import "../src/widgets/life";
 import "../src/widgets/news";
 import "../src/widgets/home";
-import { airKindOf, airLevel, countdownText, moonPhase, readDepartures, sunTimes, targetDate, tileOf, timerLeft } from "../src/widgets/plus";
+import { airKindOf, airLevel, countdownProgress, countdownText, moonPhase, readDepartures, sunTimes, targetDate, tileOf, timerLeft } from "../src/widgets/plus";
+import { pictogramOf } from "../src/widgets/pictograms";
 import type { Hass, HassEntity } from "../src/types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -140,6 +141,39 @@ describe("Countdown", () => {
     expect(el.shadowRoot!.querySelector(".one .n")!.textContent!.trim()).toMatch(/^1[01]$/);
     expect(text(el)).toContain("Urlaub");
     expect(text(el)).not.toContain("Vorbei");
+    el.remove();
+  });
+
+  it("Balken: mit Start genau, sonst je näher desto voller – nie rückwärts", () => {
+    const day = (n: number) => new Date(2026, 5, 1 + n);
+    expect(countdownProgress(5, day(10), day(0), day(5).getTime())).toBeCloseTo(0.5);
+    expect(countdownProgress(20, day(20), day(5), day(0).getTime())).toBe(0); // beginnt erst noch
+    expect(countdownProgress(0, day(0))).toBe(1);
+    const p = [400, 365, 100, 30, 7, 1].map((d) => countdownProgress(d, day(d)));
+    expect(p[0]).toBe(0);
+    expect([...p].sort((a, b) => a - b)).toEqual(p);
+    expect(countdownProgress(3, day(3), day(9))).toBeGreaterThan(0.5); // Start nach dem Ziel: wie ohne Start
+  });
+
+  it("Piktogramm: gewähltes Icon gewinnt, sonst der Name, unbekannte Icons bleiben sie selbst", () => {
+    expect(pictogramOf("mdi:pine-tree")).toBe("tree");
+    expect(pictogramOf("mdi:cake-variant", "Urlaub")).toBe("cake");
+    expect(pictogramOf(undefined, "Skiurlaub")).toBe("mountain");
+    expect(pictogramOf(undefined, "Mia’s birthday")).toBe("cake");
+    expect(pictogramOf(undefined, "Irgendwas")).toBe("calendar");
+    expect(pictogramOf("mdi:robot-mower", "Urlaub")).toBeUndefined();
+  });
+
+  it("nächstes Ereignis zuerst, vergangene danach; Balken und Piktogramme lassen sich abschalten", async () => {
+    const at = (n: number) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const items = [{ name: "Alt", date: "2020-01-01" }, { name: "Später", date: at(40) }, { name: "Bald", date: at(5) }];
+    const el = await mount("af-countdown", hassOf([]), { items, show_past: true });
+    const q = (s: string) => [...el.shadowRoot!.querySelectorAll(s)];
+    expect(q(".name").map((x) => x.textContent)).toEqual(["Bald", "Alt", "Später"]);
+    expect([q(".picto").length, q(".bar").length]).toEqual([3, 3]);
+    (el as any).options = { items, pictograms: false, progress: false };
+    await (el as any).updateComplete;
+    expect([q(".picto").length, q(".bar").length]).toEqual([0, 0]);
     el.remove();
   });
 });
@@ -772,5 +806,78 @@ describe("Müll-Kalender", () => {
     expect(text(el)).toContain("Graue Tonne und Papier");
     expect(text(el)).not.toContain("Biotonne");
     expect(text(el)).not.toContain("heute Abend");
+  });
+});
+
+describe("Wert fehlt: keine einzelne Einheit", () => {
+  it("Raum ohne Temperatur zeigt nur „–“, mit Wert die Gradzahl", async () => {
+    const el = await mount("af-rooms", hassOf([ent("sensor.bad", "21.5")]), {
+      rooms: [
+        { name: "Bad", temperature: "sensor.bad" },
+        { name: "Büro", temperature: "sensor.fehlt" },
+      ],
+    });
+    const v = [...el.shadowRoot!.querySelectorAll(".v")].map((x) => x.textContent!.trim());
+    expect(v).toEqual(["21,5°", "–"]);
+    el.remove();
+  });
+  it("fmtUnit hängt die Einheit nur an echte Zahlen", async () => {
+    const { fmtUnit } = await import("../src/util");
+    expect(fmtUnit(undefined, 1, "°")).toBe("–");
+    expect(fmtUnit("unavailable", 0, " %")).toBe("–");
+    expect(fmtUnit(0, 0, "°")).toBe("0°");
+  });
+});
+
+describe("Bewegtes Wetter", () => {
+  it("zeichnet je Zustand das passende Bild, Wind macht es böig, unbekannt bleibt ruhig", async () => {
+    const { weatherArt, windKmh } = await import("../src/widgets/weather-art");
+    const { render } = await import("lit");
+    const draw = (cond: string, wind: number | null = null) => {
+      const host = document.createElement("div");
+      render(weatherArt(cond, wind), host);
+      return host.querySelector("svg")!;
+    };
+    expect(draw("rainy").querySelectorAll(".p.drop")).toHaveLength(3);
+    expect(draw("pouring").querySelectorAll(".p.drop")).toHaveLength(5);
+    expect(draw("snowy").querySelectorAll(".p.flake")).toHaveLength(4);
+    expect(draw("lightning-rainy").querySelector(".bolt")).not.toBeNull();
+    expect(draw("windy").querySelectorAll(".gust")).toHaveLength(3);
+    expect(draw("rainy", 40).classList.contains("gusty")).toBe(true);
+    expect(draw("rainy", 10).classList.contains("gusty")).toBe(false);
+    expect(draw("unbekannt").classList.contains("art")).toBe(false);
+    expect(windKmh({ wind_speed: 10, wind_speed_unit: "m/s" })).toBe(36);
+    expect(windKmh({})).toBeNull();
+  });
+});
+
+describe("Platzmangel", () => {
+  it("Abfahrten verlieren ganze Zeilen von unten, ein Timer nie", async () => {
+    const { AfWidget } = await import("../src/widgets/base");
+    const { html } = await import("lit");
+    const make = (tag: string, drop: boolean) => {
+      class Probe extends (AfWidget as unknown as { new (): HTMLElement & { renderRoot: ShadowRoot; updateComplete: Promise<unknown>; fitToBox(): void } }) {
+        dropRows = drop;
+        render() {
+          return html`<div class="row">a</div><div class="row">b</div><div class="row">c</div>`;
+        }
+        get clientHeight() {
+          return 50;
+        }
+        get scrollHeight() {
+          return [...this.renderRoot.querySelectorAll<HTMLElement>(".row")].filter((r) => r.style.display !== "none").length * 25;
+        }
+      }
+      customElements.define(tag, Probe as unknown as CustomElementConstructor);
+      return document.createElement(tag) as InstanceType<typeof Probe>;
+    };
+    for (const [tag, drop, left] of [["x-drop", true, 2], ["x-keep", false, 3]] as const) {
+      const el = make(tag, drop);
+      document.body.appendChild(el);
+      await el.updateComplete;
+      el.fitToBox();
+      expect([...el.renderRoot.querySelectorAll<HTMLElement>(".row")].filter((r) => r.style.display !== "none")).toHaveLength(left);
+      el.remove();
+    }
   });
 });

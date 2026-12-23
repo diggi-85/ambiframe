@@ -1,0 +1,426 @@
+{
+ "design": {
+  "evening": "sun",
+  "mode": "auto",
+  "theme": "signature"
+ },
+ "displays": [
+  {
+   "control": {
+    "dashboard": "/lovelace/0",
+    "enabled": true,
+    "idle": 60
+   },
+   "events": "all",
+   "id": "wohnzimmer",
+   "name": "Wohnzimmer",
+   "night": {
+    "entity": "input_boolean.nachtruhe",
+    "page": "nacht"
+   },
+   "playlist": [
+    {
+     "page": "foto"
+    },
+    {
+     "page": "wetter"
+    },
+    {
+     "page": "foto"
+    },
+    {
+     "page": "zuhause"
+    },
+    {
+     "page": "muell"
+    }
+   ]
+  }
+ ],
+ "events": [
+  {
+   "camera": "camera.haustuer",
+   "enabled": true,
+   "entity": "binary_sensor.haustuer_klingel",
+   "hold_after": 30,
+   "id": "klingel",
+   "kind": "alarm",
+   "max": 120,
+   "name": "Klingel",
+   "title": "Es klingelt",
+   "to": "on",
+   "where": "Haustür"
+  },
+  {
+   "camera": "camera.haustuer",
+   "cooldown": 120,
+   "duration": 30,
+   "enabled": true,
+   "entity": "binary_sensor.haustuer_bewegung",
+   "id": "bewegung",
+   "kind": "live",
+   "name": "Bewegung Haustür",
+   "title": "Bewegung an der Haustür",
+   "to": "on",
+   "where": ""
+  },
+  {
+   "chip": "Wäsche fertig",
+   "enabled": true,
+   "entity": "sensor.waschmaschine_status",
+   "from": "run",
+   "icon": "washer",
+   "id": "waesche",
+   "kind": "info",
+   "name": "Waschmaschine",
+   "title": "Waschmaschine fertig",
+   "to": "finished",
+   "where": ""
+  },
+  {
+   "enabled": true,
+   "entities": [
+    "media_player.wohnzimmer"
+   ],
+   "id": "musik",
+   "kind": "media",
+   "name": "Musik",
+   "style": "card",
+   "title": "",
+   "where": ""
+  }
+ ],
+ "pages": [
+  {
+   "background": {
+    "type": "photo"
+   },
+   "duration": 90,
+   "id": "foto",
+   "name": "Bilderrahmen",
+   "palette": "normal",
+   "show_if": [],
+   "widgets": [
+    {
+     "h": 2,
+     "id": "uhr",
+     "options": {
+      "valign": "end"
+     },
+     "show_if": [],
+     "type": "clock",
+     "w": 6,
+     "x": 0,
+     "y": 4
+    },
+    {
+     "h": 1,
+     "id": "datum",
+     "options": {},
+     "show_if": [],
+     "type": "date",
+     "w": 7,
+     "x": 0,
+     "y": 6
+    },
+    {
+     "h": 1,
+     "id": "zeile",
+     "options": {
+      "items": [
+       {
+        "entity": "weather.home",
+        "type": "weather"
+       },
+       {
+        "days": 2,
+        "entity": "calendar.muell",
+        "type": "calendar"
+       }
+      ]
+     },
+     "show_if": [],
+     "type": "infoline",
+     "w": 8,
+     "x": 0,
+     "y": 7
+    }
+   ]
+  },
+  {
+   "background": {
+    "type": "none"
+   },
+   "duration": 20,
+   "id": "wetter",
+   "name": "Wetter",
+   "palette": "normal",
+   "show_if": [],
+   "widgets": [
+    {
+     "h": 1,
+     "id": "titel",
+     "options": {
+      "style": "label",
+      "text": "Wetter"
+     },
+     "show_if": [],
+     "type": "text",
+     "w": 6,
+     "x": 0,
+     "y": 0
+    },
+    {
+     "h": 1,
+     "id": "uhr",
+     "options": {
+      "align": "end",
+      "size": "small"
+     },
+     "show_if": [],
+     "type": "clock",
+     "w": 3,
+     "x": 9,
+     "y": 0
+    },
+    {
+     "h": 7,
+     "id": "jetzt",
+     "options": {
+      "entity": "weather.home",
+      "variant": "now"
+     },
+     "show_if": [],
+     "type": "weather",
+     "w": 4,
+     "x": 0,
+     "y": 1
+    },
+    {
+     "h": 3,
+     "id": "stunden",
+     "options": {
+      "entity": "weather.home",
+      "hours": 12,
+      "variant": "hourly"
+     },
+     "show_if": [],
+     "type": "weather",
+     "w": 7,
+     "x": 5,
+     "y": 1
+    },
+    {
+     "h": 4,
+     "id": "tage",
+     "options": {
+      "days": 5,
+      "entity": "weather.home",
+      "variant": "daily"
+     },
+     "show_if": [],
+     "type": "weather",
+     "w": 7,
+     "x": 5,
+     "y": 4
+    }
+   ]
+  },
+  {
+   "background": {
+    "type": "none"
+   },
+   "duration": 20,
+   "id": "zuhause",
+   "name": "Zuhause",
+   "palette": "normal",
+   "show_if": [],
+   "widgets": [
+    {
+     "h": 1,
+     "id": "titel",
+     "options": {
+      "style": "label",
+      "text": "Zuhause"
+     },
+     "show_if": [],
+     "type": "text",
+     "w": 6,
+     "x": 0,
+     "y": 0
+    },
+    {
+     "h": 1,
+     "id": "uhr",
+     "options": {
+      "align": "end",
+      "size": "small"
+     },
+     "show_if": [],
+     "type": "clock",
+     "w": 3,
+     "x": 9,
+     "y": 0
+    },
+    {
+     "h": 7,
+     "id": "raeume",
+     "options": {
+      "cold": 16,
+      "rooms": [
+       {
+        "humidity": "sensor.wohnzimmer_luftfeuchte",
+        "name": "Wohnzimmer",
+        "temperature": "sensor.wohnzimmer_temperatur"
+       },
+       {
+        "name": "Küche",
+        "temperature": "sensor.kueche_temperatur",
+        "windows": [
+         "binary_sensor.kueche_fenster"
+        ]
+       },
+       {
+        "name": "Schlafzimmer",
+        "temperature": "sensor.schlafzimmer_temperatur",
+        "windows": [
+         "binary_sensor.schlafzimmer_fenster"
+        ]
+       }
+      ],
+      "warm": 26
+     },
+     "show_if": [],
+     "type": "rooms",
+     "w": 8,
+     "x": 0,
+     "y": 1
+    },
+    {
+     "h": 7,
+     "id": "status",
+     "options": {
+      "appliances": [
+       {
+        "entity": "sensor.waschmaschine_status",
+        "icon": "washer",
+        "name": "Waschmaschine"
+       }
+      ],
+      "lights": "auto",
+      "waste": "calendar.muell",
+      "waste_days": 2,
+      "windows": "auto"
+     },
+     "show_if": [],
+     "type": "status",
+     "w": 4,
+     "x": 8,
+     "y": 1
+    }
+   ]
+  },
+  {
+   "background": {
+    "type": "none"
+   },
+   "duration": 20,
+   "id": "muell",
+   "name": "Müll",
+   "palette": "normal",
+   "show_if": [
+    {
+     "condition": "within_days",
+     "days": 1,
+     "entity": "calendar.muell"
+    }
+   ],
+   "widgets": [
+    {
+     "h": 3,
+     "id": "uhr",
+     "options": {
+      "valign": "end"
+     },
+     "show_if": [],
+     "type": "clock",
+     "w": 7,
+     "x": 0,
+     "y": 2
+    },
+    {
+     "h": 1,
+     "id": "datum",
+     "options": {
+      "color": "accent",
+      "size": 28
+     },
+     "show_if": [],
+     "type": "date",
+     "w": 7,
+     "x": 0,
+     "y": 5
+    },
+    {
+     "h": 6,
+     "id": "muell",
+     "options": {
+      "entity": "calendar.muell",
+      "variant": "card",
+      "waste": true
+     },
+     "show_if": [],
+     "type": "calendar",
+     "w": 4,
+     "x": 8,
+     "y": 1
+    }
+   ]
+  },
+  {
+   "background": {
+    "type": "none"
+   },
+   "duration": 60,
+   "id": "nacht",
+   "name": "Nacht",
+   "palette": "night",
+   "show_if": [],
+   "widgets": [
+    {
+     "h": 2,
+     "id": "uhr",
+     "options": {
+      "align": "center",
+      "valign": "end"
+     },
+     "show_if": [],
+     "type": "clock",
+     "w": 6,
+     "x": 3,
+     "y": 3
+    },
+    {
+     "h": 1,
+     "id": "datum",
+     "options": {
+      "align": "center",
+      "size": 18
+     },
+     "show_if": [],
+     "type": "date",
+     "w": 6,
+     "x": 3,
+     "y": 5
+    }
+   ]
+  }
+ ],
+ "photos": {
+  "credit": true,
+  "folder": "media-source://media_source/local/ambiframe",
+  "placeholder": "bing"
+ },
+ "sounds": [],
+ "version": 1
+}

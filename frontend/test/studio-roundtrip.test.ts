@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Studio 2.0: eine bestehende Konfiguration durch jede Ansicht schicken – danach muss sie unverändert sein
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 if (typeof globalThis.localStorage === "undefined") {
   const data = new Map<string, string>();
@@ -103,10 +103,14 @@ const visitAll = async (el: El): Promise<number> => {
     el.openDisplay(id);
     here = id;
     seen.set(id, new Set());
-    const steps = id === "__all" ? ["aussehen", "momente", "laufband", "inhalte", "technik"] : ["inhalte", "aussehen", "momente", "ort"];
+    const steps = id === "__all" ? ["aussehen", "bewegung", "momente", "laufband", "inhalte", "technik"] : ["inhalte", "aussehen", "bewegung", "momente", "ort"];
     for (const step of steps) {
       el.step = step;
-      if (step === "aussehen") for (const g of ["color", "tiles", "ambient", "motion", "type", "photos", "own", "presets"]) el.openFolds.add(`look:${g}`);
+      if (step === "aussehen") for (const g of ["color", "tiles", "type", "photos", "own", "presets"]) el.openFolds.add(`look:${g}`);
+      if (step === "bewegung") {
+        for (const g of ["look:ambient", "look:motion", "look:transition", "move:photos", "move:moments", "move:pages"]) el.openFolds.add(g);
+        for (const p of el.draft.pages) el.openFolds.add(`move:page:${p.id}`);
+      }
       await show();
       if (step === "momente")
         for (const ev of el.draft.events) {
@@ -161,6 +165,7 @@ describe("Studio 2.0: alte Konfiguration bleibt, wie sie ist", () => {
     const lists = [
       schemas.LOOK_FIELDS, schemas.MOTION_FIELDS, schemas.DISPLAY_DESIGN_FIELDS, schemas.displayFields(c), schemas.eventFields(c), schemas.HOME_TICKER_FIELDS,
       schemas.NEWS_BAND_FIELDS, schemas.DESIGN_FIELDS, schemas.SUMMARY_FIELDS, schemas.DISPLAY_PHOTO_FIELDS, schemas.DISPLAY_SOUND_FIELDS, schemas.DISPLAY_STREAM_FIELDS,
+      schemas.DESIGN_MOMENT_FIELDS, schemas.EVENT_MOTION_FIELDS, schemas.PAGE_MOTION_FIELDS, schemas.TILE_MOTION_FIELDS, schemas.displayPresenceFields(c), schemas.DISPLAY_OFFLINE_FIELDS, schemas.NOTIFY_FIELDS,
     ];
     const conditional = new Set(lists.flat().filter((f) => f.when).map((f) => f.key));
     for (const id of ["__all", "kueche"]) {
@@ -174,4 +179,43 @@ describe("Studio 2.0: alte Konfiguration bleibt, wie sie ist", () => {
     el.setAdvanced(false);
     el.remove();
   }, 30000);
+});
+
+describe("Uhrzeiten der Wiedergabeliste", () => {
+  it("liest Eingaben großzügig und verwirft Unsinn", async () => {
+    const { parseTimes } = await import("../src/panel/studio");
+    expect(parseTimes("7:30, *:00; 12.15 25:00 abc 07:30")).toEqual(["07:30", "*:00", "12:15"]);
+    expect(parseTimes("")).toEqual([]);
+  });
+});
+
+describe("Regeln der Wiedergabeliste", () => {
+  it("fasst sie für die Zeile kurz zusammen", async () => {
+    const { rulesText } = await import("../src/panel/studio");
+    expect(rulesText({ page: "x" }, (id) => id)).toBe("");
+    const s = rulesText({ page: "x", gap: 30, per_day: 1, weekdays: ["mon"], new_if: "sensor.a", follows: "energie" }, () => "Energie");
+    expect(s).toContain("30");
+    expect(s).toContain("1×");
+    expect(s).toContain("Energie");
+    expect(s.split(" · ")).toHaveLength(5);
+  });
+});
+
+describe("Vorlage Tagesrückblick", () => {
+  it("nimmt Zahlen-Sensoren mit „heute“ im Namen als Startwerte", async () => {
+    const { dailyValues, PAGE_TEMPLATES } = await import("../src/editor/schemas");
+    const s = (entity_id: string, state: string, name = "") => ({ entity_id, state, attributes: { friendly_name: name }, last_changed: "", last_updated: "" });
+    const hass = { states: { a: s("sensor.strom_heute", "7.4"), b: s("sensor.x", "3", "Solar Today"), c: s("sensor.text_heute", "abc"), d: s("sensor.temp", "20") } } as never;
+    expect(dailyValues(hass)).toEqual(["sensor.strom_heute", "sensor.x"]);
+    const page = PAGE_TEMPLATES.find((p) => p.id === "abend")!.build(hass);
+    expect(page.widgets.map((w) => w.type)).toEqual(["summary", "list", "weather"]);
+  });
+});
+
+// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
+afterAll(async () => {
+  document.body.replaceChildren();
+  const display = customElements.get("af-display");
+  if (display) display.prototype.requestUpdate = () => undefined;
+  await new Promise((r) => setTimeout(r, 50));
 });

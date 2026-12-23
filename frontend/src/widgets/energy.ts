@@ -2,10 +2,11 @@
 import { t } from "../i18n";
 import { css, html, nothing, svg } from "lit";
 import { anyIcon } from "../icons";
+import { coinIcon, solarHouse } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
 import { fmt, fmtTime, numberOf, stateOf, valueOf } from "../util";
-import { AfTickingWidget, define } from "./base";
+import { AfTickingWidget, DENSITY_LIMITS, define } from "./base";
 
 interface PricePoint {
   start: Date;
@@ -36,7 +37,7 @@ const loadPrices = (hass: Hass): Promise<void> => {
 };
 
 const ct = (eur: number, digits = 1) => `${fmt(eur * 100, digits)} ct`;
-const watt = (w: number | null) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${fmt(w / 1000, 1)} kW` : `${fmt(w, 0)} W`);
+export const watt = (w: number | null) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${fmt(w / 1000, 1)} kW` : `${fmt(w, 0)} W`);
 
 /** Stundenmittel aus Viertelstunden. */
 const hourly = (points: PricePoint[]): PricePoint[] => {
@@ -97,8 +98,13 @@ class AfPrice extends AfTickingWidget {
         font-size: calc(22px * var(--af-fs, 1));
         margin-bottom: 8px;
       }
+      .level .ic {
+        font-size: 1.15em;
+        margin-right: 0.35em;
+        vertical-align: -0.2em;
+      }
       .level.good {
-        color: var(--af-good);
+        color: var(--af-good-text);
       }
       .level.bad {
         color: var(--af-alert);
@@ -141,6 +147,23 @@ class AfPrice extends AfTickingWidget {
       .muted {
         color: var(--af-ink-3);
         font-size: calc(17px * var(--af-fs, 1));
+      }
+      /* kompakt: nur der Preis in der Ampelfarbe und die Einordnung */
+      :host([density="compact"]) {
+        container-type: size;
+      }
+      .tiny .now {
+        font-size: min(104px, 42cqh, 24cqw);
+        margin-top: 8px;
+      }
+      .tiny .now.good {
+        color: var(--af-good-text);
+      }
+      .tiny .now.bad {
+        color: var(--af-alert);
+      }
+      .tiny .level {
+        margin: 6px 0 0;
       }
     `,
   ];
@@ -190,6 +213,11 @@ class AfPrice extends AfTickingWidget {
     const max = sorted[sorted.length - 1];
     const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;
     const best = cheapestWindow(hours, Number(o.window ?? 2));
+    if (this.density(DENSITY_LIMITS.price) === "compact")
+      return html`${label}<div class="tiny">
+          <div class="now display num ${level}">${current != null ? html`${fmt(current * 100, 1)}<small>ct</small>` : "–"}</div>
+          <div class="level ${level}">${level === "good" ? coinIcon() : nothing}${levelText}</div>
+        </div>`;
 
     // Balken: Stunden, günstige grün, teure gold, jetzt hervorgehoben, Vergangenes blass
     const W = this.size.w || 600;
@@ -213,9 +241,9 @@ class AfPrice extends AfTickingWidget {
 
     return html`${label}
       <div class="top">
-        <div class="now display num">${current != null ? fmt(current * 100, 1) : "–"}<small>ct/kWh</small></div>
+        <div class="now display num">${current != null ? html`${fmt(current * 100, 1)}<small>ct/kWh</small>` : "–"}</div>
         <div>
-          <div class="level ${level}">${levelText}</div>
+          <div class="level ${level}">${level === "good" ? coinIcon() : nothing}${levelText}</div>
           <div class="facts num">Ø ${ct(avg)} · ${ct(min)} – ${ct(max)}</div>
         </div>
       </div>
@@ -241,6 +269,10 @@ class AfPower extends AfTickingWidget {
   static styles = [
     widgetStyles,
     css`
+      :host {
+        display: flex;
+        flex-direction: column;
+      }
       .row {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -293,6 +325,24 @@ class AfPower extends AfTickingWidget {
         border-radius: 4px;
         background: var(--af-accent);
       }
+      /* Haus mit Solardach: nimmt nur den Platz, der unter den Zahlen übrig ist */
+      .house {
+        flex: 1 1 0;
+        min-height: 0;
+        max-height: 300px;
+        margin-top: 14px;
+        container-type: size;
+      }
+      .house svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      @container (max-height: 100px) {
+        .house svg {
+          display: none;
+        }
+      }
       .share {
         font-size: calc(16px * var(--af-fs, 1));
         color: var(--af-ink-3);
@@ -305,7 +355,7 @@ class AfPower extends AfTickingWidget {
 
   protected watched() {
     const o = this.options;
-    return [...((o.production ?? []) as Source[]).map((s) => s.entity), o.consumption?.entity, o.forecast, o.forecast_remaining, o.extra];
+    return [...((o.production ?? []) as Source[]).map((s) => s.entity), o.consumption?.entity, o.forecast, o.forecast_remaining, o.extra, o.battery_soc, "sun.sun"];
   }
 
   render() {
@@ -318,27 +368,30 @@ class AfPower extends AfTickingWidget {
     const fc = o.forecast ? numberOf(this.hass, o.forecast) : null;
     const fcRest = o.forecast_remaining ? numberOf(this.hass, o.forecast_remaining) : null;
     const extra = o.extra ? stateOf(this.hass, o.extra) : undefined;
+    // kompakt: nur die beiden großen Zahlen – ohne Quellen, Prognose und Balken
+    const compact = this.density(DENSITY_LIMITS.power) === "compact";
     const production = html`<div>
       <div class="k">${anyIcon("solar")}${o.production_label ?? t("Erzeugung")}</div>
       <div class="v display num" style="--n:${watt(prod).length}">${watt(prod)}</div>
-      <div class="src num">${values.map((v) => html`${v.name} ${watt(v.w)}<br />`)}</div>
+      ${compact ? nothing : html`<div class="src num">${values.map((v) => html`${v.name} ${watt(v.w)}<br />`)}</div>`}
     </div>`;
     const consumption = o.consumption?.entity
       ? html`<div>
               <div class="k">${anyIcon("home")}${o.consumption.name ?? t("Verbrauch")}</div>
               <div class="v display num" style="--n:${watt(cons).length}">${watt(cons)}</div>
-              ${fc != null ? html`<div class="src num">${t("Prognose heute {n} kWh", { n: fmt(fc, 1) })}${fcRest != null ? html`<br />${t("noch {n} kWh", { n: fmt(fcRest, 1) })}` : nothing}</div>` : nothing}
+              ${fc != null && !compact ? html`<div class="src num">${t("Prognose heute {n} kWh", { n: fmt(fc, 1) })}${fcRest != null ? html`<br />${t("noch {n} kWh", { n: fmt(fcRest, 1) })}` : nothing}</div>` : nothing}
             </div>`
       : nothing;
     return html`<div class="label">${o.label ?? t("Energie jetzt")}</div>
       <div class="row">${o.consumption_first ? html`${consumption}${production}` : html`${production}${consumption}`}</div>
-      ${share != null
+      ${share != null && !compact
         ? html`<div class="bar"><i style="width:${share}%"></i></div>
             <div class="share num">
               <span>${t("{n} % aus eigener Sonne", { n: fmt(share, 0) })}</span>
               <span>${extra ? `${o.extra_name ?? extra.attributes.friendly_name ?? ""} ${fmt(valueOf(this.hass, o.extra), 0)} ${extra.attributes.unit_of_measurement ?? ""}` : ""}</span>
             </div>`
-        : nothing}`;
+        : nothing}
+      ${o.picture === false || compact || !sources.length ? nothing : html`<div class="house">${solarHouse(prod, stateOf(this.hass, "sun.sun"), o.battery_soc ? numberOf(this.hass, o.battery_soc) : null)}</div>`}`;
   }
 }
 

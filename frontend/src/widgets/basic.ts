@@ -1,6 +1,7 @@
 // Uhr, Datum, Text
 import { lang, locale, t } from "../i18n";
 import { css, html, nothing } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import { anyIcon } from "../icons";
 import { markdown, markdownStyles } from "../markdown";
 import { alignStyles, widgetStyles } from "../styles";
@@ -32,7 +33,8 @@ class AfClock extends AfTickingWidget {
       .clock {
         line-height: 0.86;
         white-space: nowrap;
-        font-size: min(110cqh, 36cqw);
+        /* breite Schriften (LED-Punkte, Monospace) setzen --af-wide kleiner, sonst ragt die Uhr aus der Kachel */
+        font-size: min(110cqh, calc(35cqw * var(--af-wide, 1)));
       }
       .clock.small {
         font-size: calc(22px * var(--af-fs, 1));
@@ -51,9 +53,45 @@ class AfClock extends AfTickingWidget {
         color: var(--af-colon, inherit);
         opacity: var(--af-colon-opacity, 0.55);
         margin: 0 0.02em;
+        animation: af-tick 4s ease-in-out infinite;
+        animation-play-state: var(--af-live, paused);
+      }
+      @keyframes af-tick {
+        50% {
+          opacity: calc(var(--af-colon-opacity, 0.55) * 0.62);
+        }
+      }
+      /* klein und grau wäre er sonst kurz ganz weg */
+      .clock.small .col {
+        animation: none;
+      }
+      /* neue Minute: die geänderte Ziffer kommt weich von unten */
+      .turn {
+        display: inline-block;
+        animation: af-turn 0.9s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+      }
+      @keyframes af-turn {
+        from {
+          opacity: 0;
+          transform: translateY(0.16em);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .col,
+        .turn {
+          animation: none;
+        }
       }
     `,
   ];
+
+  /** Zuletzt gezeigte Uhrzeit – für die weiche neue Minute */
+  private lastTime = "";
+  private shownTime = "";
+  private digits(text: string, at: number, before: string) {
+    if (this.ctx?.motion?.idle !== "live" || this.ctx?.still || before.length < at + text.length) return text;
+    return [...text].map((c, i) => (c === before[at + i] ? c : keyed(c, html`<span class="turn">${c}</span>`)));
+  }
 
   private secTimer?: number;
 
@@ -77,8 +115,10 @@ class AfClock extends AfTickingWidget {
     // Fallblatt: im Fallblatt-Stil oder mit style: flap (style: plain schaltet es ab)
     if (!small && (this.options.style === "flap" || (this.ctx?.flap && this.options.style !== "plain")))
       return html`<af-flap .text=${`${h}:${m}${this.options.seconds ? `:${String(now.getSeconds()).padStart(2, "0")}` : ""}`}></af-flap>`;
-    return html`<div class="clock num ${font} ${small ? "small" : ""}" style="color:${color(this.options.color, "")}">
-      ${h}<span class="col">:</span>${m}${sec}
+    const time = `${h}:${m}`;
+    if (time !== this.shownTime) (this.lastTime = this.shownTime), (this.shownTime = time);
+    return html`<div class="clock num ${font} ${small ? "small" : ""} ${this.options.seconds ? "tick" : ""}" style="color:${color(this.options.color, "")}">
+      ${this.digits(h, 0, this.lastTime)}<span class="col">:</span>${this.digits(m, 3, this.lastTime)}${sec}
     </div>`;
   }
 }
@@ -167,7 +207,7 @@ class AfDayClock extends AfTickingWidget {
         font-size: min(28cqh, calc(100cqw / (var(--n, 10) * 0.66)));
       }
       .part {
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         margin-top: 0.12em;
       }
       .date {
@@ -230,7 +270,7 @@ class AfText extends AfWidget {
       }
       .cursor {
         animation: blink 1s steps(1) infinite;
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         margin-left: 0.04em;
       }
       @keyframes blink {

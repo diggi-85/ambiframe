@@ -83,13 +83,13 @@ export const markdownStyles = css`
     font-size: 2.1em;
     line-height: 1.05;
     margin: 0 0 0.4em;
-    font-weight: var(--af-clock-weight);
+    font-weight: calc(var(--af-clock-weight) + var(--af-clock-weight-shift, 0));
   }
   .md h2 {
     font-size: 1.5em;
     line-height: 1.1;
     margin: 0.9em 0 0.35em;
-    font-weight: var(--af-clock-weight);
+    font-weight: calc(var(--af-clock-weight) + var(--af-clock-weight-shift, 0));
   }
   .md h3 {
     font-size: 0.7em;

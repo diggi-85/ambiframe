@@ -26,3 +26,13 @@ async def test_shared_history_merges_displays_and_repeats(hass):
         assert h.state()["seen"] == 1_000_240_000
         h.clear()
         assert h.state()["entries"] == []
+
+
+async def test_last_fired_survives_clearing(hass):
+    h = History(hass, lambda: {"displays": [], "events": [{"id": "klingel"}]})
+    await h.async_load()
+    with patch("custom_components.ambiframe.history.time.time", return_value=1000.0):
+        h.add({"id": "klingel", "kind": "alarm", "title": "Es klingelt"})
+        h.add({"id": "notify-1", "kind": "info", "title": "Nachricht"})  # kein Moment der Konfiguration
+        h.clear()
+    assert h.state()["last"] == {"klingel": 1_000_000}

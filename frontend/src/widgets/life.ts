@@ -1,11 +1,14 @@
 // Alltag: Auto, Personen, Saugroboter, Mülltonnen, Bewegung, Umwelt-Liste, Warnungen
 import { locale, t } from "../i18n";
 import { css, html, nothing } from "lit";
-import { anyIcon, binIcon } from "../icons";
+import { anyIcon, binAct, binIcon } from "../icons";
+import { carPicture, carScene, plugSpot, livingIcon, sleeping, vacuumLane } from "./scenes";
+import { deviceIcon } from "./devices";
 import { widgetStyles } from "../styles";
 import type { Hass, HassEntity } from "../types";
 import { ago, areaOf, binDays, distanceKm, fmt, fmtTime, nameOf, numberOf, parseDate, placeOf, relDay, stateOf, valueOf, warningLevel, sourceLogo, warningSources, warningSpan, warningsOf, type WarningItem } from "../util";
-import { AfTickingWidget, define } from "./base";
+import { sheetOf } from "./turntable";
+import { AfTickingWidget, DENSITY_LIMITS, define } from "./base";
 
 const listStyles = css`
   .label {
@@ -55,10 +58,10 @@ const listStyles = css`
     text-overflow: ellipsis;
   }
   .good {
-    color: var(--af-good);
+    color: var(--af-good-text);
   }
   .warn {
-    color: var(--af-accent);
+    color: var(--af-accent-text);
   }
   .bad {
     color: var(--af-alert);
@@ -84,9 +87,12 @@ const isOn = (s?: HassEntity) => s?.state === "on";
 
 /* ───────────────────────── Auto ───────────────────────── */
 
+/** In großen Kacheln fährt das Auto groß vor */
+const BIG_CAR = { full: [520, 460] as [number, number] };
+
 /**
  * Auto. Optionen: name, battery, range, charging, plugged, charger_power, time_full, location (device_tracker),
- * lock, limit, inside_temp, outside_temp, odometer, tires (Reifendruck, 4 Sensoren), image (eigenes Bild statt Symbol).
+ * lock, limit, inside_temp, outside_temp, odometer, tires (Reifendruck, 4 Sensoren), color (Lackfarbe), image (eigenes Bild statt Symbol).
  */
 class AfCar extends AfTickingWidget {
   static styles = [
@@ -109,16 +115,88 @@ class AfCar extends AfTickingWidget {
       }
       .car {
         font-size: 64px;
-        color: var(--af-accent);
+        color: var(--af-ink-2);
         margin-top: 22px;
       }
-      .photo {
+      .car .sc-auto {
         display: block;
-        width: 100%;
-        max-height: 34%;
+        height: calc(128px * var(--af-dense, 1));
+        min-height: 56px;
+        max-width: 100%;
+      }
+      :host([density="full"]) .car .sc-auto {
+        height: calc(210px * var(--af-dense, 1));
+      }
+      /* Eigenes Bild: Größe wie das gezeichnete Auto, dahinter ein Bodenschein (hell auf dunkel, Schatten auf hell) */
+      .own {
+        --car-h: calc(128px * var(--af-dense, 1));
+        position: relative;
+        width: fit-content;
+        max-width: 100%;
+        margin-top: 22px;
+      }
+      :host([density="full"]) .own {
+        --car-h: calc(210px * var(--af-dense, 1));
+      }
+      .own.plugged {
+        max-width: calc(100% - var(--car-h) * 0.42);
+        margin-left: calc(var(--car-h) * 0.42);
+      }
+      .own::before {
+        content: "";
+        position: absolute;
+        inset: 38% -5% -9%;
+        background: radial-gradient(closest-side, color-mix(in srgb, var(--af-ink) 26%, transparent), transparent);
+      }
+      .own af-turntable {
+        position: relative;
+        display: block;
+        height: var(--car-h); /* Platz schon vor dem Laden, sonst passt sich die Kachel falsch ein */
+      }
+      .own :is(img, canvas) {
+        position: relative;
+        display: block;
+        height: var(--car-h);
+        min-height: 56px;
+        max-width: 100%;
         object-fit: contain;
-        border-radius: 14px;
-        margin-top: 12px;
+        filter: var(--af-bin-filter, var(--af-night-dim, none));
+      }
+      .own svg {
+        position: absolute;
+      }
+      .own .post {
+        height: 62%;
+        right: calc(100% + var(--car-h) * 0.1);
+        bottom: 6%;
+      }
+      .own .wire {
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .own.front .wire {
+        z-index: 1;
+        transition: opacity 0.6s ease;
+      }
+      .own af-turntable[turning] ~ .wire {
+        opacity: 0;
+        transition: none;
+      }
+      .own:not(.front) .wire {
+        z-index: -1;
+      }
+      .own .wire path {
+        vector-effect: non-scaling-stroke;
+        stroke-width: calc(var(--car-h) * 0.022);
+      }
+      .own .wire .sc-flow {
+        stroke-dasharray: 0.1 13.95;
+      }
+      .own .air {
+        width: 24%;
+        left: 42%;
+        bottom: 101%;
       }
       .tires {
         display: inline-flex;
@@ -187,6 +265,9 @@ class AfCar extends AfTickingWidget {
         color: var(--af-ink-3);
         margin-top: 14px;
       }
+      .facts .open {
+        color: var(--af-alert);
+      }
       .facts span {
         display: inline-flex;
         align-items: center;
@@ -197,12 +278,23 @@ class AfCar extends AfTickingWidget {
 
   protected watched() {
     const o = this.options;
-    return [o.battery, o.range, o.charging, o.plugged, o.charger_power, o.time_full, o.location, o.lock, o.limit, o.inside_temp, o.outside_temp, o.odometer, ...(o.tires ?? [])];
+    return [o.battery, o.range, o.charging, o.plugged, o.charger_power, o.time_full, o.location, o.lock, o.limit, o.inside_temp, o.outside_temp, o.odometer, o.driving, o.climate, o.door, o.trunk, o.hood, ...(o.tires ?? [])];
+  }
+
+  /** Eigenes Bild; beim Rundum-Bild ist „Bild beim Laden“ die Nummer des Einzelbilds */
+  private picture(car: Parameters<typeof carPicture>[1]) {
+    const o = this.options;
+    const loading = car.plugged && o.image_charging;
+    const spot = loading ? plugSpot(o.plug_at) : undefined;
+    if (!sheetOf(o.image)) return carPicture(loading || o.image, car, spot);
+    const lively = this.lively && !this.ctx?.calm && this.ctx?.ticker !== false;
+    return carPicture(o.image, car, spot, loading ? (parseInt(o.image_charging, 10) || 1) - 1 : 0, lively);
   }
 
   render() {
     const o = this.options;
     const h = this.hass;
+    this.density(BIG_CAR);
     const pct = numberOf(h, o.battery);
     const km = numberOf(h, o.range);
     const limit = numberOf(h, o.limit);
@@ -215,7 +307,7 @@ class AfCar extends AfTickingWidget {
     const inside = numberOf(h, o.inside_temp);
     const outside = numberOf(h, o.outside_temp);
     const odo = numberOf(h, o.odometer);
-    // Reifendruck in bar; Tesla meldet oft psi (Werte über 10)
+    // Reifendruck in bar; manche Autos melden psi (Werte über 10)
     const tires = ((o.tires ?? []) as string[]).map((e) => numberOf(h, e)).filter((v): v is number => v != null).map((v) => (v > 10 ? v * 0.0689476 : v));
     let place = placeOf(h, tracker?.state);
     const home = stateOf(h, "zone.home");
@@ -223,16 +315,24 @@ class AfCar extends AfTickingWidget {
       const d = distanceKm(home.attributes.latitude, home.attributes.longitude, tracker.attributes.latitude, tracker.attributes.longitude);
       place = `${place} · ${fmt(d, d < 10 ? 1 : 0)} km`;
     }
+    const drive = stateOf(h, o.driving);
+    // Ohne eigenen Sensor zählt das Tempo des Standorts; Gangwahl (P, R, N, D) und km/h gehen auch
+    const driving = !charging && !plugged && (drive ? isOn(drive) || ["d", "r", "driving"].includes(drive.state.toLowerCase()) || Number(drive.state) > 0 : Number(tracker?.attributes.speed) > 1);
+    const climate = stateOf(h, o.climate);
+    const airing = !!climate && !["off", "unavailable", "unknown"].includes(climate.state) && climate.attributes.hvac_action !== "off";
+    const cooling = climate?.attributes.hvac_action === "cooling" || climate?.state === "cool" || (climate?.state !== "heat" && climate?.attributes.hvac_action !== "heating" && (outside ?? 0) > 20);
+    const openParts = { door: isOpenState(stateOf(h, o.door)), trunk: isOpenState(stateOf(h, o.trunk)), hood: isOpenState(stateOf(h, o.hood)) };
     const status = charging
       ? html`${anyIcon("charge")}${t("Lädt")}${power ? ` · ${fmt(power, 1)} kW` : ""}${full ? ` · ${t("voll um {time}", { time: fmtTime(full) })}` : ""}`
       : plugged
         ? html`${anyIcon("plug")}${t("Angesteckt")}`
-        : html`${anyIcon("car")}${tracker?.state === "home" ? t("Steht zuhause") : t("Unterwegs")}`;
+        : html`${anyIcon("car")}${driving ? t("Fährt") : tracker?.state === "home" ? t("Steht zuhause") : t("Unterwegs")}`;
+    const car = { pct, plugged: plugged || charging, charging, driving, air: airing ? (cooling ? ("cool" as const) : ("heat" as const)) : undefined, open: openParts, color: o.color };
     return html`<div class="head">
         <div class="label">${o.name ?? t("Auto")}</div>
         ${tracker ? html`<div class="place">${anyIcon("pin")}${place}</div>` : nothing}
       </div>
-      ${o.image ? html`<img class="photo" src=${o.image} alt="" />` : html`<div class="car">${anyIcon("car")}</div>`}
+      ${o.image ? this.picture(car) : html`<div class="car">${carScene(car)}</div>`}
       <div class="main">
         <div class="pct display num">${fmt(pct, 0)}<small>%</small></div>
         ${km != null ? html`<div class="km display num">${fmt(km, 0)}<small>km</small></div>` : nothing}
@@ -243,7 +343,11 @@ class AfCar extends AfTickingWidget {
       </div>
       <div class="status">${status}</div>
       <div class="facts num">
-        ${lock ? html`<span>${anyIcon(lock.state === "locked" ? "lock" : "unlock")}${lock.state === "locked" ? t("Verriegelt") : t("Offen")}</span>` : nothing}
+        ${lock ? html`<span>${livingIcon("lock", lock)}${lock.state === "locked" ? t("Verriegelt") : t("Offen")}</span>` : nothing}
+        ${openParts.door ? html`<span class="open">${anyIcon("warning")}${t("Tür offen")}</span>` : nothing}
+        ${openParts.trunk ? html`<span class="open">${anyIcon("warning")}${t("Kofferraum offen")}</span>` : nothing}
+        ${openParts.hood ? html`<span class="open">${anyIcon("warning")}${t("Motorhaube offen")}</span>` : nothing}
+        ${airing ? html`<span>${anyIcon("wind")}${cooling ? t("Klima kühlt") : t("Klima heizt")}</span>` : nothing}
         ${inside != null ? html`<span>${anyIcon("thermo")}${t("Innen {temp}°", { temp: fmt(inside, 0) })}</span>` : nothing}
         ${limit != null ? html`<span>${t("Ladelimit {n} %", { n: fmt(limit, 0) })}</span>` : nothing}
         ${outside != null ? html`<span>${t("Außen {temp}°", { temp: fmt(outside, 0) })}</span>` : nothing}
@@ -252,6 +356,8 @@ class AfCar extends AfTickingWidget {
       </div>`;
   }
 }
+
+const isOpenState = (s?: HassEntity): boolean => !!s && ["on", "open", "opening"].includes(s.state);
 
 /* ───────────────────────── Personen ───────────────────────── */
 
@@ -299,6 +405,18 @@ class AfPersons extends AfTickingWidget {
       .since {
         color: var(--af-ink-3);
       }
+      /* kompakt: kleines Bild und Name, ohne Ort */
+      :host([density="compact"]) .avatar {
+        width: 40px;
+        height: 40px;
+        font-size: calc(18px * var(--af-fs, 1));
+      }
+      :host([density="compact"]) .row {
+        padding: calc(8px * var(--af-dense, 1)) 0;
+      }
+      :host([density="compact"]) .a {
+        font-size: calc(21px * var(--af-fs, 1));
+      }
     `,
   ];
 
@@ -310,6 +428,7 @@ class AfPersons extends AfTickingWidget {
     const h = this.hass;
     const home = stateOf(h, "zone.home");
     const people = (this.options.persons ?? []) as PersonConfig[];
+    const compact = this.density(DENSITY_LIMITS.persons) === "compact";
     return html`${this.options.label === false ? nothing : html`<div class="label">${this.options.label ?? t("Familie")}</div>`}
       ${people.map((p) => {
         const s = stateOf(h, p.entity);
@@ -330,7 +449,7 @@ class AfPersons extends AfTickingWidget {
           <div class="avatar ${s.state === "home" ? "home" : ""}" style=${pic ? `background-image:url('${pic}')` : ""}>${pic ? "" : name.slice(0, 1)}</div>
           <div class="grow">
             <div class="a">${name}</div>
-            <div class="b">${anyIcon(s.state === "home" ? "home" : "pin")}${where}<span class="since">· ${ago(s.last_changed)}</span></div>
+            ${compact ? nothing : html`<div class="b">${anyIcon(s.state === "home" ? "home" : "pin")}${where}<span class="since">· ${ago(s.last_changed)}</span></div>`}
           </div>
         </div>`;
       })}`;
@@ -354,6 +473,7 @@ interface VacuumConfig {
 
 const VACUUM_STATE: Record<string, string> = {
   cleaning: "Saugt",
+  mowing: "Mäht",
   docked: "In der Station",
   returning: "Fährt zurück",
   paused: "Pausiert",
@@ -395,6 +515,7 @@ class AfVacuum extends AfTickingWidget {
         border-radius: 50%;
         display: grid;
         place-items: center;
+        position: relative;
         background: var(--af-surface);
         border: 1px solid var(--af-line);
       }
@@ -408,9 +529,6 @@ class AfVacuum extends AfTickingWidget {
       .end .meter {
         width: 64px;
         margin: 8px 0 0 auto;
-      }
-      .progress {
-        margin-top: 10px;
       }
       .map {
         margin-top: 18px;
@@ -460,12 +578,13 @@ class AfVacuum extends AfTickingWidget {
     const h = this.hass;
     const list = this.vacuums();
     const map = stateOf(h, this.options.map);
-    return html`${this.options.label === false ? nothing : html`<div class="label">${this.options.label ?? t("Saugroboter")}</div>`}
+    return html`${this.options.label === false ? nothing : html`<div class="label">${this.options.label ?? (list.length && list.every((v) => v.entity.startsWith("lawn_mower.")) ? t("Mähroboter") : t("Saugroboter"))}</div>`}
       ${list.map((v) => {
         const s = stateOf(h, v.entity);
         if (!s) return nothing;
         const status = valueOf(h, v.status);
-        const active = s.state === "cleaning" || s.state === "returning";
+        const mower = v.entity.startsWith("lawn_mower.");
+        const active = s.state === "cleaning" || s.state === "mowing" || s.state === "returning";
         let text = VACUUM_STATE[s.state] ? t(VACUUM_STATE[s.state]) : s.state;
         if (s.state === "docked" && status === "charging") text = t("Lädt in der Station");
         const battery = numberOf(h, v.battery);
@@ -480,11 +599,11 @@ class AfVacuum extends AfTickingWidget {
             ? `${t("Zuletzt fertig {when}", { when: `${relDay(lastEnd)} ${fmtTime(lastEnd)}` })}${area ? ` · ${fmt(area, 0)} m²` : ""}`
             : "";
         return html`<div class="row">
-          <div class="badge ${active ? "active" : ""}">${anyIcon("robot")}</div>
+          <div class="badge ${active ? "active" : ""}">${mower ? deviceIcon("mower", active) : anyIcon("robot")}${s.state === "docked" && status !== "charging" ? sleeping() : nothing}</div>
           <div class="grow">
             <div class="a">${v.name ?? s.attributes.friendly_name ?? v.entity}</div>
             <div class="b">${text}${sub ? ` · ${sub}` : ""}</div>
-            ${active && progress != null ? html`<div class="meter progress"><i style="width:${progress}%"></i></div>` : nothing}
+            ${active ? vacuumLane(progress, mower) : nothing}
           </div>
           ${battery != null ? html`<div class="end"><div class="val num">${fmt(battery, 0)} %</div><div class="meter"><i style="width:${battery}%"></i></div></div>` : nothing}
           ${mapPic ? html`<div class="mini" style="background-image:url('${mapPic}')"></div>` : nothing}
@@ -518,7 +637,7 @@ class AfWaste extends AfTickingWidget {
         flex: none;
       }
       .soon .a {
-        color: var(--af-accent);
+        color: var(--af-accent-text);
       }
       .end .val {
         font-size: calc(20px * var(--af-fs, 1));
@@ -548,7 +667,7 @@ class AfWaste extends AfTickingWidget {
         date.setDate(date.getDate() + d);
         const when = d <= 2 ? relDay(date) : t("in {n} Tagen", { n: fmt(d, 0) });
         return html`<div class="row ${d <= highlight ? "soon" : ""}">
-          ${binIcon(b.name, b.color)}
+          ${binIcon(b.name, b.color, b.out && this.hass?.states[b.out]?.state === "on" ? "" : binAct(d))}
           <div class="grow">
             <div class="a">${b.name}</div>
             ${b.out && this.hass?.states[b.out]?.state === "on"
@@ -596,7 +715,7 @@ class AfActivity extends AfTickingWidget {
         font-weight: 400;
       }
       .now {
-        color: var(--af-accent);
+        color: var(--af-accent-text);
       }
     `,
   ];
@@ -706,7 +825,7 @@ class AfList extends AfTickingWidget {
         const raw = valueOf(this.hass, r.entity, r.attribute);
         let value: string;
         let q: [string, string] = ["", ""];
-        if (r.format === "rain" || r.format === "onoff" || s.entity_id.startsWith("binary_sensor.")) {
+        if (r.format === "rain" || r.format === "onoff" || s.entity_id.startsWith("binary_sensor.") || (!r.attribute && (raw === "on" || raw === "off"))) {
           const on = raw === "on";
           value = on ? r.on_text ?? (r.format === "rain" ? t("Regnet") : t("An")) : r.off_text ?? (r.format === "rain" ? t("Trocken") : t("Aus"));
           q = on ? ["", r.format === "rain" ? "warn" : ""] : ["", ""];
@@ -717,7 +836,7 @@ class AfList extends AfTickingWidget {
           if (Number.isFinite(n)) q = qualify(r, n);
         }
         return html`<div class="row">
-          ${anyIcon(r.icon ?? "info")}
+          ${livingIcon(r.icon ?? "info", s, raw, r.unit ?? (r.attribute ? "°" : s.attributes.unit_of_measurement))}
           <div class="grow"><div class="a">${r.name ?? s.attributes.friendly_name ?? r.entity}</div></div>
           <div class="end"><div class="val num ${q[0] ? "" : q[1]}">${value}</div>${q[0] ? html`<div class="q ${q[1]}">${t(q[0])}</div>` : nothing}</div>
         </div>`;

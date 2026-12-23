@@ -591,7 +591,7 @@ class AfGauge extends AfWidget {
           <path class="val ring-sweep" d=${d} pathLength="100" stroke-width="12" style="stroke:${color};stroke-dasharray:${pct} 100;${pct ? "" : "opacity:0"}"></path>
         </svg>
         <div class="center">
-          <div class="v display num">${ok ? fmtNum(v, o.decimals) : "–"}${unit ? html`<small>${unit}</small>` : nothing}</div>
+          <div class="v display num">${ok ? fmtNum(v, o.decimals) : "–"}${ok && unit ? html`<small>${unit}</small>` : nothing}</div>
           ${half ? nothing : nameRow}
         </div>
       </div>

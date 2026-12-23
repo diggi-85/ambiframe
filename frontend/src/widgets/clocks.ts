@@ -24,6 +24,16 @@ export const handPhases = (d: Date): { h: number; m: number; s: number } => {
  * numbers (Ziffern; Standard nur bei „elegant“).
  * Bahnhof: Sekundenzeiger läuft in 58,5 s rum und wartet oben, der Minutenzeiger springt zur vollen Minute.
  */
+/** Dieselbe Uhrzeit, wie sie an einem anderen Ort auf der Wand steht; unbekannte Zeitzone = hier */
+export const inZone = (d: Date, timeZone?: string): Date => {
+  if (!timeZone) return d;
+  try {
+    return new Date(d.toLocaleString("en-US", { timeZone }));
+  } catch {
+    return d;
+  }
+};
+
 class AfAnalog extends AfTickingWidget {
   static styles = [
     widgetStyles,
@@ -77,7 +87,7 @@ class AfAnalog extends AfTickingWidget {
       }
       .num {
         font-family: var(--af-display);
-        font-weight: var(--af-clock-weight);
+        font-weight: calc(var(--af-clock-weight) + var(--af-clock-weight-shift, 0));
       }
     `,
   ];
@@ -87,17 +97,20 @@ class AfAnalog extends AfTickingWidget {
     const face = (["bahnhof", "schlicht", "elegant", "punkte"].includes(o.face as string) ? o.face : "schlicht") as Face;
     const seconds = o.seconds !== false;
     const numbers = (o.numbers as boolean | undefined) ?? face === "elegant";
-    const p = handPhases(new Date());
+    const now = inZone(new Date(), o.timezone);
+    const city = (o.timezone as string | undefined)?.split("/").pop()?.replace(/_/g, " ");
+    const p = handPhases(now);
     const style = `--dh:-${p.h}s;--dm:-${p.m}s;--ds:-${p.s}s`;
     const ink = face === "bahnhof" ? "#111" : "var(--af-ink)";
     const sec = face === "bahnhof" ? "#d62d20" : "var(--af-accent)";
     const ticks = Array.from({ length: 60 }, (_, i) => i);
-    return html`<svg viewBox="0 0 200 200" class=${face} style=${style} role="img" aria-label=${new Date().toLocaleTimeString()}>
+    return html`<svg viewBox=${city ? "0 0 200 226" : "0 0 200 200"} class=${face} style=${style} role="img" aria-label=${[city, now.toLocaleTimeString()].filter(Boolean).join(" ")}>
       ${face === "bahnhof"
         ? svg`<circle cx="100" cy="100" r="98" fill="#f7f7f4" stroke="#d8d8d4" stroke-width="2" />`
         : face === "elegant"
           ? svg`<circle cx="100" cy="100" r="97" fill="var(--af-surface)" stroke="var(--af-accent)" stroke-width="1.5" /><circle cx="100" cy="100" r="91" fill="none" stroke="var(--af-line)" stroke-width="0.8" />`
           : nothing}
+      ${city ? svg`<text x="100" y="220" text-anchor="middle" font-size="16" fill="var(--af-ink-2)">${city}</text>` : nothing}
       ${ticks.map((i) => {
         const hour = i % 5 === 0;
         if (face === "punkte")

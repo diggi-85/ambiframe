@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 from unittest.mock import patch
@@ -85,7 +86,7 @@ async def test_admin_only_commands(
 ) -> None:
     """Konten ohne Admin (Tablets) dürfen nichts ändern und keine KI-Abrufe auslösen."""
     client = await hass_ws_client(hass, hass_read_only_access_token)
-    for cmd in ("ambiframe/config/default", "ambiframe/config/previous", "ambiframe/summary/generate"):
+    for cmd in ("ambiframe/config/default", "ambiframe/config/previous", "ambiframe/config/versions", "ambiframe/summary/generate"):
         await client.send_json_auto_id({"type": cmd})
         msg = await client.receive_json()
         assert not msg["success"] and msg["error"]["code"] == "unauthorized", cmd
@@ -201,6 +202,21 @@ async def test_safe_mode_switch_and_reason(hass: HomeAssistant, setup_ambiframe:
     assert hass.states.get(switch).attributes["grund"] == "Anzeigefehler"
 
 
+async def test_heartbeat_tells_whether_the_display_is_registered(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """Nach einem Neustart kann die Anmeldung verloren sein – die Antwort auf den Herzschlag sagt es dem Gerät."""
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": minimal_config()})
+    assert (await client.receive_json())["success"]
+    report = {"type": "ambiframe/display/report", "display_id": "kueche", "client_id": "tab"}
+    await client.send_json_auto_id(report)
+    assert (await client.receive_json())["result"]["known"] is False
+    await client.send_json_auto_id({"type": "ambiframe/display/connect", "display_id": "kueche", "client_id": "tab"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["command"] == "hello"
+    await client.send_json_auto_id(report)
+    assert (await client.receive_json())["result"]["known"] is True
+
+
 async def test_previous_config_is_kept(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
     client = await hass_ws_client(hass)
     first = minimal_config()
@@ -213,6 +229,44 @@ async def test_previous_config_is_kept(hass: HomeAssistant, setup_ambiframe: Moc
     await client.send_json_auto_id({"type": "ambiframe/config/previous"})
     previous = (await client.receive_json())["result"]
     assert previous["pages"][0]["name"] == "Start"
+
+
+async def test_versions_keep_history_and_merge_quick_saves(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """Verlauf: jede Änderung eine Fassung mit „was“, schnelles Nachspeichern ersetzt die letzte; ältere sind abrufbar."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    client = await hass_ws_client(hass)
+
+    async def save(name: str) -> None:
+        cfg = minimal_config()
+        cfg["pages"][0]["name"] = name
+        await client.send_json_auto_id({"type": "ambiframe/config/save", "config": cfg})
+        assert (await client.receive_json())["success"]
+
+    async def listing() -> list[dict[str, Any]]:
+        await client.send_json_auto_id({"type": "ambiframe/config/versions"})
+        return (await client.receive_json())["result"]
+
+    await save("Start")
+    start = len(await listing())
+    await save("Eins")
+    await save("Zwei")  # gleich danach: ersetzt die letzte Fassung statt neue anzulegen
+    items = await listing()
+    assert len(items) == start
+    assert any(c[0] == "pages" and c[2] == "Zwei" for c in items[0]["changes"])
+    assert "config" not in items[0] and items[0]["user"]
+    later = dt_util.utcnow() + timedelta(minutes=10)
+    with patch("custom_components.ambiframe.versions.dt_util.utcnow", return_value=later):
+        await save("Drei")
+    items = await listing()
+    assert len(items) == start + 1
+    assert items[0]["changes"] == [["pages", "changed", "Drei"]]
+    await client.send_json_auto_id({"type": "ambiframe/config/version", "n": items[1]["n"]})
+    assert (await client.receive_json())["result"]["pages"][0]["name"] == "Zwei"
+    await client.send_json_auto_id({"type": "ambiframe/config/version", "n": 999})
+    assert (await client.receive_json())["error"]["code"] == "not_found"
 
 
 async def test_data_from_wandbild_is_taken_over(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
@@ -374,6 +428,54 @@ async def test_doorlog_records_snapshot_once_per_minute(hass: HomeAssistant, set
     assert (tmp_path / entries[0]["file"]).read_bytes() == b"\xff\xd8jpeg"
 
 
+async def test_doorlog_bell_and_motion_share_one_shot(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, tmp_path: Any) -> None:
+    """Klingel und Bewegung zugleich: ein Abruf, zwei Einträge; nach einem Fehler wird neu abgerufen."""
+    from homeassistant.components.camera import Image
+    from homeassistant.exceptions import HomeAssistantError
+
+    log = hass.data["ambiframe"].doorlog
+    log.dir = tmp_path
+    bell, motion = ({"id": i, "title": i, "camera": "camera.tuer"} for i in ("klingel", "bewegung"))
+    with patch("custom_components.ambiframe.doorlog.camera.async_get_image", side_effect=[HomeAssistantError("weg"), Image("image/jpeg", b"\xff\xd8")]) as grab:
+        await log.async_record(bell)
+        assert log.entries == []
+        await asyncio.gather(log.async_record(bell), log.async_record(motion))
+    assert grab.call_count == 2
+    assert {e["event"] for e in log.entries} == {"klingel", "bewegung"}
+
+
+async def test_still_is_shared_and_limited_to_moment_cameras(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """Fortlaufende Standbilder: ein Abruf für zwei Displays, fremde Kameras und Fehler werden gemeldet."""
+    from homeassistant.components.camera import Image
+    from homeassistant.exceptions import HomeAssistantError
+
+    config = minimal_config()
+    config["events"] = [{"id": "klingel", "kind": "alarm", "entity": "binary_sensor.klingel", "to": "on", "title": "Es klingelt", "camera": "camera.tuer", "enabled": True}]
+    one, two = await hass_ws_client(hass), await hass_ws_client(hass)
+    await one.send_json_auto_id({"type": "ambiframe/config/save", "config": config})
+    assert (await one.receive_json())["success"]
+    go = asyncio.Event()
+
+    async def slow(*_: Any, **__: Any) -> Image:
+        await go.wait()
+        return Image("image/jpeg", b"jpg")
+
+    with patch("custom_components.ambiframe.doorlog.camera.async_get_image", side_effect=slow) as grab:
+        for client in (one, two):
+            await client.send_json_auto_id({"type": "ambiframe/still", "entity": "camera.tuer"})
+        await asyncio.sleep(0.05)
+        go.set()
+        for client in (one, two):
+            assert (await client.receive_json())["result"] == {"image": "data:image/jpeg;base64,anBn"}
+    assert grab.call_count == 1
+    await one.send_json_auto_id({"type": "ambiframe/still", "entity": "camera.fremd"})
+    assert (await one.receive_json())["error"]["code"] == "unknown_camera"
+    hass.data["ambiframe"].doorlog._shots.clear()
+    with patch("custom_components.ambiframe.doorlog.camera.async_get_image", side_effect=HomeAssistantError("weg")):
+        await one.send_json_auto_id({"type": "ambiframe/still", "entity": "camera.tuer"})
+        assert (await one.receive_json())["error"]["code"] == "no_image"
+
+
 async def test_doorlog_ignores_restart_and_unavailable(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any, tmp_path: Any) -> None:
     """Auslöser „jede Änderung“: erster Zustand nach dem Start und Rückkehr aus „nicht verfügbar“ sind kein Klingeln."""
     from homeassistant.components.camera import Image
@@ -423,3 +525,50 @@ async def test_guest_mode_from_display_and_switch(hass: HomeAssistant, setup_amb
     assert (await client.receive_json())["success"]
     await hass.async_block_till_done()
     assert hass.states.get(switch).state == "off"
+
+
+async def test_notify_reaches_display_and_history(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """notify.* und ambiframe.notify schicken den Hinweis an das verbundene Display und in die Mitteilungszentrale."""
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": minimal_config()})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    await client.send_json_auto_id({"type": "ambiframe/display/connect", "display_id": "kueche", "client_id": "t", "name": "Test"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["command"] == "hello"
+
+    ids = sorted(s.entity_id for s in hass.states.async_all("notify"))
+    assert ids == ["notify.ambiframe_kuche_message", "notify.ambiframe_message_to_all_displays"]
+    entity = "notify.ambiframe_kuche_message"
+    await hass.services.async_call("notify", "send_message", {"entity_id": entity, "title": "Küche", "message": "Essen ist fertig"}, blocking=True)
+    event = (await client.receive_json())["event"]
+    assert event["command"] == "notify" and event["title"] == "Küche" and event["message"] == "Essen ist fertig"
+
+    res = await hass.services.async_call(DOMAIN, "notify", {"message": "Paket", "image": "camera.tuer", "target": "present"}, blocking=True, return_response=True)
+    event = (await client.receive_json())["event"]
+    assert event["id"] == res["id"] and event["image"] == "camera.tuer" and event["target"] == "present"
+
+    store = hass.data[DOMAIN]
+    assert [e["title"] for e in store.history.entries][-2:] == ["Küche – Essen ist fertig", "Paket"]
+
+    with pytest.raises(Exception):
+        await hass.services.async_call(DOMAIN, "notify", {"message": "x", "displays": ["erfunden"]}, blocking=True)
+
+
+async def test_moment_on_real_display(
+    hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any, hass_read_only_access_token: str
+) -> None:
+    store = setup_ambiframe.runtime_data
+    await store.async_save(minimal_config())
+    msg = {"type": "ambiframe/display/test", "display_id": "kueche", "event": {"id": "klingel", "kind": "alarm"}}
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(msg)
+    assert (await client.receive_json())["error"]["code"] == "offline"
+    sent: list[dict[str, Any]] = []
+    store.hub.connect("kueche", "c1", "Tablet", None, sent.append)
+    await client.send_json_auto_id(msg)
+    assert (await client.receive_json())["success"]
+    assert sent == [{"command": "test", "event": {"id": "klingel", "kind": "alarm"}}]
+    guest = await hass_ws_client(hass, hass_read_only_access_token)
+    await guest.send_json_auto_id(msg)
+    assert (await guest.receive_json())["error"]["code"] == "unauthorized"

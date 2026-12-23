@@ -3,7 +3,10 @@ import "./basic";
 import "./custom";
 import "./daily";
 import "./energy";
+import "./energyflow";
+import "./headline";
 import "./home";
+import "./important";
 import "./life";
 import "./media";
 import "./more";
@@ -31,6 +34,8 @@ export const WIDGETS: Record<string, WidgetType> = {
   date: { tag: "af-date", name: "Datum", icon: "mdi:calendar-today", size: [6, 1] },
   dayclock: { tag: "af-dayclock", name: "Tagesuhr (Wochentag und Tageszeit)", icon: "mdi:calendar-clock", size: [12, 8] },
   text: { tag: "af-text", name: "Text & Vorlage", icon: "mdi:format-text", size: [4, 1] },
+  headline: { tag: "af-headline", name: "Schlagzeile", icon: "mdi:format-title", size: [12, 5] },
+  important: { tag: "af-important", name: "Das Wichtigste", icon: "mdi:star-outline", size: [8, 1] },
   chart: { tag: "af-chart", name: "Verlauf", icon: "mdi:chart-line", size: [6, 3] },
   gauge: { tag: "af-gauge", name: "Anzeige (Ring)", icon: "mdi:gauge", size: [3, 3] },
   image: { tag: "af-image", name: "Bild", icon: "mdi:image-outline", size: [4, 4] },
@@ -43,6 +48,7 @@ export const WIDGETS: Record<string, WidgetType> = {
   camera: { tag: "af-camera", name: "Kamera", icon: "mdi:cctv", size: [6, 4] },
   price: { tag: "af-price", name: "Strompreis", icon: "mdi:currency-eur", size: [8, 6] },
   power: { tag: "af-power", name: "Energie jetzt", icon: "mdi:solar-power", size: [6, 4] },
+  energyflow: { tag: "af-energyflow", name: "Energiefluss", icon: "mdi:transmission-tower", size: [8, 6] },
   car: { tag: "af-car", name: "Auto", icon: "mdi:car-electric", size: [5, 7] },
   persons: { tag: "af-persons", name: "Personen", icon: "mdi:account", size: [5, 4] },
   vacuum: { tag: "af-vacuum", name: "Saugroboter", icon: "mdi:robot-vacuum", size: [6, 4] },

@@ -3,6 +3,7 @@ import { locale, t } from "../i18n";
 import qrcode from "qrcode-generator";
 import { css, html, nothing, svg } from "lit";
 import { anyIcon } from "../icons";
+import { printerScene } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
 import { ago, fmt, fmtTime, stateOf } from "../util";
@@ -197,7 +198,7 @@ class AfPet extends AfTickingWidget {
     return html`<div class="wrap">
       <div class="left">
         <div class="head">${anyIcon(o.icon ?? "cat")}<span>${o.name ?? t("Haustier")}</span></div>
-        <div class="big display num">${Number.isFinite(today) ? today : "–"}<span style="font-size:.4em">×</span></div>
+        <div class="big display num">${Number.isFinite(today) ? html`${today}<span style="font-size:.4em">×</span>` : "–"}</div>
         <div class="unit">${o.unit ?? t("Besuche heute")}</div>
         ${last ? html`<div class="last">${t("zuletzt {time}", { time: fmtTime(last) })} · ${ago(last)}</div>` : nothing}
         ${this.times.length ? html`<div class="times">${this.times.map((time) => html`<span class="num">${fmtTime(time)}</span>`)}</div>` : nothing}
@@ -246,6 +247,10 @@ export const dayAverage = (days: (number | null)[]): number | null => {
   const v = days.filter((x): x is number => x != null && Number.isFinite(x));
   return v.length >= 3 ? v.reduce((a, b) => a + b, 0) / v.length : null;
 };
+
+/** Farbe des Vergleichs: mehr verbraucht ist schlecht (up = Warnfarbe), mehr Sonne ist gut (down = Grün) */
+export const vsTone = (dir: "up" | "down" | "same", solar: boolean): "up" | "down" | "" => (dir === "same" ? "" : (dir === "up") === solar ? "down" : "up");
+const isSolar = (r: { icon?: string }): boolean => /solar|sun/.test(r.icon ?? "");
 
 /** Abweichung vom Ø: „▲ 12 % über Ø“; null bei zu wenig Daten */
 export const vsAverage = (value: number, avg: number | null): { dir: "up" | "down" | "same"; pct: number } | null => {
@@ -305,6 +310,40 @@ class AfBalance extends AfTickingWidget {
         display: flex;
         flex-direction: column;
       }
+      :host {
+        container-type: inline-size;
+      }
+      /* Ein Satz vorn: wie viel, und ist das viel? */
+      .hero {
+        font-size: calc(52px * var(--af-fs, 1));
+        line-height: 1.08;
+        margin-top: 14px;
+        text-wrap: balance;
+      }
+      .hero.far {
+        font-size: min(96px, 9cqw);
+      }
+      .hero small {
+        display: block;
+        font-family: var(--af-sans);
+        font-weight: 400;
+        letter-spacing: 0;
+        font-size: max(24px, 0.5em);
+        margin-top: 8px;
+        color: var(--af-ink-2);
+      }
+      .hero small.up {
+        color: var(--af-warn, var(--af-alert));
+      }
+      .hero small.down {
+        color: var(--af-good-text);
+      }
+      /* zwei Spalten und ungerade viele Karten: die letzte über die ganze Breite */
+      @container (min-width: 622px) and (max-width: 943px) {
+        .group:last-child:nth-child(odd) {
+          grid-column: 1 / -1;
+        }
+      }
       .groups {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -321,8 +360,10 @@ class AfBalance extends AfTickingWidget {
         box-shadow: var(--af-card-shadow, none);
         padding: 26px 30px;
       }
+      /* passen Name und Wert nicht nebeneinander, rutscht der Wert in die nächste Zeile */
       .row {
         display: flex;
+        flex-wrap: wrap;
         align-items: baseline;
         gap: 14px;
         margin-top: 18px;
@@ -334,10 +375,13 @@ class AfBalance extends AfTickingWidget {
       }
       .name {
         flex: 1;
+        overflow-wrap: break-word;
         font-size: calc(19px * var(--af-fs, 1));
         color: var(--af-ink-2);
       }
       .val {
+        flex: none;
+        margin-left: auto;
         font-size: 34px;
         text-align: right;
       }
@@ -346,10 +390,16 @@ class AfBalance extends AfTickingWidget {
         color: var(--af-ink-3);
         margin-left: 4px;
       }
+      .val small,
+      .cost,
+      .vs {
+        font-weight: 400;
+        letter-spacing: 0;
+      }
       .cost {
         display: block;
         font-size: calc(17px * var(--af-fs, 1));
-        color: var(--af-ink-3);
+        color: var(--af-ink-2);
         margin-top: 2px;
       }
       .calm {
@@ -360,7 +410,7 @@ class AfBalance extends AfTickingWidget {
       .vs {
         display: block;
         font-family: var(--af-sans);
-        font-size: calc(15px * var(--af-fs, 1));
+        font-size: calc(17px * var(--af-fs, 1));
         color: var(--af-ink-3);
         margin-top: 2px;
       }
@@ -368,7 +418,7 @@ class AfBalance extends AfTickingWidget {
         color: var(--af-warn, var(--af-alert));
       }
       .vs.down {
-        color: var(--af-good);
+        color: var(--af-good-text);
       }
       .share {
         margin-top: 18px;
@@ -606,17 +656,17 @@ class AfBalance extends AfTickingWidget {
   }
 
   /** Vergleich mit dem Ø der 7 Tage davor – nur für ganze Tage (gestern), ein halber Tag wäre immer „weniger“ */
-  private compare(value: number, avg: number | null) {
+  private compare(value: number, avg: number | null, solar: boolean) {
     if (this.offset === 0) return nothing;
     const c = vsAverage(value, avg);
     if (!c) return nothing;
     const text = c.dir === "same" ? t("wie im Ø") : c.dir === "up" ? t("▲ {n} % über Ø", { n: c.pct }) : t("▼ {n} % unter Ø", { n: c.pct });
-    return html`<span class="vs ${c.dir}">${text}</span>`;
+    return html`<span class="vs ${vsTone(c.dir, solar)}">${text}</span>`;
   }
 
   /** PV-Anteil: wie viel vom Verbrauch hat die Solaranlage gedeckt? (Zeile mit Sonnen-Icon + Zeile mit gleicher Einheit) */
   private solarShare(rows: BalanceRow[]) {
-    const solar = rows.find((r) => /solar|sun/.test(r.icon ?? ""));
+    const solar = rows.find(isSolar);
     const grid = rows.find((r) => r !== solar && (r.type ?? "change") === "change" && this.unitOf(r) === (solar ? this.unitOf(solar) : ""));
     if (!solar || !grid) return nothing;
     const pv = this.values[`${solar.entity}|${solar.cost ?? ""}`]?.value ?? 0;
@@ -627,6 +677,18 @@ class AfBalance extends AfTickingWidget {
       <div class="sbar"><i style="width:${share}%"></i></div>
       <span>${t("{name} deckte {n} % vom Verbrauch", { name: solar.name, n: share })}</span>
     </div>`;
+  }
+
+  /** Hauptaussage: die erste Zeile der ersten Gruppe – Zeitraum, Menge und der Vergleich in Worten */
+  private hero(r: BalanceRow | undefined) {
+    const v = r && this.values[`${r.entity}|${r.cost ?? ""}`];
+    if (!r || v?.value == null) return nothing;
+    const c = this.offset === 0 ? null : vsAverage(v.value, v.avg);
+    const amount = `${fmt(v.value, Math.abs(v.value) >= 100 ? 0 : 1)} ${this.unitOf(r)}`;
+    const when = this.week ? (this.offset < 0 ? t("Letzte Woche") : t("Diese Woche")) : this.offset < 0 ? t("Gestern") : t("Heute bis jetzt");
+    const vs = !c ? "" : c.dir === "same" ? t("so viel wie sonst") : c.dir === "up" ? t("{n} % mehr als sonst", { n: c.pct }) : t("{n} % weniger als sonst", { n: c.pct });
+    const cost = v.cost != null && v.cost > 0.004 ? `${fmt(v.cost, 2)} €` : "";
+    return html`<div class="hero display num ${this.ctx?.far ? "far" : ""}">${when} ${amount}${vs || cost ? html`<small class=${c?.dir ?? ""}>${[vs, cost].filter(Boolean).join(" · ")}</small>` : nothing}</div>`;
   }
 
   /** Wann wie viel Strom: 24 Stundenbalken, PV als zweite Farbe darüber, Spitze und Grundlast in Worten */
@@ -693,7 +755,8 @@ class AfBalance extends AfTickingWidget {
       }))
       .filter((g) => g.rows.length);
     return html`<div class="bal"><div class="label">${o.label ?? t("Energie-Bilanz")} · ${when}</div>
-      ${groups.length
+      ${this.hero(groups[0]?.rows[0])}
+      ${this.ctx?.far ? nothing : groups.length
         ? html`<div class="groups">
             ${groups.map(
               (g) => html`<div class="group">
@@ -709,7 +772,7 @@ class AfBalance extends AfTickingWidget {
                     <span class="val display num"
                       >${fmt(value, dec)}<small>${unit}</small>${v.cost != null && v.cost > 0.004
                         ? html`<span class="cost">${fmt(v.cost, 2)} €</span>`
-                        : nothing}${this.compare(value, v.avg)}</span
+                        : nothing}${this.compare(value, v.avg, isSolar(r))}</span
                     >
                   </div>`;
                 })}
@@ -786,7 +849,7 @@ class AfQr extends AfWidget {
         <div class="hint">${o.hint ?? t("Handy-Kamera auf den Code halten")}</div>
       </div>`;
     }
-    if (!o.ssid) return html`<div class="wrap">${label}<div class="hint">${t("Netzname und Passwort im Editor eintragen.")}</div></div>`;
+    if (!o.ssid) return html`<div class="wrap">${label}<div class="hint">${t("Netzname und Passwort im Studio eintragen.")}</div></div>`;
     const type = o.encryption ?? (o.password ? "WPA" : "nopass");
     const data = `WIFI:T:${type};S:${esc(String(o.ssid))};${type === "nopass" ? "" : `P:${esc(String(o.password ?? ""))};`}${o.hidden ? "H:true;" : ""};`;
     const qr = qrcode(0, "M");
@@ -843,6 +906,18 @@ class AfJob extends AfTickingWidget {
         font-size: 0.4em;
         color: var(--af-ink-3);
       }
+      .top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .sc-print {
+        flex: 0 1 132px;
+        min-width: 0;
+        height: 124px;
+        color: var(--af-ink-2);
+      }
       .bar {
         height: 8px;
         border-radius: 4px;
@@ -897,10 +972,12 @@ class AfJob extends AfTickingWidget {
       if (Number.isFinite(v)) rows.push([temp.name, `${fmt(v, 0)}°`]);
     }
     if (val(o.status)) rows.push([t("Status"), String(val(o.status))]);
+    // Schichten verraten den 3D-Drucker
+    const drawn = o.picture === "printer" || (o.picture !== false && !!(o.layer || o.layers));
     return html`<div class="label">${o.label ?? t("Auftrag")}</div>
       ${val(o.title) ? html`<div class="title display">${val(o.title)}</div>` : nothing}
       ${Number.isFinite(progress)
-        ? html`<div class="pct display num">${fmt(progress, 0)}<small>%</small></div>
+        ? html`<div class="top"><div class="pct display num">${fmt(progress, 0)}<small>%</small></div>${drawn ? printerScene(progress, progress < 100 && !/paus|idle|finish|fail|fertig|abgebrochen|offline/i.test(String(val(o.status) ?? ""))) : nothing}</div>
             <div class="bar"><i style="width:${Math.max(0, Math.min(100, progress))}%"></i></div>`
         : nothing}
       <div class="rows">${rows.map(([k, v]) => html`<div class="r"><span>${k}</span><span class="num">${v}</span></div>`)}</div>`;

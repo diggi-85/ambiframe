@@ -84,3 +84,17 @@ describe("Form der Laufbänder", () => {
     expect(tickerLookOf("saison-weihnachten")).toBe("float");
   });
 });
+
+import { dataHue } from "../src/styles";
+
+describe("Daten als Farbe", () => {
+  const h = (state: string) => ({ states: { "sensor.preis": { state } } });
+  it("günstig grün, teuer rot, Temperatur blau → rot; ohne Wert nichts", () => {
+    const dc = { entity: "sensor.preis", low: 0.2, high: 0.4 };
+    expect(dataHue(h("0.1"), dc)).toBe(135);
+    expect(dataHue(h("0.5"), dc)).toBe(0);
+    expect(dataHue(h("10"), { entity: "sensor.preis", scale: "temperature", low: 10, high: 30 })).toBe(215);
+    expect(dataHue(h("unavailable"), dc)).toBeUndefined();
+    expect(dataHue(h("0.3"), undefined)).toBeUndefined();
+  });
+});

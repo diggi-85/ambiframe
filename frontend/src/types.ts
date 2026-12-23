@@ -89,8 +89,8 @@ export interface WidgetLook {
   opacity?: number;
   /** Innenabstand in px */
   padding?: number;
-  /** Bewegung nur dieser Kachel: off = still; motion_duration = eigene Dauer in s (fehlt = wie die Seite) */
-  motion?: "off";
+  /** Bewegung nur dieser Kachel: off = still, sonst eigene Art wie chart_motion; motion_duration = eigene Dauer in s (fehlt = wie die Seite) */
+  motion?: "soft" | "spring" | "fade" | "off";
   motion_duration?: number;
   /** Kachel: eigene Kartenfarbe und deren Deckkraft in % */
   bg?: string;
@@ -144,8 +144,18 @@ export interface PageConfig {
     sources?: { url: string; name?: string; refresh?: number }[];
     /** Abdunkeln für lesbaren Text: fehlt = normal, „light“, „strong“ oder „none“ (Originalbild) */
     shade?: "none" | "light" | "strong";
+    /** Foto: Kacheln als Block in die ruhigste Ecke des Fotos rücken (fehlt = bleiben, wo sie stehen) */
+    smart_place?: boolean;
+    /** Foto: nicht einfärben – keine Tönung, kein Abendfilter, kein warmer Abendschleier */
+    original?: boolean;
+    /** Foto lebendiger: wanderndes Licht, schwebende Lichter oder sanftes Atmen (fehlt = nichts) */
+    fx?: "light" | "bokeh" | "breathe";
+    /** Bewegtes Wetterbild riesig hinter den Kacheln (Wetter der Wetter-Kachel dieser Seite); fehlt = aus */
+    weather_art?: "large" | "full";
   };
   palette: "normal" | "night";
+  /** Fernansicht (eine Hauptaussage, Antippen zeigt die Kacheln): near = nie, far = immer; fehlt = wenn eine Kachel für die Seite spricht */
+  distance?: "near" | "far";
   /** Laufbänder auf dieser Seite ausblenden: no_news, no_home oder none (beide); fehlt = wie eingestellt */
   tickers?: "no_news" | "no_home" | "none";
   /** Übergang beim Erscheinen dieser Seite; fehlt = wie Display/Design */
@@ -153,6 +163,8 @@ export interface PageConfig {
   /** Bewegung von Zahlen und Diagrammen auf dieser Seite; fehlt = wie Design */
   motion?: MotionConfig;
   show_if?: Condition[];
+  /** Relevanz: solange das erfüllt ist, kommt die Seite nach jeder anderen wieder */
+  boost_if?: Condition[];
   /** Eigenes CSS nur für diese Seite */
   css?: string;
   /** Privat: im Gäste-Modus nicht zeigen (Kameras, Wer ist wo …) */
@@ -193,13 +205,21 @@ export type AmbientKind =
   | "hearts"
   | "weather";
 /** Bewegung von Zahlen, Balken, Kurven und Karten – jede Angabe fehlt = Standard */
+export interface DataColor {
+  entity: string;
+  scale?: "price" | "temperature" | "good_bad";
+  /** Wert für das eine Ende (grün/blau) und das andere (rot) */
+  low: number;
+  high: number;
+}
+
 export interface MotionConfig {
   /** nur pro Seite: Art der Bewegung (im Design: chart_motion) */
   style?: "soft" | "spring" | "fade" | "off";
   /** Sekunden je Bewegung (Standard 1.1) */
   duration?: number;
   /** subtle: kurzer Weg ab ~65 %, normal, strong: voller Weg, Karten steigen weiter auf */
-  strength?: "subtle" | "normal" | "strong";
+  strength?: "subtle" | "normal" | "strong" | "stage";
   /** Karten erscheinen nacheinander (Standard soft) */
   stagger?: "off" | "soft" | "strong";
   /** Neuer Wert, während die Seite steht: glow (aufleuchten, Standard), arrow (▲▼), both, off */
@@ -208,6 +228,12 @@ export interface MotionConfig {
   count?: "big" | "all" | "none";
   /** page: nur beim Erscheinen der Seite, always (Standard): auch bei neuen Werten gleiten */
   when?: "page" | "always";
+  /** Neuer Wert, während die Seite steht: roll (Ziffern rollen wie ein Zählwerk, Standard), count (hochzählen wie beim Erscheinen) */
+  change?: "roll" | "count";
+  /** Kachel reagiert, wenn ihr Gerät schaltet: pulse (auf: pulsieren, aus: einmal hüpfen), off (Standard) */
+  react?: "off" | "pulse";
+  /** Solange die Seite steht: live (Standard, leise und passend zum Stil), breathe (Kacheln atmen nach 90 s), off */
+  idle?: "live" | "breathe" | "off";
 }
 export type TransitionKind = "fade" | "blur" | "slide" | "zoom" | "cube" | "flip" | "page" | "curtain" | "circle" | "rise" | "random";
 export interface TransitionConfig {
@@ -220,10 +246,17 @@ export type ThemeMode = "auto" | "light" | "dark";
 
 export type EventKind = "alarm" | "live" | "info" | "page" | "media" | "effect" | "control";
 
+/** Wie ein Moment erscheint: sanft, weich mit Unschärfe, von unten, aus der Mitte, sofort */
+export type MomentEnter = "fade" | "soft" | "rise" | "zoom" | "none" | "quick";
+
 export interface EventConfig {
   id: string;
   /** Art „effect“: welche Animation (confetti, fireworks, hearts, snow …) */
   effect?: AmbientKind;
+  /** Erscheinen und Dauer von Ein-/Ausblenden in s (fehlt = design.moments, sonst wie bisher) */
+  enter?: MomentEnter;
+  enter_duration?: number;
+  exit_duration?: number;
   name?: string;
   enabled: boolean;
   /** Auslöser; bei „page“ ergänzt um weitere Auslöser, bei „media“ stehen die Player in `entities`. */
@@ -262,6 +295,13 @@ export interface EventConfig {
   cooldown?: number;
   at_night?: boolean;
   displays?: string[];
+  /** Mehrere Displays: all = überall (Standard), present = nur wo gerade jemand ist (sonst überall), wave = nacheinander durchs Haus */
+  target?: "all" | "present" | "wave";
+  /** Abstand zwischen zwei Displays bei „wave“ in s (Standard 6) */
+  wave_delay?: number;
+  /** Nur zur Laufzeit (Benachrichtigung): fester Text und Bild statt Entität */
+  message?: string;
+  image?: string;
   /** Ton: mitgelieferter (gong, alarm …), eigener aus der Tonbibliothek (ID) oder Link/„media-source://…“; Lautstärke 0–100 */
   sound?: string;
   volume?: number;
@@ -270,6 +310,8 @@ export interface EventConfig {
   sound_interval?: number;
   /** Erinnerung oben rechts (Hinweise): fehlt = bleibt bis angetippt, „off“ = keine, Zahl = nach so vielen Minuten weg */
   reminder?: "off" | number;
+  /** Hinweis: Knöpfe „Später erinnern“ (fehlt = an) */
+  later?: boolean;
   /** Erinnerung verschwindet, sobald der Auslöser wieder in den Ausgangszustand wechselt (Standard: ja) */
   reminder_clear?: boolean;
   /** Mini-Karte (Medien): nach so vielen Sekunden je Titel ausblenden (fehlt = dauerhaft); nach Pause noch so lange zeigen */
@@ -289,6 +331,8 @@ export interface EventConfig {
   pip_position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
   pip_size?: "small" | "large";
   pip_layout?: "card" | "video";
+  /** Hinweis (info): card = Karte (Standard), headline = Titel riesig über die ganze Seite, Seite dahinter abgedunkelt */
+  info_layout?: "card" | "headline";
   pip_snooze?: boolean;
   /** Antippen des Bild-im-Bilds: full = Kamera im Vollbild (Standard), close = schließen */
   pip_tap?: "full" | "close";
@@ -311,17 +355,41 @@ export interface EventConfig {
   event_types?: string[];
 }
 
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+/** Ein Eintrag der Wiedergabeliste – alle Regeln optional */
+export interface PlaylistItem {
+  page: string;
+  duration?: number;
+  show_if?: Condition[];
+  /** nur jede N-te Runde */
+  every?: number;
+  /** nur zu diesen Uhrzeiten („07:30“, „*:00“ = jede volle Stunde) – dann schiebt sie sich dazwischen */
+  at?: string[];
+  /** frühestens wieder nach so vielen Minuten */
+  gap?: number;
+  /** höchstens so oft am Tag */
+  per_day?: number;
+  /** nur an diesen Wochentagen */
+  weekdays?: Weekday[];
+  /** nur, wenn sich diese Entität seit dem letzten Zeigen geändert hat (neue Folge, neue Meldung) */
+  new_if?: string;
+  /** kommt nicht in der Runde, sondern immer direkt nach dieser Seite */
+  follows?: string;
+}
+
 export interface DisplayConfig {
   id: string;
   name: string;
   /** show_if: Eintrag nur, wenn erfüllt – z. B. morgens andere Seiten als abends */
-  playlist: { page: string; duration?: number; show_if?: Condition[] }[];
+  /** every: nur jede N-te Runde; at: nur zu diesen Uhrzeiten („07:30“, „*:00“ = jede volle Stunde) – dann schiebt sie sich dazwischen */
+  playlist: PlaylistItem[];
   theme?: Theme;
   mode?: ThemeMode;
   /** auto = nach Seitenverhältnis des Geräts (auch beim Drehen) */
   orientation?: "auto" | "landscape" | "portrait";
   transition?: Partial<TransitionConfig>;
-  night: { entity?: string; page?: string };
+  /** tone: Farbe der Nachtseite – fehlt = Bernstein, red = tiefes Rot wie „Nachtwache“ */
+  night: { entity?: string; page?: string; tone?: "amber" | "red" };
   /** mode: embedded = Dashboard über Ambiframe; screensaver = Dashboard in Fully, Ambiframe als Bildschirmschoner nach idle s */
   control: { enabled: boolean; mode?: "embedded" | "screensaver"; dashboard: string; idle: number };
   events: "all" | string[];
@@ -335,6 +403,8 @@ export interface DisplayConfig {
   pause_minutes?: number;
   /** Lesbarkeit für dieses Display; fehlt = wie Design */
   text_size?: TextSize;
+  /** Fernansicht der Seiten; fehlt = an */
+  far_view?: boolean;
   /** Textgröße im Kinder-Modus */
   kids_text_size?: TextSize;
   contrast?: "normal" | "high";
@@ -367,12 +437,22 @@ export interface DisplayConfig {
   oled?: boolean;
   /** Bildschirm aus, solange alle diese Personen nicht zu Hause sind (Momente wecken trotzdem) */
   screen_off?: { away?: string[] };
+  /**
+   * Anwesenheit vor dem Display (Präsenz-/Bewegungsmelder, Personen): nach `idle_after` Minuten ohne jemanden
+   * ruhen (dim = abdunkeln auf `dim` %, off = Bildschirm aus, page = `idle_page` zeigen); kommt jemand, wacht es auf
+   * und zeigt auf Wunsch `wake_page` für `wake_seconds` s. Momente mit „nur wo jemand ist“ fragen dieselben Melder.
+   */
+  presence?: { entities?: string[]; idle_after?: number; idle?: "none" | "dim" | "off" | "page"; idle_page?: string; dim?: number; wake_page?: string; wake_seconds?: number };
+  /** Helligkeit nach Raumlicht: Lux-Sensor, min/max in %, ab wie viel Lux dunkel/hell; hardware = Fully-Helligkeit statt nur abdunkeln */
+  brightness?: { entity?: string; min?: number; max?: number; dark_lux?: number; bright_lux?: number; hardware?: boolean };
+  /** Ohne Verbindung zu HA: calm = letzte Werte gedämpft und dezenter Hinweis (Standard), none = nichts; nach `after` s; Werte `keep` min behalten */
+  offline?: { look?: "calm" | "none"; after?: number; keep?: number };
   /** Videostream als Kamera-Entität (Puppet-Add-on rendert, nur auf Abruf) */
   stream?: { enabled?: boolean; resolution?: "4k" | "1080p" | "both"; interval?: number; renderer?: string };
 }
 
 export type DisplayDesign = Partial<
-  Pick<AmbiframeConfig["design"], "accent" | "evening" | "fonts" | "ambient" | "colors" | "radius" | "card_style" | "gap" | "css" | "language" | "cover_colors" | "cover_players" | "palette" | "chart_motion" | "motion" | "ticker_look" | "ha_theme">
+  Pick<AmbiframeConfig["design"], "accent" | "evening" | "fonts" | "ambient" | "colors" | "radius" | "card_style" | "gap" | "css" | "language" | "cover_colors" | "cover_players" | "photo_colors" | "photo_tint" | "type_breathe" | "glass" | "data_color" | "palette" | "chart_motion" | "motion" | "ticker_look" | "ha_theme">
 >;
 
 /** far: aus der Ferne – deutlich größer, Kleingedrucktes (Zweitzeilen, Details) entfällt */
@@ -420,7 +500,7 @@ export interface HomeTickerItem {
   icon?: string;
 }
 
-export type Theme = "signature" | "ruhig" | "klar" | "glass" | "daheim" | "editorial" | "aurora" | "pixel" | "arcade" | "cockpit" | "wohnapp" | "axel" | "klartext" | "fallblatt" | "bauhaus" | "softui" | "boho" | "landhaus" | "galerie" | "papier" | "eink" | "artdeco" | "terminal" | "verspielt" | "leitsystem" | "swiss" | "rams" | "lobby" | "bilderbuch" | "saisonal" | "hemma" | "hemma_schlicht" | "ha_theme"
+export type Theme = "signature" | "ruhig" | "klar" | "glass" | "daheim" | "editorial" | "aurora" | "pixel" | "arcade" | "cockpit" | "wohnapp" | "axel" | "klartext" | "fallblatt" | "bauhaus" | "softui" | "boho" | "landhaus" | "galerie" | "papier" | "analog" | "eink" | "artdeco" | "terminal" | "verspielt" | "leitsystem" | "swiss" | "rams" | "lobby" | "bilderbuch" | "saisonal" | "hemma" | "hemma_schlicht" | "ha_theme" | "roehre" | "japandi" | "liquid" | "nachtwache"
   // „Jahreszeiten“ zur Laufzeit – nicht in der Konfiguration
   | "saison-weihnachten" | "saison-silvester" | "saison-valentin" | "saison-ostern" | "saison-halloween" | "saison-fruehling" | "saison-sommer" | "saison-herbst" | "saison-winter";
 
@@ -440,11 +520,26 @@ export interface AmbiframeConfig {
     theme: Theme;
     mode?: ThemeMode;
     accent?: string;
-    evening: "sun" | "off";
+    /** sun: nach Sonnenuntergang wärmer (auf einen Schlag), flow: Wärme folgt fließend dem Sonnenstand, off */
+    evening: "sun" | "off" | "flow";
+    /** Farben aus dem gerade gezeigten Foto übernehmen (Cover geht vor) */
+    photo_colors?: boolean;
+    /** Schrift atmet mit dem Tag: variable Titelschriften morgens etwas kräftiger, abends etwas feiner */
+    type_breathe?: boolean;
+    /** Milchglas-Karten: classic (fehlt) oder liquid – Lichtkante folgt der Sonne, etwas mehr Sättigung */
+    glass?: "classic" | "liquid";
+    /** Fotos tönen: accent = leicht in Akzentfarbe, duotone = zweifarbig aus Hintergrund und Akzent; fehlt/off = Originalfarben */
+    photo_tint?: "off" | "accent" | "duotone";
+    /** Daten als Farbe: ein Wert färbt Akzent und Hintergrund leicht ein (price: grün→rot, temperature: blau→rot) */
+    data_color?: DataColor;
     /** Schrift-IDs aus fonts.json; fehlt = Schrift des Stils */
     fonts?: { display?: string; text?: string };
     /** Hintergrund-Animation; type fehlt = Standard des Stils */
     ambient?: { type?: AmbientKind; strength?: 1 | 2 | 3; speed?: "slow" | "normal"; color?: string; weather?: string };
+    /** Momente: Erscheinen und Dauer von Ein-/Ausblenden in s für alle Ereignisse (fehlt = wie bisher) */
+    /** stack: mehrere Hinweise gleichzeitig als eine Karte mit „+N“ (fehlt = an; false = nur der neueste) */
+    /** evening/morning: Uhrzeiten für „Später erinnern“ (Standard 18:00 / 07:00) */
+    moments?: { enter?: MomentEnter; duration?: number; exit?: number; stack?: boolean; evening?: string; morning?: string };
     transition?: Partial<TransitionConfig>;
     /** Eigene Farben je Hell/Dunkel – überschreiben die des Stils */
     colors?: { dark?: ColorSet; light?: ColorSet };
@@ -510,7 +605,9 @@ export interface AmbiframeConfig {
   /** Eigene Töne für Ereignisse: Name und Quelle (Link, /local/… oder media-source://…) */
   sounds?: SoundConfig[];
   /** KI-Zusammenfassung (ai_task, bevorzugt Gemini) */
-  summary?: { enabled?: boolean; times?: string[]; ai_task?: string; style?: "facts" | "friendly"; /** Abend: erst Rückblick auf den Tag (Standard an) */ review?: boolean };
+  /** Benachrichtigungen an notify.ambiframe_*: wie lange, Ton, Erinnerung, Optik, nachts, welche Displays */
+  notify?: { duration?: number; sound?: string; reminder?: "off" | number; layout?: "card" | "headline"; later?: boolean; at_night?: boolean; target?: "all" | "present" | "wave"; icon?: string };
+  summary?: { enabled?: boolean; times?: string[]; ai_task?: string; style?: "facts" | "friendly"; /** Abend: erst Rückblick auf den Tag (Standard an) */ review?: boolean; /** Tageswerte für den Abendrückblick */ review_entities?: string[] };
   displays: DisplayConfig[];
   pages: PageConfig[];
   events: EventConfig[];

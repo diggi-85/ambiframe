@@ -64,6 +64,52 @@
           "description": "Mediaspeler waarop Ambiframe speelt."
         }
       }
+    },
+    "notify": {
+      "name": "Bericht op schermen tonen",
+      "description": "Toont een bericht als meldingsmoment op de Ambiframe-schermen – met titel, afbeelding, pictogram en geluid. Daarna blijft het in het meldingencentrum.",
+      "fields": {
+        "message": {
+          "name": "Bericht",
+          "description": "Tekst van het bericht."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Grote regel boven het bericht."
+        },
+        "displays": {
+          "name": "Schermen",
+          "description": "ID’s van de schermen, bijv. keuken. Leeg = alle."
+        },
+        "image": {
+          "name": "Afbeelding",
+          "description": "Link naar een afbeelding (https://… of /local/…) of een camera-entiteit."
+        },
+        "icon": {
+          "name": "Pictogram",
+          "description": "bijv. mdi:food."
+        },
+        "duration": {
+          "name": "Duur",
+          "description": "Zoveel seconden zichtbaar (standaard: zoals onder Meldingen in de Studio)."
+        },
+        "sound": {
+          "name": "Geluid",
+          "description": "Meegeleverd geluid (gong, chime …), je eigen uit de geluidsbibliotheek of een link."
+        },
+        "layout": {
+          "name": "Weergave",
+          "description": "Kaart of grote kop."
+        },
+        "target": {
+          "name": "Waar?",
+          "description": "Overal, alleen waar iemand is, of na elkaar door het huis."
+        },
+        "at_night": {
+          "name": "Ook ’s nachts",
+          "description": "Ook op de nachtpagina groot tonen (anders alleen als herinnering)."
+        }
+      }
     }
   },
   "entity": {
@@ -120,6 +166,14 @@
       "stream_1080p": {
         "name": "Videostream Full HD"
       }
+    },
+    "notify": {
+      "notify": {
+        "name": "Bericht"
+      },
+      "notify_all": {
+        "name": "Bericht aan alle schermen"
+      }
     }
   },
   "issues": {
@@ -156,6 +210,21 @@
     },
     "abort": {
       "pairing_failed": "Koppelen kon niet starten. Zet de Apple TV aan en probeer het opnieuw."
+    }
+  },
+  "selector": {
+    "notify_layout": {
+      "options": {
+        "card": "Kaart",
+        "headline": "Kop"
+      }
+    },
+    "notify_target": {
+      "options": {
+        "all": "Overal",
+        "present": "Alleen waar iemand is",
+        "wave": "Na elkaar"
+      }
     }
   }
 }

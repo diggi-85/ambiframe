@@ -1,14 +1,17 @@
 // Haus-Widgets: value, rooms, status, calendar, infoline
-import { locale, t } from "../i18n";
-import { css, html, nothing, type PropertyValues } from "lit";
+import { lang, locale, t } from "../i18n";
+import { css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
 import { isAllDay, loadEvents, type CalEvent } from "../data";
-import { MDI_MAP, binIcon, iconSvg, weatherIcon, weatherLabel } from "../icons";
-import { alignStyles, widgetStyles } from "../styles";
+import { MDI_MAP, binAct, binIcon, iconSvg, weatherIcon, weatherLabel } from "../icons";
+import { calendarIcon, checkIcon, livingIcon, musicBars } from "./scenes";
+import { SOON } from "../statement";
+import { COMPOSITION, ENSO, ROOM_COLUMNS, alignStyles, widgetStyles } from "../styles";
 import type { Condition, Hass } from "../types";
-import { areaOf, binDays, checkCondition, dayDiff, dueWithin, duration, fmt, fmtTime, nameOf, numberOf, parseDate, relDay, stateOf, valueOf } from "../util";
-import { AfTickingWidget, AfWidget, define } from "./base";
+import { areaOf, binDays, checkCondition, dayDiff, dueWithin, duration, fmt, fmtTime, fmtUnit, nameOf, numberOf, parseDate, relDay, stateOf, valueOf } from "../util";
+import { AfTickingWidget, AfWidget, DENSITY_LIMITS, define } from "./base";
+import { weatherArt, weatherArtStyles, windKmh } from "./weather-art";
 
 const icon = (name?: string) => iconSvg(name ? MDI_MAP[name] ?? name : undefined);
 const unitSuffix = (unit?: string) => (unit === "°C" || unit === "°F" ? "°" : unit ? ` ${unit}` : "");
@@ -16,7 +19,7 @@ const unitSuffix = (unit?: string) => (unit === "°C" || unit === "°F" ? "°" :
 const cardStyles = css`
   .card .bigic {
     font-size: 60px;
-    color: var(--af-accent);
+    color: var(--af-accent-text);
     margin-top: 26px;
     display: flex;
     gap: 14px;
@@ -80,13 +83,27 @@ class AfValue extends AfWidget {
         font-size: calc(19px * var(--af-fs, 1));
         color: var(--af-ink-2);
       }
+      .plain {
+        width: 100%;
+        container-type: inline-size;
+      }
       .plain .big {
-        font-size: 88px;
+        font-size: min(88px, calc(100cqi / (var(--n, 4) * 0.64) * var(--af-wide, 1)));
+        white-space: nowrap;
         line-height: 1;
         margin-top: 12px;
       }
+      /* Karte: die Zahl wird kleiner, bevor sie am Rand abgeschnitten wird (--n = Zeichen, Komma und Grad zählen halb) */
+      .card {
+        container-type: inline-size;
+      }
+      .card .big {
+        font-size: min(128px, calc(100cqi / (var(--n, 4) * 0.64) * var(--af-wide, 1)));
+        white-space: nowrap;
+      }
       /* Riesig: ein Wert füllt das Feld – lesbar von weit weg */
-      :host([huge]) {
+      :host([huge]),
+      :host([density="compact"]) {
         container-type: size;
       }
       .huge {
@@ -131,25 +148,32 @@ class AfValue extends AfWidget {
       const n = numberOf(this.hass, entity, attribute);
       return o.cold != null && n != null && n < Number(o.cold);
     };
+    const main = stateOf(this.hass, o.entity);
+    const raw = valueOf(this.hass, o.entity, o.attribute);
+    const unit = o.unit ?? (o.attribute ? "°" : main?.attributes.unit_of_measurement);
     this.toggleAttribute("huge", o.style === "huge");
+    // kompakt (nur ohne feste Darstellung): Zahl und Einheit füllen die Kachel, ohne Namen
+    if (this.density(DENSITY_LIMITS.value, o.style != null) === "compact")
+      return html`<div class="huge"><div class="big display num ${cold(o.entity, o.attribute) ? "cold" : ""}" style="--n:${Math.max(2, value.length)}">${value}</div></div>`;
     if (o.style === "huge") {
       return html`<div class="huge">
-        <div class="name">${o.icon ? html`${icon(o.icon)} ` : nothing}${name}</div>
+        <div class="name">${o.icon ? html`${livingIcon(o.icon, main, raw, unit)} ` : nothing}${name}</div>
         <div class="big display num ${cold(o.entity, o.attribute) ? "cold" : ""}" style="--n:${Math.max(2, value.length)}">${value}</div>
       </div>`;
     }
+    const wide = Math.max(2, [...value].reduce((n, c) => n + (/[.,°\s]/.test(c) ? 0.45 : 1), 0)).toFixed(2);
     if (o.style !== "card") {
       return html`<div class="plain">
-        <div class="name">${o.icon ? html`${icon(o.icon)} ` : nothing}${name}</div>
-        <div class="big display num ${cold(o.entity, o.attribute) ? "cold" : ""}">${value}</div>
+        <div class="name">${o.icon ? html`${livingIcon(o.icon, main, raw, unit)} ` : nothing}${name}</div>
+        <div class="big display num ${cold(o.entity, o.attribute) ? "cold" : ""}" style="--n:${wide}">${value}</div>
       </div>`;
     }
     const sub = o.sub?.entity ? `${this.formatted(o.sub.entity, o.sub.attribute, 0, "")} ${o.sub.suffix ?? ""}` : "";
     const secondary = (o.secondary ?? []) as { name?: string; entity: string; attribute?: string; decimals?: number }[];
     return html`<div class="card" style="width:100%">
       <div class="label">${o.label ?? ""}</div>
-      <div class="bigic">${icon(o.icon ?? "thermo")}</div>
-      <div class="big display num ${cold(o.entity, o.attribute) ? "cold" : ""}">${value}</div>
+      <div class="bigic">${livingIcon(o.icon ?? "thermo", main, raw, unit)}</div>
+      <div class="big display num ${cold(o.entity, o.attribute) ? "cold" : ""}" style="--n:${wide}">${value}</div>
       <div class="cond">${name}</div>
       ${sub ? html`<div class="sub num">${sub}</div>` : nothing}
       ${secondary.length
@@ -190,18 +214,23 @@ class AfRooms extends AfWidget {
   static styles = [
     widgetStyles,
     css`
+      /* Schrift nach freiem Platz: wenige Räume in einer hohen Kachel werden groß (--rows = Zeilen des Rasters) */
+      :host {
+        container-type: size;
+        --rh: calc(100cqh / var(--rows, 2));
+      }
       /* In einer Karte stehen die Werte mittig (sonst oben angeklebt, unten leer); frei stehend bündig mit den Nachbarn */
       .grid {
         display: grid;
         column-gap: 24px;
-        row-gap: 64px;
+        row-gap: clamp(28px, calc(var(--rh) * 0.16), 64px);
         box-sizing: border-box;
         min-height: 100%;
         align-content: var(--af-fill-align, start);
         padding-top: var(--af-fill-pad, 40px);
       }
       .n {
-        font-size: calc(19px * var(--af-fs, 1));
+        font-size: calc(clamp(20px, var(--rh) * 0.09, 32px) * var(--af-fs, 1));
         color: var(--af-ink-2);
       }
       .grid > div {
@@ -210,13 +239,13 @@ class AfRooms extends AfWidget {
       }
       /* passt in die Spalte – breite Schriften (LED-Punkte, Monospace) setzen --af-wide kleiner */
       .v {
-        font-size: min(88px, calc(44cqi * var(--af-wide, 1)));
+        font-size: min(clamp(72px, calc(var(--rh) * 0.34), 140px), calc(36cqi * var(--af-wide, 1)));
         line-height: 1;
         margin-top: 14px;
         white-space: nowrap;
       }
       .s {
-        font-size: calc(16px * var(--af-fs, 1));
+        font-size: calc(clamp(18px, var(--rh) * 0.07, 26px) * var(--af-fs, 1));
         color: var(--af-ink-3);
         margin-top: 10px;
       }
@@ -231,7 +260,7 @@ class AfRooms extends AfWidget {
         font-weight: 500;
       }
       .adv.good {
-        color: var(--af-good);
+        color: var(--af-good-text);
       }
       .adv.warn {
         color: var(--af-warn, var(--af-alert));
@@ -250,10 +279,458 @@ class AfRooms extends AfWidget {
         color: var(--af-alert);
       }
       .advice.ok {
-        color: var(--af-good);
+        color: var(--af-good-text);
       }
       .advice .ic {
         font-size: 1.2em;
+      }
+      /* Bogenfenster, Farbkleckse, Pillen: getönte Flächen ohne eigenen Rahmen */
+      :host(:is([comp="arch"], [comp="cut"], [comp="pill"], [comp="axis"])) .grid {
+        gap: 20px;
+        padding-top: 0;
+        align-content: stretch;
+        grid-auto-rows: 1fr;
+        text-align: center;
+      }
+      :host(:is([comp="arch"], [comp="cut"], [comp="pill"], [comp="axis"])) .grid > div {
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        padding: 20px 14px;
+      }
+      :host(:is([comp="arch"], [comp="cut"], [comp="pill"])) .v {
+        margin-top: 8px;
+        font-size: min(clamp(52px, calc(var(--rh) * 0.3), 140px), calc(34cqi * var(--af-wide, 1)));
+      }
+      :host([comp="arch"]) .grid {
+        gap: 12px 20px;
+      }
+      :host([comp="arch"]) .s {
+        margin-top: 4px;
+      }
+      :host([comp="arch"]) .grid > div {
+        border-radius: 999px 999px 10px 10px;
+        padding: clamp(14px, calc(var(--rh) * 0.24 - 32px), 90px) 14px 10px;
+        background: color-mix(in srgb, var(--af-accent) 20%, transparent);
+      }
+      :host(:is([comp="cut"], [comp="pill"])) .grid > div {
+        --tint: var(--af-accent);
+        border-radius: 40px;
+        background: color-mix(in srgb, var(--tint) 24%, transparent);
+      }
+      :host(:is([comp="cut"], [comp="pill"])) .grid > div:nth-child(3n + 2) {
+        --tint: var(--af-cold);
+      }
+      :host(:is([comp="cut"], [comp="pill"])) .grid > div:nth-child(3n) {
+        --tint: var(--af-good);
+      }
+      :host([comp="axis"]) .grid > div + div {
+        border-left: 1px solid var(--af-line);
+      }
+      /* Räume im Motiv der Fernansicht. --p = Lage zwischen „kalt“ (0) und „warm“ (100) */
+      :host(:is([comp="enso"], [comp="dial"], [comp="frame"], [comp="well"], [comp="slab"])) .grid {
+        gap: 20px;
+        padding-top: 0;
+        align-content: stretch;
+        grid-auto-rows: 1fr;
+      }
+      :host(:is([comp="enso"], [comp="dial"], [comp="frame"], [comp="well"])) .grid > div {
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        text-align: center;
+      }
+      :host(:is([comp="enso"], [comp="dial"], [comp="frame"], [comp="well"])) .v {
+        --d: min(100cqi, calc(var(--rh) * 0.62));
+        order: -1;
+        position: relative;
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        width: var(--d);
+        height: var(--d);
+        margin: 0 0 12px;
+        font-size: calc(var(--d) * 0.3 * var(--af-wide, 1));
+      }
+      :host(:is([comp="enso"], [comp="dial"], [comp="frame"], [comp="well"], [comp="slab"])) .n {
+        color: var(--af-ink);
+        font-size: calc(clamp(20px, min(var(--rh) * 0.075, 11cqi), 30px) * var(--af-fs, 1));
+        line-height: 1.2;
+        overflow-wrap: break-word;
+        hyphens: auto;
+      }
+      :host(:is([comp="enso"], [comp="dial"], [comp="frame"], [comp="well"])) .s {
+        margin-top: 4px;
+      }
+      /* Japandi: jeder Raum ein Tuschekreis, jeder anders gedreht */
+      :host([comp="enso"]) .v::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: var(--af-ink);
+        opacity: 0.78;
+        -webkit-mask: ${unsafeCSS(ENSO)} center / contain no-repeat;
+        mask: ${unsafeCSS(ENSO)} center / contain no-repeat;
+      }
+      :host([comp="enso"]) .grid > div:nth-child(3n + 2) .v::before {
+        transform: rotate(130deg);
+      }
+      :host([comp="enso"]) .grid > div:nth-child(3n) .v::before {
+        transform: rotate(-105deg);
+      }
+      /* Cockpit: der farbige Bogen reicht bis zur gemessenen Temperatur */
+      :host([comp="dial"]) .v::before,
+      :host([comp="dial"]) .v::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+      }
+      :host([comp="dial"]) .v::before {
+        background: repeating-conic-gradient(from 224.4deg, var(--af-ink-2) 0 1.2deg, transparent 1.2deg 13.5deg);
+        -webkit-mask: radial-gradient(closest-side, transparent 90%, #000 90.6% 99%, transparent 99.6%);
+        mask: radial-gradient(closest-side, transparent 90%, #000 90.6% 99%, transparent 99.6%);
+        clip-path: polygon(0 0, 100% 0, 100% 100%, 86% 86%, 50% 50%, 14% 86%, 0 100%);
+      }
+      :host([comp="dial"]) .v::after {
+        background: conic-gradient(from 225deg, var(--af-dial, var(--af-accent)) 0 calc(var(--p, 0) * 2.7deg), var(--af-line) 0 270deg, transparent 0);
+        -webkit-mask: radial-gradient(closest-side, transparent 80%, #000 80.8% 86%, transparent 86.8%);
+        mask: radial-gradient(closest-side, transparent 80%, #000 80.8% 86%, transparent 86.8%);
+      }
+      :host([comp="dial"]) .cold {
+        --af-dial: var(--af-cold);
+      }
+      :host([comp="dial"]) .warm {
+        --af-dial: var(--af-alert);
+      }
+      /* Galerie: drei gerahmte Werte, darunter das Schildchen */
+      :host([comp="frame"]) .v {
+        height: calc(var(--d) * 1.1);
+        margin-bottom: 22px;
+        border: 8px solid color-mix(in srgb, var(--af-ink) 82%, var(--af-bg));
+        background: color-mix(in srgb, var(--af-ink) 5%, var(--af-bg));
+        box-shadow: inset 0 0 0 calc(var(--d) * 0.09) color-mix(in srgb, #fff 9%, var(--af-bg)), inset 0 0 0 calc(var(--d) * 0.09 + 1px) var(--af-ink-3), 0 30px 26px -26px rgba(0, 0, 0, 0.55);
+      }
+      /* Soft UI: Werte in Mulden */
+      :host([comp="well"]) .v {
+        border-radius: 26%;
+        box-shadow: inset 8px 8px 20px var(--af-well-dark, rgba(0, 0, 0, 0.4)), inset -8px -8px 20px var(--af-well-light, rgba(255, 255, 255, 0.07));
+      }
+      /* Analog: hohe Druckflächen, Name oben, Wert unten */
+      :host([comp="slab"]) .grid > div {
+        display: grid;
+        grid-template-rows: auto auto 1fr;
+        align-items: end;
+        box-sizing: border-box;
+        min-height: 0;
+        padding: 24px 22px;
+      }
+      :host([comp="slab"]) .s {
+        order: 1;
+        margin-top: 4px;
+      }
+      :host([comp="slab"]) .v {
+        order: 2;
+        margin: 0;
+        font-size: min(calc(var(--rh) * 0.36), 130px, calc(37cqi * var(--af-wide, 1)));
+      }
+      /* App-Stile: jeder Raum eine breite Kachel, der Wert groß rechts */
+      :host(:is([comp="half"], [comp="dock"], [comp="bento"], [comp="tile"])) .grid > div {
+        box-sizing: border-box;
+        min-height: 0;
+        overflow: hidden;
+        border-radius: calc(var(--af-card-radius, 28px) * 0.75);
+        background: color-mix(in srgb, var(--af-ink) 7%, transparent);
+      }
+      /* Der wärmste Raum trägt die Farbe: Analog als Druckfläche, Wohn-App als Kachel in Akzentfarbe */
+      :host(:is([comp="slab"], [comp="bento"])) .grid > .top {
+        --af-ink: #fff;
+        --af-ink-2: rgba(255, 255, 255, 0.92);
+        --af-ink-3: rgba(255, 255, 255, 0.92);
+        --af-lead: #fff;
+        --af-alert: #fff;
+        --af-cold: #fff;
+        --af-good-text: #fff;
+        --af-warn: #fff;
+        color: #fff;
+        background: var(--af-accent);
+      }
+      :host([comp="slab"]) .grid {
+        gap: 14px;
+      }
+      :host([comp="slab"]) .grid > div {
+        border-radius: 0;
+      }
+      :host([comp="slab"]) .grid > div:not(.top) {
+        background: none;
+        border-top: 2px solid var(--af-ink);
+      }
+      /* Hemma Schlicht: die Fläche geht mit der Temperatur von kühl nach warm */
+      :host([comp="half"]) .grid > div {
+        background: color-mix(in srgb, color-mix(in srgb, var(--af-warn, var(--af-alert)) calc(var(--p, 50) * 1%), var(--af-cold)) 26%, var(--af-card, transparent));
+      }
+      /* Hemma Glas: ein Licht von oben, stärker, je wärmer der Raum */
+      :host([comp="dock"]) .grid > div {
+        background: radial-gradient(60% 160% at 100% 0, color-mix(in srgb, var(--af-accent) calc(10% + var(--p, 50) * 0.4%), transparent), transparent), color-mix(in srgb, var(--af-ink) 6%, transparent);
+      }
+      .scale {
+        display: none;
+      }
+      /* Zeilen (Standard, solange keine Spaltenzahl eingestellt ist): Name links, Wert groß rechts, darunter eine Linie von
+         „kalt“ bis „warm“ mit der Temperatur als Marke. Breite, flache Kacheln behalten die Spalten. */
+      @container (aspect-ratio <= 2.2) {
+        :host([rows]) .grid {
+          --lines: var(--count, 3);
+          --rh: calc(100cqh / var(--lines));
+          grid-template-columns: 1fr !important;
+          grid-auto-rows: 1fr;
+          gap: 0;
+          padding: 0 var(--af-side-pad, min(44px, 5cqw)) 0 0;
+          align-content: stretch;
+        }
+        :host([rows]) .grid.two {
+          --lines: calc((var(--count, 3) + 1) / 2);
+          grid-template-columns: 1fr 1fr !important;
+          column-gap: 44px;
+        }
+        :host([rows]) .grid > div {
+          position: relative;
+          display: grid;
+          grid-template: "n v" auto "s v" auto / 1fr auto;
+          align-content: center;
+          column-gap: 24px;
+        }
+        :host([rows]) .n {
+          grid-area: n;
+          align-self: end;
+          color: var(--af-ink);
+          font-size: calc(clamp(22px, var(--rh) * 0.17, 36px) * var(--af-fs, 1));
+        }
+        :host([rows]) .s {
+          grid-area: s;
+          margin-top: 6px;
+        }
+        :host([rows]) .v {
+          grid-area: v;
+          align-self: center;
+          margin: 0;
+          font-size: min(calc(var(--rh) * 0.6), 150px, calc(27cqi * var(--af-wide, 1)));
+        }
+        :host([rows]) .n {
+          min-width: 0;
+          overflow-wrap: break-word;
+          hyphens: auto;
+        }
+        :host([rows]) .scale {
+          display: block;
+          position: absolute;
+          inset: auto 0 max(5px, calc(var(--rh) * 0.07));
+          height: 2px;
+          background: var(--af-line);
+        }
+        .scale i {
+          position: absolute;
+          left: calc(var(--p, 50) * 1%);
+          top: -5px;
+          width: 12px;
+          height: 12px;
+          margin-left: -6px;
+          border-radius: var(--af-mark-radius, 50%);
+          background: var(--af-accent);
+        }
+        .cold .scale i {
+          background: var(--af-cold);
+        }
+        .warm .scale i {
+          background: var(--af-alert);
+        }
+        /* App-Stile: Kacheln mit Abstand statt Linien */
+        :host(:is([comp="half"], [comp="dock"], [comp="bento"], [comp="tile"])) .grid {
+          gap: 14px;
+          padding: 0;
+        }
+        :host(:is([comp="half"], [comp="dock"], [comp="bento"], [comp="tile"])) .grid > div {
+          padding: 0 28px;
+        }
+        :host(:is([comp="half"], [comp="dock"], [comp="bento"], [comp="tile"])) .s {
+          color: var(--af-ink-2);
+        }
+        :host(:is([comp="half"], [comp="dock"], [comp="bento"], [comp="tile"])) .v {
+          font-size: min(calc(var(--rh) * 0.52), 130px, calc(25cqi * var(--af-wide, 1)));
+        }
+        /* Linien in Schriftfarbe statt der Skala */
+        :host(:is([comp="half"], [comp="dock"], [comp="bento"], [comp="tile"], [comp="band"], [comp="print"], [comp="mast"], [comp="sign"], [comp="flap"])) .scale {
+          display: none;
+        }
+        :host([comp="band"]) .grid > div + div {
+          border-top: 4px solid var(--af-ink);
+        }
+        :host(:is([comp="print"], [comp="mast"])) .grid > div + div {
+          border-top: 1px solid var(--af-ink);
+        }
+        :host(:is([comp="sign"], [comp="flap"])) .grid > div + div {
+          border-top: 1px solid var(--af-line);
+        }
+        :host(:is([comp="band"], [comp="tile"], [comp="bento"], [comp="dock"], [comp="half"], [comp="app"], [comp="sign"], [comp="poster"])) .n {
+          font-weight: 700;
+        }
+        :host([comp="band"]) .n {
+          font-size: calc(clamp(24px, var(--rh) * 0.24, 44px) * var(--af-fs, 1));
+        }
+        /* zwei Spalten: die obere Reihe hat keine Linie über sich, die Werte lassen Platz für lange Namen */
+        :host([rows]) .grid.two > div:nth-child(2) {
+          border-top: 0;
+        }
+        /* Editorial: der erste Raum ist der Aufmacher, die anderen stehen als Meldungen darunter */
+        :host([comp="print"]) .grid:not(.two) {
+          grid-template-rows: 1.9fr;
+        }
+        :host(:is([comp="print"], [comp="mast"])) .n {
+          font-family: var(--af-display);
+        }
+        :host([comp="print"]) .v {
+          font-size: min(calc(var(--rh) * 0.44), 90px, calc(20cqi * var(--af-wide, 1)));
+        }
+        :host([comp="print"]) .grid:not(.two) > div:first-child .v {
+          font-size: min(calc(var(--rh) * 0.95), 200px, calc(34cqi * var(--af-wide, 1)));
+        }
+        /* Fallblatt und Leitsystem: der Wert steht auf seinem Blatt oder Schild */
+        :host(:is([comp="flap"], [comp="sign"])) .v {
+          padding: 0.06em 0.18em;
+          font-size: min(calc(var(--rh) * 0.52), 130px, calc(26cqi * var(--af-wide, 1)));
+        }
+        :host([comp="flap"]) .v {
+          border-radius: 0.08em;
+          color: var(--af-flap-ink);
+          background: linear-gradient(transparent calc(50% - 1px), rgba(0, 0, 0, 0.75) 0 calc(50% + 2px), transparent 0), var(--af-flap-bg);
+        }
+        /* Mittelachse: untereinander wie auf einer Speisekarte */
+        :host([comp="axis"]) .grid {
+          --rh: calc(100cqh / var(--count, 3));
+          grid-template-columns: 1fr !important;
+          gap: 0;
+        }
+        :host([comp="axis"]) .grid.two {
+          --rh: calc(200cqh / (var(--count, 3) + 1));
+          grid-template-columns: 1fr 1fr !important;
+        }
+        :host([comp="axis"]) .grid > div {
+          padding: 0;
+        }
+        :host([comp="axis"]) .grid > div + div {
+          border-left: 0;
+          border-top: 1px solid var(--af-line);
+        }
+        :host([comp="axis"]) .v {
+          margin-top: 4px;
+          font-size: min(calc(var(--rh) * 0.46), 120px, calc(26cqi * var(--af-wide, 1)));
+        }
+        :host([comp="axis"]) .s {
+          margin-top: 2px;
+        }
+        :host([rows]) .grid.two .v {
+          font-size: min(calc(var(--rh) * 0.5), 100px, calc(17cqi * var(--af-wide, 1)));
+        }
+        :host([rows]) .grid.two > div {
+          column-gap: 12px;
+        }
+        :host([rows]) .grid.two .n {
+          font-size: calc(clamp(18px, min(var(--rh) * 0.12, 5.4cqi), 26px) * var(--af-fs, 1));
+        }
+        :host([comp="sign"]) .v {
+          background: #ffc400;
+          --af-photo-shadow: none;
+          color: #141414;
+          --af-lead: #141414;
+        }
+      }
+      /* Glas: je Raum eine Scheibe über die ganze Höhe – steht die Kachel schon in einer Karte, ohne eigene Scheiben */
+      :host([comp="pane"]) .v {
+        font-size: min(clamp(72px, calc(var(--rh) * 0.34), 140px), calc(34cqi * var(--af-wide, 1)));
+      }
+      :host([comp="pane"]) .grid {
+        gap: 20px;
+        padding-top: 0;
+        align-content: stretch;
+        grid-auto-rows: 1fr;
+        text-align: center;
+      }
+      :host([comp="pane"]) .grid > div {
+        display: grid;
+        align-content: center;
+        padding: 24px 16px;
+        border-radius: var(--af-card-radius, 34px);
+        background: var(--af-pane, var(--af-card));
+        border: var(--af-pane-border, var(--af-card-border, 0));
+        box-shadow: var(--af-pane-shadow, var(--af-card-shadow, none));
+        backdrop-filter: var(--af-pane-filter, var(--af-card-filter, none));
+        -webkit-backdrop-filter: var(--af-pane-filter, var(--af-card-filter, none));
+      }
+      /* Bauhaus: jeder Raum eine Farbfläche */
+      :host([comp="block"]) .grid {
+        gap: 0;
+        padding: 0;
+        align-content: stretch;
+      }
+      :host([comp="block"]) .grid > div {
+        display: grid;
+        align-content: end;
+        padding: 24px;
+        --af-ink-2: currentColor;
+        --af-ink-3: currentColor;
+        --af-cold: currentColor;
+        --af-alert: currentColor;
+        --af-good-text: currentColor;
+        --af-warn: currentColor;
+        background: #f2b21b;
+        color: #14110d;
+      }
+      :host([comp="block"]) .grid > div:is(:nth-child(6n + 1), :nth-child(6n + 6)) {
+        background: #c8321f;
+        color: #fff;
+      }
+      :host([comp="block"]) .grid > div:is(:nth-child(6n + 2), :nth-child(6n + 4)) {
+        background: #1d4486;
+        color: #fff;
+      }
+      :host([comp="block"]) .v {
+        --af-photo-shadow: none;
+        font-size: min(clamp(64px, calc(var(--rh) * 0.34), 140px), calc(32cqi * var(--af-wide, 1)));
+      }
+      /* kompakt: eine Zeile je Raum – Name links, Temperatur rechts */
+      .clist {
+        margin-top: calc(10px * var(--af-dense, 1));
+      }
+      .cr {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        padding: calc(8px * var(--af-dense, 1)) 0;
+        border-top: 1px solid var(--af-line);
+        font-size: calc(19px * var(--af-fs, 1));
+      }
+      .cr:first-child {
+        border-top: 0;
+      }
+      .cr .n {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cr .hm {
+        font-size: calc(16px * var(--af-fs, 1));
+        color: var(--af-ink-3);
+      }
+      .cr .t {
+        font-size: calc(24px * var(--af-fs, 1));
+      }
+      .cold .t {
+        color: var(--af-cold);
+      }
+      .warm .t {
+        color: var(--af-alert);
       }
     `,
   ];
@@ -279,8 +756,26 @@ class AfRooms extends AfWidget {
   render() {
     const cold = Number(this.options.cold ?? 16);
     const warm = Number(this.options.warm ?? 26);
-    const columns = Number(this.options.columns ?? 3);
-    return html`${this.options.advice ? this.adviceLine() : nothing}<div class="grid" style="grid-template-columns:repeat(${columns},1fr)">
+    // ein oder zwei Räume füllen die Kachel, vier stehen zwei und zwei
+    const n = this.rooms().length;
+    const columns = Number(this.options.columns ?? (n === 4 ? 2 : Math.min(3, n || 1)));
+    const comp = (!this.options.columns && !this.ctx?.night && COMPOSITION[this.ctx?.theme ?? ""]) || "";
+    this.setAttribute("comp", comp);
+    this.toggleAttribute("rows", !this.options.columns && !ROOM_COLUMNS.has(comp));
+    if (this.density(DENSITY_LIMITS.rooms) === "compact")
+      return html`<div class="clist">
+        ${this.rooms().map((r) => {
+          const temp = numberOf(this.hass, r.temperature, r.temperature?.startsWith("climate.") ? "current_temperature" : undefined);
+          const hum = numberOf(this.hass, r.humidity);
+          const cls = temp == null ? "" : temp < cold ? "cold" : temp > warm ? "warm" : "";
+          return html`<div class="cr ${cls}">
+            <span class="n">${r.name}</span>${hum != null ? html`<span class="hm num">${livingIcon("drop", undefined, hum, "%")}${fmt(hum, 0)} %</span>` : nothing}<span class="t display num">${fmtUnit(temp, 1, "°")}</span>
+          </div>`;
+        })}
+      </div>`;
+    const tempOf = (r: RoomConfig) => numberOf(this.hass, r.temperature, r.temperature?.startsWith("climate.") ? "current_temperature" : undefined) ?? -Infinity;
+    const top = this.rooms().reduce<RoomConfig | undefined>((a, r) => (!a || tempOf(r) > tempOf(a) ? r : a), undefined);
+    return html`${this.options.advice ? this.adviceLine() : nothing}<div class="grid ${this.rooms().length > 5 ? "two" : ""}" style="grid-template-columns:repeat(${columns},1fr);--rows:${Math.ceil(this.rooms().length / columns) || 1};--count:${this.rooms().length || 1}">
       ${this.rooms().map((r) => {
         const isClimate = r.temperature?.startsWith("climate.");
         const temp = numberOf(this.hass, r.temperature, isClimate ? "current_temperature" : undefined);
@@ -288,14 +783,16 @@ class AfRooms extends AfWidget {
         const open = (r.windows ?? []).some((w) => stateOf(this.hass, w)?.state === "on");
         const climate = stateOf(this.hass, r.climate ?? (isClimate ? r.temperature : undefined));
         let note = open ? t("Fenster offen") : "";
-        if (!note && climate?.attributes.hvac_action === "heating") note = t("heizt auf {temp}°", { temp: fmt(climate.attributes.temperature, 0) });
+        if (!note && climate?.attributes.hvac_action === "heating" && climate.attributes.temperature != null) note = t("heizt auf {temp}°", { temp: fmt(climate.attributes.temperature, 0) });
         const adv = this.options.advice ? humidityAdvice(hum) : null;
-        if (!note && hum != null) note = `${fmt(hum, 0)} %`;
+        const damp = !note && hum != null ? html`${livingIcon("drop", undefined, hum, "%")}${fmt(hum, 0)} %` : undefined;
         const cls = temp == null ? "" : temp < cold ? "cold" : temp > warm ? "warm" : "";
-        return html`<div class="${cls}">
+        const p = temp == null || warm <= cold ? undefined : Math.max(0, Math.min(100, ((temp - cold) / (warm - cold)) * 100));
+        return html`<div class="${cls} ${r === top ? "top" : ""}" style=${p == null ? "" : `--p:${p.toFixed(0)}`}>
+          ${p == null ? nothing : html`<span class="scale" style="--af-b:${Math.round(p) % 7}"><i class="beat"></i></span>`}
           <div class="n">${r.name}</div>
-          <div class="v display num">${fmt(temp, 1)}°</div>
-          <div class="s num">${note || html`&nbsp;`}${adv && !open ? html` <b class="adv ${adv.tone}">${t(adv.text)}</b>` : nothing}</div>
+          <div class="v display num">${fmtUnit(temp, 1, "°")}</div>
+          <div class="s num">${damp ?? (note || html`&nbsp;`)}${adv && !open ? html` <b class="adv ${adv.tone}">${t(adv.text)}</b>` : nothing}</div>
         </div>`;
       })}
     </div>`;
@@ -369,16 +866,18 @@ class AfStatus extends AfTickingWidget {
     const o = this.options;
     const items: StatusItem[] = [];
     const now = Date.now();
+    // Steht der offene Raum schon auf derselben Seite (Räume-Kachel), hier nicht noch einmal
+    const told = (this.ctx?.told ?? []).filter((id) => stateOf(hass, id)?.state === "on");
 
     if (o.windows === "auto") {
       for (const s of Object.values(hass.states)) {
-        if (s.entity_id.startsWith("binary_sensor.") && s.state === "on" && OPENING_CLASSES.has(s.attributes.device_class)) {
-          items.push({ icon: s.attributes.device_class === "window" ? "window" : "door", title: `${s.attributes.friendly_name ?? s.entity_id} offen`, sub: areaOf(hass, s.entity_id) ?? "" });
+        if (s.entity_id.startsWith("binary_sensor.") && s.state === "on" && OPENING_CLASSES.has(s.attributes.device_class) && !told.includes(s.entity_id)) {
+          items.push({ icon: s.attributes.device_class === "window" ? "window" : "door", pic: livingIcon(s.attributes.device_class === "window" ? "window" : "door", s), title: t("{name} offen", { name: s.attributes.friendly_name ?? s.entity_id }), sub: areaOf(hass, s.entity_id) ?? "" });
         }
       }
     } else if (Array.isArray(o.windows)) {
       for (const w of o.windows as { entity: string; name?: string; room?: string }[]) {
-        if (stateOf(hass, w.entity)?.state === "on") items.push({ icon: "window", title: t("{name} offen", { name: w.name ?? nameOf(hass, w.entity) }), sub: w.room ?? areaOf(hass, w.entity) ?? "" });
+        if (stateOf(hass, w.entity)?.state === "on") items.push({ icon: "window", pic: livingIcon("window", stateOf(hass, w.entity)), title: t("{name} offen", { name: w.name ?? nameOf(hass, w.entity) }), sub: w.room ?? areaOf(hass, w.entity) ?? "" });
       }
     }
 
@@ -400,26 +899,32 @@ class AfStatus extends AfTickingWidget {
     const due = dueWithin(hass, o.waste, Number(o.waste_days ?? 2));
     if (due && o.waste) {
       const title = String(valueOf(hass, o.waste, "message") ?? t("Müll"));
-      items.push({ icon: "bin", pic: binIcon(title), title, sub: t("Abholung {when}", { when: relDay(due) }) });
+      items.push({ icon: "bin", pic: binIcon(title, undefined, binAct(dayDiff(due))), title, sub: t("Abholung {when}", { when: relDay(due) }) });
     }
 
     for (const x of (o.extra ?? []) as { entity: string; state?: string; text?: string; icon?: string }[]) {
       if (stateOf(hass, x.entity)?.state === (x.state ?? "on")) items.push({ icon: x.icon ?? "info", title: x.text ?? nameOf(hass, x.entity), sub: "" });
     }
 
-    if (!items.length) items.push({ icon: "check", title: o.calm_title ?? t("Alles ruhig"), sub: o.calm_text ?? t("Nichts offen, nichts läuft") });
+    if (!items.length) items.push({ icon: "check", pic: checkIcon(), title: o.calm_title ?? t("Alles ruhig"), sub: o.calm_text ?? (told.length ? t("Sonst nichts offen") : t("Nichts offen, nichts läuft")) });
     return items.slice(0, Number(o.max ?? 5));
   }
 
   render() {
-    return html`${this.options.label === false ? nothing : html`<div class="label">${this.options.label ?? "Gerade"}</div>`}
+    return html`${this.options.label === false ? nothing : html`<div class="label">${this.options.label ?? t("Gerade")}</div>`}
       ${this.items().map((i) => html`<div class="item">${i.pic ?? icon(i.icon)}<div><div class="a">${i.title}</div>${i.sub ? html`<div class="b">${i.sub}</div>` : nothing}</div></div>`)}`;
   }
 }
 
 /** Kalender / Müll. Optionen: entity, variant (card | line), label, icon, waste (bool), days (nur zeigen wenn so bald fällig). */
 class AfCalendar extends AfTickingWidget {
-  static styles = [widgetStyles, alignStyles, cardStyles, css`.line { font-size: calc(21px * var(--af-fs, 1)); color: var(--af-ink-2); display:flex; gap:10px; align-items:center } .line .ic { color: var(--af-accent); font-size: 22px }`];
+  static styles = [widgetStyles, alignStyles, cardStyles, css`
+    /* --k: fitToBox verkleinert Bild, Titel und Abstände zusammen, bis alles in die Karte passt */
+    .card .bigic { margin-top: calc(26px * var(--k, 1)); }
+    .card .bigic .binic { width: calc(92px * var(--k, 1)); height: calc(92px * var(--k, 1)); }
+    .card .title { font-size: calc(72px * var(--k, 1)); margin-top: calc(28px * var(--k, 1)); hyphens: auto; }
+    .card .cond { font-size: max(20px, calc(28px * var(--k, 1))); }
+    .line { font-size: calc(21px * var(--af-fs, 1)); color: var(--af-ink-2); display:flex; gap:10px; align-items:center } .line .ic { color: var(--af-accent); font-size: 22px }`];
 
   /** Alle Termine am Tag des nächsten Termins – der Kalenderzustand nennt nur einen (Biotonne und Restmüll am selben Tag) */
   private sameDay?: { key: string; titles: string[] };
@@ -427,6 +932,16 @@ class AfCalendar extends AfTickingWidget {
 
   protected watched() {
     return [this.options.entity];
+  }
+
+  protected fitToBox(): void {
+    super.fitToBox();
+    const card = this.renderRoot.querySelector<HTMLElement>(".card");
+    if (!card) return;
+    for (let k = 1; k > 0.34; k -= 0.06) {
+      card.style.setProperty("--k", k.toFixed(2));
+      if (card.scrollHeight <= card.clientHeight + 2 && card.scrollWidth <= card.clientWidth + 2) break;
+    }
   }
 
   private titlesOn(start: Date, message: string): string[] {
@@ -483,13 +998,13 @@ class AfCalendar extends AfTickingWidget {
     const title = names.length > 1 ? `${names.slice(0, -1).join(", ")} ${t("und")} ${names.at(-1)}` : (names[0] ?? "");
     const when = `${relDay(start)}${s.attributes.all_day ? "" : `, ${t("{time} Uhr", { time: fmtTime(start) })}`}`;
     // Müll ohne eigenes Icon: je fällige Tonne die gezeichnete Tonne in ihrer Farbe
-    const pic = waste && !o.icon ? names.map((n) => binIcon(n)) : icon(o.icon ?? (waste ? "bin" : "calendar"));
+    const pic = waste && !o.icon ? names.map((n) => binIcon(n, undefined, binAct(dayDiff(start!)))) : !o.icon && !waste ? calendarIcon(start, !s.attributes.all_day && start.getTime() > Date.now() && start.getTime() - Date.now() < SOON) : icon(o.icon ?? "bin");
     if (o.variant === "line") return html`<div class="line">${pic}<span>${title} ${when}</span></div>`;
     const evening = dayDiff(start) === 1 ? t("heute Abend") : t("{day} Abend", { day: relDay(new Date(start.getTime() - 864e5)) });
     return html`<div class="card" style="width:100%">
       <div class="label">${o.label ?? (waste ? t("Müll") : t("Termin"))}</div>
       <div class="bigic">${pic}</div>
-      <div class="big display" style="font-size:72px;margin-top:28px">${title}</div>
+      <div class="big title display" lang=${lang()}>${title}</div>
       <div class="cond">${waste ? t("Abholung") : ""} ${when}</div>
       <div class="sub">${start.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</div>
       ${waste ? html`<div class="split"><div class="r"><span>${t("Rausstellen")}</span><span>${evening}</span></div></div>` : nothing}
@@ -593,6 +1108,7 @@ const remainingMs = (hass: Hass | undefined, entity?: string): number | null => 
  */
 class AfInfoline extends AfTickingWidget {
   static styles = [
+    weatherArtStyles,
     widgetStyles,
     alignStyles,
     css`
@@ -603,9 +1119,10 @@ class AfInfoline extends AfTickingWidget {
         gap: 12px;
         font-size: calc(21px * var(--af-fs, 1));
         color: var(--af-ink-2);
-        text-shadow: 0 2px 28px rgba(0, 0, 0, 0.35);
+        text-shadow: var(--af-photo-shadow, none);
       }
       .ic {
+        filter: var(--af-photo-filter, none);
         font-size: calc(24px * var(--af-fs, 1));
         color: var(--af-accent);
       }
@@ -758,7 +1275,7 @@ class AfInfoline extends AfTickingWidget {
       : start.getTime() <= now
         ? t("Jetzt: {what} bis {time}", { what: next.summary, time: fmtTime(end) })
         : `${day} ${fmtTime(start)} ${next.summary}`;
-    return html`${icon(item.icon ?? "calendar")}<span>${label}</span>`;
+    return html`${item.icon ? icon(item.icon) : calendarIcon(start, start.getTime() > now && start.getTime() - now < SOON && !isAllDay(next))}<span>${label}</span>`;
   }
 
   /* ───────── Weiche Übergänge: Teile gleiten auf ihren Platz, verschwindende blenden aus ───────── */
@@ -785,7 +1302,7 @@ class AfInfoline extends AfTickingWidget {
         const s = stateOf(this.hass, item.entity);
         switch (item.type) {
           case "weather":
-            return s ? html`${iconSvg(weatherIcon(s.state))}<span class="num">${fmt(s.attributes.temperature, 0)}°</span><span>${weatherLabel(s.state)}</span>` : null;
+            return s ? html`${this.ctx?.still ? iconSvg(weatherIcon(s.state)) : weatherArt(s.state, windKmh(s.attributes))}<span class="num">${fmtUnit(s.attributes.temperature, 0, "°")}</span><span>${weatherLabel(s.state)}</span>` : null;
           case "calendar": {
             const due = dueWithin(this.hass, item.entity, Number(item.days ?? 2));
             return due ? html`<span>${s?.attributes.message ?? ""} ${relDay(due)}</span>` : null;
@@ -794,7 +1311,7 @@ class AfInfoline extends AfTickingWidget {
             if (!s) return null;
             const n = parseFloat(s.state);
             const v = Number.isFinite(n) ? `${fmt(n, 1)}${unitSuffix(s.attributes.unit_of_measurement)}` : s.state;
-            return html`${item.icon ? icon(item.icon) : nothing}<span>${item.name ? `${item.name} ` : ""}${v}</span>`;
+            return html`${item.icon ? livingIcon(item.icon, s) : nothing}<span>${item.name ? `${item.name} ` : ""}${v}</span>`;
           }
           case "text":
             return item.text ? html`<span>${item.text}</span>` : null;
@@ -805,7 +1322,7 @@ class AfInfoline extends AfTickingWidget {
             const open = (item.list ?? []).filter((l) => stateOf(this.hass, l.entity)?.state === "on");
             if (item.list?.length && !open.length) return null;
             const names = open.map((l) => l.name ?? nameOf(this.hass, l.entity)).join(", ");
-            return html`${icon(item.icon ?? "info")}<span>${item.text ?? item.name ?? nameOf(this.hass, item.entity)}${names ? ` · ${names}` : ""}</span>`;
+            return html`${livingIcon(item.icon ?? "info", open.length ? stateOf(this.hass, open[0].entity) : s)}<span>${item.text ?? item.name ?? nameOf(this.hass, item.entity)}${names ? ` · ${names}` : ""}</span>`;
           }
           case "device": {
             const running = item.state ? item.state.split(",").map((x) => x.trim()) : RUNNING;
@@ -835,7 +1352,7 @@ class AfInfoline extends AfTickingWidget {
             // Ohne Titel nichts zeigen – z. B. wenn das Apple TV gerade Ambiframe selbst per AirPlay zeigt
             if (!title) return null;
             const what = `${title}${a.app_name ? ` (${a.app_name})` : ""}`;
-            return html`${icon(item.icon ?? "tv")}<span>${item.name ?? String(a.friendly_name ?? "").replace(/\s+/g, " ")}: ${what}</span>`;
+            return html`${item.icon ? icon(item.icon) : musicBars(true)}<span>${item.name ?? String(a.friendly_name ?? "").replace(/\s+/g, " ")}: ${what}</span>`;
           }
           case "waste": {
             const groups = wasteGroups(this.hass, item);
@@ -845,7 +1362,7 @@ class AfInfoline extends AfTickingWidget {
             const label = names.length > 1 ? `${names.slice(0, -1).join(", ")} ${t("und")} ${names.at(-1)}` : names[0];
             return keyed(
               `${g.days}|${label}`,
-              html`<span class="rot">${item.icon ? icon(item.icon) : nothing}${g.bins.map((b) => binIcon(b.name, b.color))}<span>${label} ${whenLabel(g.days)}</span></span>`,
+              html`<span class="rot">${item.icon ? icon(item.icon) : nothing}${g.bins.map((b) => binIcon(b.name, b.color, binAct(g.days)))}<span>${label} ${whenLabel(g.days)}</span></span>`,
             );
           }
           default:

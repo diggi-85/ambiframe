@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Studio (Prototyp): liest die bestehende Konfiguration, ändert nur das Gewählte und speichert im bisherigen Format
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { PALETTES } from "../src/styles";
 
 if (typeof globalThis.localStorage === "undefined") {
   const data = new Map<string, string>();
@@ -129,6 +130,13 @@ describe("Studio: Seiteneditor und Rückgängig", () => {
     expect(el.dirty).toBe(false);
     el.redo();
     expect(el.draft.pages[0].widgets).toHaveLength(1);
+    // Während des Speicherns weiter geändert: das bleibt offen, bis man noch einmal speichert
+    const saving = el.save();
+    editor.addWidget("clock");
+    await saving;
+    expect(el.dirty).toBe(true);
+    await el.save();
+    expect(el.dirty).toBe(false);
     // Zurück an die Stelle, von der man kam
     el.view = el.backView;
     expect(el.view).toBe("display");
@@ -138,7 +146,8 @@ describe("Studio: Seiteneditor und Rückgängig", () => {
 
 describe("Studio: Momente ohne Auslöser", () => {
   it("erkennt fehlende Auslöser und schlägt passende vor", async () => {
-    const { needsTrigger, guessTrigger } = await import("../src/panel/studio");
+    const { needsTrigger } = await import("../src/panel/studio");
+    const { guessTrigger } = await import("../src/editor/suggest");
     expect(needsTrigger({ id: "w", kind: "info", enabled: true, title: "" } as never)).toBe(true);
     expect(needsTrigger({ id: "m", kind: "media", entities: [], enabled: true, title: "" } as never)).toBe(true);
     expect(needsTrigger({ id: "k", kind: "alarm", entity: "binary_sensor.x", enabled: true, title: "" } as never)).toBe(false);
@@ -179,4 +188,86 @@ describe("Studio: Momente ohne Auslöser", () => {
     el.remove();
     vi.unstubAllGlobals();
   });
+
+});
+
+describe("Studio: Farben", () => {
+  it("Farben: Palette und „Automatisch anpassen“ in zwei Reihen – gleiche Werte wie bisher", async () => {
+    await import("../src/panel/studio");
+    const hass = {
+      states: {},
+      callWS: vi.fn(async (msg: { type: string }) => (msg.type === "ambiframe/config" ? config() : {})),
+      connection: { subscribeMessage: vi.fn() },
+      callService: vi.fn(),
+    };
+    const el = document.createElement("ambiframe-studio") as HTMLElement & Record<string, any>;
+    el.hass = hass;
+    document.body.append(el);
+    await vi.waitFor(() => expect(el.draft).toBeTruthy());
+    el.openDisplay("__all");
+    el.step = "aussehen";
+    el.openFolds.add("look:color");
+    el.requestUpdate();
+    await el.updateComplete;
+    const root = el.shadowRoot!;
+    const chips = (row: string) => [...root.querySelectorAll<HTMLButtonElement>(`.${row} .chip`)];
+    // Reihenfolge wie bisher: „Farben des Stils“, dann die festen Paletten; darunter Tagesverlauf und Cover
+    expect(chips("palettes")).toHaveLength(1 + Object.keys(PALETTES).length);
+    expect(chips("auto-colors")).toHaveLength(3);
+    chips("palettes")[1 + Object.keys(PALETTES).indexOf("nordisch")].click();
+    expect(el.draft.design.palette).toBe("nordisch");
+    // Tagesverlauf ist weiter ein Wert der Palette und ersetzt sie
+    chips("auto-colors")[0].click();
+    await el.updateComplete;
+    expect(el.draft.design.palette).toBe("tagesverlauf");
+    expect(chips("palettes").filter((b) => b.classList.contains("on"))).toHaveLength(0);
+    expect(chips("auto-colors")[0].classList.contains("on")).toBe(true);
+    chips("auto-colors")[1].click();
+    expect(el.draft.design).toMatchObject({ palette: "tagesverlauf", cover_colors: true });
+    chips("palettes")[0].click();
+    expect(el.draft.design.palette).toBeUndefined();
+    expect(el.draft.design.cover_colors).toBe(true);
+    // Foto-Farben: eigener Schalter, unabhängig von der Palette
+    await el.updateComplete;
+    chips("auto-colors")[2].click();
+    expect(el.draft.design.photo_colors).toBe(true);
+    await el.updateComplete;
+    expect(chips("auto-colors")[2].classList.contains("on")).toBe(true);
+    el.remove();
+  });
+});
+
+describe("Studio: Bewegung auf einem Display", () => {
+  it("zeigt Fotos, Momente und Seiten direkt dort – eine Änderung ändert den gemeinsamen Wert", async () => {
+    await import("../src/panel/studio");
+    const hass = {
+      states: {},
+      callWS: vi.fn(async (msg: { type: string }) => (msg.type === "ambiframe/config" ? config() : {})),
+      connection: { subscribeMessage: vi.fn() },
+      callService: vi.fn(),
+    };
+    const el = document.createElement("ambiframe-studio") as HTMLElement & Record<string, any>;
+    el.hass = hass;
+    document.body.append(el);
+    await vi.waitFor(() => expect(el.draft).toBeTruthy());
+    el.openDisplay("kueche");
+    el.step = "bewegung";
+    el.openFolds.add("move:moments");
+    el.requestUpdate();
+    await el.updateComplete;
+    const fold = [...el.shadowRoot!.querySelectorAll("details.fold")].find((x) => x.querySelector("af-form") && x.hasAttribute("open"))!;
+    const form = fold.querySelector("af-form")! as HTMLElement & { value: any };
+    form.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...form.value, design: { ...form.value.design, moments: { enter: "fade" } } } } }));
+    expect(el.draft.design.moments).toEqual({ enter: "fade" });
+    expect(el.draft.displays[0]).toEqual(config().displays[0]);
+    el.remove();
+  });
+});
+
+// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
+afterAll(async () => {
+  document.body.replaceChildren();
+  const display = customElements.get("af-display");
+  if (display) display.prototype.requestUpdate = () => undefined;
+  await new Promise((r) => setTimeout(r, 50));
 });

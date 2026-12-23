@@ -90,8 +90,18 @@ export const registerCoverProperties = (): void => {
   }
 };
 
-/** Cover laden und Palette bestimmen; null, wenn das Bild nicht lesbar ist (fremde Seite ohne CORS) */
-export const loadPalette = (url: string): Promise<Hsl[] | null> =>
+/** Farbe als #rrggbb (für Vorschläge und Farbfelder) */
+export const hexOf = (c: Hsl): string => {
+  const f = (n: number) => {
+    const k = (n + c.h / 30) % 12;
+    const v = c.l - c.s * Math.min(c.l, 1 - c.l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(v * 255).toString(16).padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+};
+
+/** Bild klein auf ein Canvas rechnen und die Pixel lesen; null, wenn nicht lesbar (fremde Seite ohne CORS, kein Canvas) */
+const readPixels = (url: string, w: number, h: number): Promise<{ data: Uint8ClampedArray; aspect: number } | null> =>
   new Promise((resolve) => {
     const img = new Image();
     // Bilder über HA (media_player_proxy) sind gleiche Herkunft; fremde nur mit CORS lesbar
@@ -99,12 +109,12 @@ export const loadPalette = (url: string): Promise<Hsl[] | null> =>
     img.onload = () => {
       try {
         const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 48;
+        canvas.width = w;
+        canvas.height = h;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, 48, 48);
-        const pal = paletteFromPixels(ctx.getImageData(0, 0, 48, 48).data);
-        resolve(pal.length ? pal : null);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve({ data: ctx.getImageData(0, 0, w, h).data, aspect: img.naturalWidth / img.naturalHeight || 1 });
       } catch {
         resolve(null);
       }
@@ -112,3 +122,81 @@ export const loadPalette = (url: string): Promise<Hsl[] | null> =>
     img.onerror = () => resolve(null);
     img.src = url;
   });
+
+/** Cover laden und Palette bestimmen; null, wenn das Bild nicht lesbar ist (fremde Seite ohne CORS) */
+export const loadPalette = (url: string): Promise<Hsl[] | null> =>
+  readPixels(url, 48, 48).then((px) => {
+    const pal = px ? paletteFromPixels(px.data) : [];
+    return pal.length ? pal : null;
+  });
+
+/** Helligkeit eines Fotos, klein (ganzes Bild auf w×h gestaucht) – für „Infos dort, wo das Foto ruhig ist“ */
+export interface Luma {
+  data: ArrayLike<number>;
+  w: number;
+  h: number;
+  /** Seitenverhältnis des Originals (Breite/Höhe) */
+  aspect: number;
+}
+
+const LUMA = 32;
+const lumaWait = new Map<string, Promise<Luma | null>>();
+const lumaDone = new Map<string, Luma | null>();
+
+/** Helligkeit höchstens einmal je Foto rechnen (die letzten 24 bleiben gemerkt) */
+export const loadLuma = (url: string): Promise<Luma | null> => {
+  let p = lumaWait.get(url);
+  if (!p) {
+    if (lumaWait.size >= 24) {
+      const old = lumaWait.keys().next().value as string;
+      lumaWait.delete(old);
+      lumaDone.delete(old);
+    }
+    p = readPixels(url, LUMA, LUMA).then((px) => {
+      const luma = px && {
+        data: Float32Array.from({ length: LUMA * LUMA }, (_, i) => (0.2126 * px.data[i * 4] + 0.7152 * px.data[i * 4 + 1] + 0.0722 * px.data[i * 4 + 2]) / 255),
+        w: LUMA,
+        h: LUMA,
+        aspect: px.aspect,
+      };
+      if (lumaWait.has(url)) lumaDone.set(url, luma);
+      return luma;
+    });
+    lumaWait.set(url, p);
+  }
+  return p;
+};
+
+/** Schon gerechnet? undefined = noch nicht, null = nicht lesbar */
+export const lumaOf = (url: string): Luma | null | undefined => lumaDone.get(url);
+
+/**
+ * Ruhigste Stelle: Rechtecke als Anteile der Bühne (0…1), das Foto füllt sie (cover, mittig). Unruhe = Streuung der
+ * Helligkeit + Kanten (Nachbarpixel) + etwas Helligkeit (weiße Schrift). Index 0 = wo der Block jetzt steht – er rückt nur,
+ * wenn eine andere Stelle deutlich (15 %) ruhiger ist, damit er nicht bei jedem Foto hüpft.
+ */
+export const calmest = (l: Luma, stageAspect: number, rects: { x: number; y: number; w: number; h: number }[]): number => {
+  const fx = Math.min(1, stageAspect / l.aspect);
+  const fy = Math.min(1, l.aspect / stageAspect);
+  const at = (u: number, f: number, n: number) => Math.max(0, Math.min(n, Math.round(((1 - f) / 2 + u * f) * n)));
+  const scores = rects.map((r) => {
+    const [x0, x1, y0, y1] = [at(r.x, fx, l.w), at(r.x + r.w, fx, l.w), at(r.y, fy, l.h), at(r.y + r.h, fy, l.h)];
+    let n = 0, sum = 0, sq = 0, edge = 0;
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const i = y * l.w + x;
+        const v = l.data[i];
+        n++;
+        sum += v;
+        sq += v * v;
+        if (x + 1 < x1) edge += Math.abs(l.data[i + 1] - v);
+        if (y + 1 < y1) edge += Math.abs(l.data[i + l.w] - v);
+      }
+    if (!n) return Infinity;
+    const m = sum / n;
+    return Math.sqrt(Math.max(0, sq / n - m * m)) + (2 * edge) / n + 0.15 * m;
+  });
+  let best = 0;
+  scores.forEach((s, i) => s < scores[best] && (best = i));
+  return best && scores[best] < scores[0] * 0.85 ? best : 0;
+};

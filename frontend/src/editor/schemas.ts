@@ -22,6 +22,14 @@ const COLOR: Field = {
   ],
 };
 const LABEL: Field = { key: "label", label: "Überschrift", type: "text" };
+/** Gezeichnete Szenen einer Kachel (widgets/scenes.ts) */
+const animate = (on: [undefined, string]): Field => ({
+  key: "animate",
+  label: "Bewegte Bilder",
+  type: "select",
+  options: [on, [false, "aus – ruhige Bilder"]],
+  help: "Steht still: nachts, auf E-Ink, bei „weniger Bewegung“ und wenn unter Design „Solange eine Seite steht“ aus ist.",
+});
 const TONE: Field = {
   key: "color",
   label: "Farbe",
@@ -36,6 +44,20 @@ const TONE: Field = {
     ["muted", "Gedämpft"],
   ],
 };
+/** „Darstellung nach Größe“: automatisch nach Kachelgröße oder fest – ausführlich nur, wo die Kachel mehr zeigen kann */
+const densityField = (full: boolean, when?: Field["when"]): Field => ({
+  key: "density",
+  label: "Darstellung nach Größe",
+  type: "select",
+  options: [
+    [undefined, "automatisch (Standard)"],
+    ["compact", "kompakt"],
+    ["normal", "normal"],
+    ...(full ? ([["full", "ausführlich"]] as [string, string][]) : []),
+  ],
+  help: "Automatisch: kleine Kacheln zeigen nur das Wesentliche, große mehr.",
+  when,
+});
 const FRAME: Field = { key: "style", label: "Rahmen", type: "select", options: [[undefined, "Schlicht"], ["card", "Karte"]] };
 
 /** Dashboards aus der Seitenleiste von HA, als [Adresse, Name] */
@@ -84,6 +106,13 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "size", label: "Schriftgröße", type: "number", min: 10, max: 200 },
     { key: "icon", label: "Icon", type: "icon" },
     COLOR,
+  ],
+  headline: [
+    { key: "text", label: "Schlagzeile", type: "textarea", help: "Eine kurze Aussage – darf Vorlagen enthalten, z. B. {{ states('sensor.aussen') }} °C." },
+    { key: "subtitle", label: "Zeile darunter", type: "text", help: "Klein unter der Schlagzeile, darf ebenfalls Vorlagen enthalten." },
+    { key: "size", label: "Größe", type: "select", options: [[undefined, "groß"], ["huge", "riesig (füllt die Kachel)"]], help: "Höchstens drei Zeilen – die Schrift passt sich der Kachel an." },
+    { key: "accent", label: "Schlagzeile in Akzentfarbe", type: "boolean" },
+    { key: "icon", label: "Icon", type: "icon" },
   ],
   chart: [
     LABEL,
@@ -145,6 +174,16 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
   weather: [
     { key: "entity", label: "Wetter", type: "entity", domains: ["weather"] },
     {
+      key: "animate",
+      label: "Bewegtes Wetter",
+      type: "select",
+      options: [
+        [undefined, "an – Regen fällt, Blitze zucken, Wolken ziehen"],
+        [false, "aus – ruhige Symbole"],
+      ],
+      help: "Die Wettersymbole bewegen sich je nach Wetter (das große Bild auch mit dem Wind). Nie bei still, E-Ink und „weniger Bewegung“.",
+    },
+    {
       key: "variant",
       label: "Darstellung",
       type: "select",
@@ -163,12 +202,14 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "rain_sensor", label: "Regensensor", type: "entity", domains: ["binary_sensor"], when: (v) => v.variant === "rain" },
     { key: "threshold", label: "Regen ab %", type: "number", min: 0, max: 100, when: (v) => v.variant === "rain" },
     { ...LABEL, when: (v) => v.variant === "hourly" || v.variant === "daily" },
+    densityField(true, (v) => !v.variant),
   ],
   value: [
     { key: "entity", label: "Entität", type: "entity" },
     { key: "attribute", label: "Attribut", type: "text" },
     { key: "name", label: "Name", type: "text" },
     { key: "style", label: "Darstellung", type: "select", options: [[undefined, "Schlicht"], ["card", "Karte"], ["huge", "Riesig (füllt das Feld)"]] },
+    densityField(false, (v) => !v.style),
     { ...LABEL, when: (v) => v.style === "card" },
     { key: "icon", label: "Icon", type: "icon" },
     { key: "unit", label: "Einheit", type: "text", placeholder: "automatisch" },
@@ -197,8 +238,10 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
         { key: "decimals", label: "Nachkommastellen", type: "number", min: 0, max: 4 },
       ],
     },
+    animate([undefined, "an – das Thermometer steigt auf den Wert"]),
   ],
   rooms: [
+    densityField(false),
     {
       key: "rooms",
       label: "Räume",
@@ -217,6 +260,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "cold", label: "Kalt unter °C", type: "number", placeholder: "16" },
     { key: "warm", label: "Warm über °C", type: "number", placeholder: "26" },
     { key: "columns", label: "Spalten", type: "number", min: 1, max: 6, placeholder: "3" },
+    animate([undefined, "an – bei hoher Feuchte perlen Tropfen"]),
   ],
   status: [
     LABEL,
@@ -248,6 +292,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "waste_days", label: "Müll zeigen ab Tagen", type: "number", min: 0, max: 7, placeholder: "2" },
     { key: "max", label: "Höchstens Einträge", type: "number", min: 1, max: 10, placeholder: "5" },
     { key: "calm_title", label: "Text wenn alles ruhig", type: "text", placeholder: "Alles ruhig" },
+    animate([undefined, "an – Fenster und Türen gehen auf, die Tonne klappert"]),
   ],
   calendar: [
     { key: "entity", label: "Kalender", type: "entity", domains: ["calendar"] },
@@ -256,6 +301,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "days", label: "Nur zeigen bis Tage", type: "number", min: 0 },
     LABEL,
     { key: "icon", label: "Icon", type: "icon" },
+    animate([undefined, "an – das Kalenderblatt blättert um, die Tonne rollt an die Straße"]),
   ],
   infoline: [
     {
@@ -334,6 +380,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
         { key: "text", label: "Text", type: "text", when: (v) => v.type === "text" },
       ],
     },
+    animate([undefined, "an – Kalenderblatt, Tonnen und Musik bewegen sich"]),
   ],
   camera: [
     { key: "entity", label: "Kamera", type: "entity", domains: ["camera", "image"], when: (v) => !v.url },
@@ -395,6 +442,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     LABEL,
     { key: "title", label: "Name des Auftrags", type: "entity" },
     { key: "progress", label: "Fortschritt (%)", type: "entity", domains: ["sensor"] },
+    { key: "picture", label: "Zeichnung", type: "select", options: [[undefined, "automatisch – 3D-Drucker, wenn Schichten gewählt sind"], ["printer", "3D-Drucker"], [false, "keine"]] },
     { key: "remaining", label: "Restzeit", type: "entity", domains: ["sensor"] },
     { key: "end", label: "Endzeit", type: "entity", domains: ["sensor"] },
     { key: "layer", label: "Schicht", type: "entity", domains: ["sensor"] },
@@ -412,6 +460,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
         { key: "entity", label: "Entität", type: "entity", domains: ["sensor"] },
       ],
     },
+    animate([undefined, "an – der Druckkopf fährt, das Teil wächst"]),
   ],
   summary: [
     { key: "style", label: "Darstellung", type: "select", options: [[undefined, "Ohne Rahmen"], ["card", "Karte"]] },
@@ -474,6 +523,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
       newItem: () => ({ value: defaultFeeds()[0] }),
       fields: [{ key: "value", label: "Quelle", type: "text", check: "feed", suggestions: NEWS_PRESETS, placeholder: "bbc, tagesschau … oder https://…" }],
     },
+    { key: "interleave", label: "Quellen mischen", type: "boolean", help: "Reihum aus allen Quellen, und jeder Durchlauf bringt andere Schlagzeilen – sonst immer die neuesten zuerst, egal von wem." },
     { key: "interval", label: "Wechsel nach (s)", type: "number", min: 5, placeholder: "14", when: (v) => !v.variant },
     { key: "max", label: "Meldungen", type: "number", min: 1, max: 30, placeholder: "8" },
     { key: "speed", label: "Tempo (px/s)", type: "number", min: 10, max: 200, placeholder: "45", when: (v) => v.variant === "ticker" },
@@ -483,6 +533,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "calendars", label: "Kalender", type: "entities", domains: ["calendar"], help: "Leer = die ersten Kalender automatisch" },
     { key: "weather", label: "Wetter", type: "entity", domains: ["weather"] },
     LABEL,
+    animate([undefined, "an – Kalenderblatt und Mülltonnen bewegen sich"]),
   ],
   daily: [
     { key: "kind", label: "Inhalt", type: "select", options: [[undefined, "Wikipedia-Artikel des Tages"], ["quote", "Zitat"]] },
@@ -529,12 +580,16 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
         { key: "name", label: "Name", type: "text", placeholder: "Urlaub" },
         { key: "date", label: "Datum", type: "text", placeholder: "2026-12-24", help: "Oder unten eine Entität wählen" },
         { key: "entity", label: "Entität", type: "entity", domains: ["input_datetime", "sensor", "calendar"], help: "Datum-Helfer, Zeitstempel oder Kalender (nächster Termin)" },
-        { key: "icon", label: "Symbol", type: "icon" },
+        { key: "icon", label: "Symbol", type: "icon", help: "Leer = passendes Piktogramm zum Namen (z. B. Geburtstag, Urlaub, Weihnachten)" },
+        { key: "start", label: "Balken beginnt am", type: "text", placeholder: "2026-12-01", help: "Leer = der Balken füllt sich, je näher der Tag rückt" },
       ],
     },
+    { key: "pictograms", label: "Piktogramme", type: "boolean", default: true },
+    { key: "progress", label: "Fortschrittsbalken", type: "boolean", default: true },
     { key: "max", label: "Höchstens", type: "number", min: 1, max: 12, placeholder: "5" },
     { key: "show_past", label: "Vergangene zeigen", type: "boolean" },
     LABEL,
+    animate([undefined, "an – Lichter funkeln, Kerzen flackern, Konfetti fällt"]),
   ],
   departures: [
     { key: "entities", label: "Sensoren", type: "entities", domains: ["sensor"], help: "Von einer ÖPNV-Integration (z. B. HAFAS, DB, Wiener Linien) – leer = automatisch" },
@@ -575,6 +630,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "size", label: "Schriftgröße (px)", type: "number", min: 14, max: 80, placeholder: "26" },
     { key: "empty_text", label: "Text ohne Einträge", type: "text", placeholder: "Alles erledigt" },
     LABEL,
+    animate([undefined, "an – der Haken zeichnet sich"]),
   ],
   commute: [
     {
@@ -591,6 +647,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
       ],
     },
     LABEL,
+    animate([undefined, "an – ein Auto fährt die Strecke, bei Stau langsamer"]),
   ],
   radar: [
     { key: "zoom", label: "Zoom", type: "select", options: [[4, "Land"], [5, "Region"], [6, "Umgebung"], [undefined, "Nah"]] },
@@ -636,7 +693,29 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "max", label: "Höchstens", type: "number", min: 1, max: 15, placeholder: "8" },
     LABEL,
   ],
+  important: [
+    { key: "max", label: "Höchstens so viele Zeilen", type: "number", min: 1, max: 5, placeholder: "1", help: "Das Wichtigste steht vorn: Rauch und Wasser, Unwetter, offenes Fenster bei Regen, Müll, Termine, fertige Geräte, Regen." },
+    { key: "calm", label: "Wenn nichts ansteht", type: "text", placeholder: "Kachel bleibt leer" },
+    { key: "danger", label: "Rauch, Gas, Wasser", type: "boolean", default: true },
+    { key: "warning", label: "Unwetter und Warnungen", type: "boolean", default: true },
+    { key: "window", label: "Fenster offen, und es regnet", type: "boolean", default: true },
+    { key: "lock", label: "Nachts nicht abgeschlossen", type: "boolean", default: true },
+    { key: "waste", label: "Mülltonnen", type: "boolean", default: true },
+    { key: "event", label: "Nächster Termin", type: "boolean", default: true },
+    { key: "done", label: "Gerät ist fertig", type: "boolean", default: true },
+    { key: "running", label: "Gerät läuft noch", type: "boolean", default: true },
+    { key: "rain", label: "Regen in den nächsten Stunden", type: "boolean", default: true },
+    { key: "weather", label: "Wetter", type: "entity", domains: ["weather"], advanced: true, help: "Leer = automatisch" },
+    { key: "calendars", label: "Kalender", type: "entities", domains: ["calendar"], advanced: true, help: "Leer = die ersten Kalender automatisch" },
+    { key: "exclude", label: "Ausnehmen", type: "entities", advanced: true, help: "Z. B. ein Feuchtesensor in der Pflanze" },
+  ],
   analog: [
+    {
+      key: "timezone",
+      label: "Stadt",
+      type: "select",
+      options: [[undefined, "hier"], ["Europe/London", "London"], ["America/New_York", "New York"], ["America/Los_Angeles", "Los Angeles"], ["America/Sao_Paulo", "Sao Paulo"], ["Asia/Dubai", "Dubai"], ["Asia/Singapore", "Singapore"], ["Asia/Tokyo", "Tokyo"], ["Australia/Sydney", "Sydney"]],
+    },
     {
       key: "face",
       label: "Zifferblatt",
@@ -685,19 +764,36 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
   hometiles: [
     { key: "label", label: "Überschrift", type: "text", placeholder: "z. B. Eingang" },
     { key: "entities", label: "Geräte", type: "entities", domains: ["light", "switch", "fan", "lock", "cover", "climate", "media_player", "input_boolean", "sensor"], help: "Eingeschaltete erscheinen hell. Antippen schaltet Licht, Schalter und Ventilatoren um." },
+    { key: "only_on", label: "Nur zeigen, was an oder offen ist", type: "boolean" },
+    animate([undefined, "an – das Schloss schnappt ein"]),
   ],
   pills: [],
   card: [{ key: "card", label: "Lovelace-Karte (YAML)", type: "yaml", help: "Jede Karte aus dem Dashboard, z. B. type: entities …" }],
   price: [
     LABEL,
+    densityField(false),
     { key: "entity", label: "Aktueller Preis", type: "entity", domains: ["sensor"], help: "Optional – sonst aus dem Tibber-Verlauf." },
     { key: "home", label: "Tibber-Zuhause", type: "text", placeholder: "erstes" },
     { key: "window", label: "Günstigstes Fenster (h)", type: "number", min: 1, max: 6, placeholder: "2" },
     { key: "tomorrow", label: "Morgen anzeigen", type: "boolean", default: true },
     { key: "note", label: "Fußnote", type: "text" },
+    animate([undefined, "an – eine Münze dreht sich, wenn Strom günstig ist"]),
+  ],
+  energyflow: [
+    LABEL,
+    { key: "solar", label: "Sonne (W)", type: "entity", domains: ["sensor"] },
+    { key: "grid", label: "Netz (W)", type: "entity", domains: ["sensor"], help: "Positiv = Bezug, negativ = Einspeisung." },
+    { key: "grid_invert", label: "Netz umdrehen", type: "boolean", help: "Wenn dein Zähler Einspeisung positiv meldet." },
+    { key: "battery", label: "Akku (W)", type: "entity", domains: ["sensor"], help: "Positiv = Entladen, negativ = Laden." },
+    { key: "battery_invert", label: "Akku umdrehen", type: "boolean", help: "Wenn dein Speicher Laden positiv meldet." },
+    { key: "battery_soc", label: "Akku-Ladestand (%)", type: "entity", domains: ["sensor"] },
+    { key: "home", label: "Haus (W)", type: "entity", domains: ["sensor"], help: "Optional – sonst Sonne + Netz + Akku." },
+    { key: "car", label: "Auto (W)", type: "entity", domains: ["sensor"], help: "Optional, z. B. Wallbox." },
+    animate([undefined, "an – Module glänzen, Punkte laufen auf den Leitungen"]),
   ],
   power: [
     LABEL,
+    densityField(false),
     { key: "consumption_first", label: "Verbrauch zuerst", type: "boolean", help: "Verbrauch links, Erzeugung rechts" },
     {
       key: "production",
@@ -723,6 +819,9 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "forecast_remaining", label: "Prognose Rest (kWh)", type: "entity", domains: ["sensor"] },
     { key: "extra", label: "Zusatzwert", type: "entity", domains: ["sensor"] },
     { key: "extra_name", label: "Zusatzwert Name", type: "text" },
+    { key: "battery_soc", label: "Hausspeicher %", type: "entity", domains: ["sensor"], help: "Füllt den Speicher neben dem Haus" },
+    { key: "picture", label: "Bild", type: "select", options: [[undefined, "Haus mit Solardach, wenn Platz ist"], [false, "Ausblenden"]], help: "Die Sonne steht, wo sie gerade steht" },
+    animate([undefined, "an – Licht fällt aufs Dach, Strom fließt ins Haus"]),
   ],
   car: [
     { key: "name", label: "Name", type: "text" },
@@ -731,6 +830,11 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "location", label: "Standort", type: "entity", domains: ["device_tracker", "person"] },
     { key: "charging", label: "Lädt", type: "entity", domains: ["binary_sensor"] },
     { key: "plugged", label: "Angesteckt", type: "entity", domains: ["binary_sensor"] },
+    { key: "driving", label: "Fährt", type: "entity", domains: ["binary_sensor", "sensor"], help: "Auch Gangwahl oder Tempo. Leer = Tempo des Standorts" },
+    { key: "climate", label: "Klima", type: "entity", domains: ["climate", "binary_sensor", "switch"], help: "Läuft sie, steigt Wärme oder Kühle vom Dach auf" },
+    { key: "door", label: "Tür", type: "entity", domains: ["binary_sensor", "cover"] },
+    { key: "trunk", label: "Kofferraum", type: "entity", domains: ["binary_sensor", "cover"] },
+    { key: "hood", label: "Motorhaube", type: "entity", domains: ["binary_sensor", "cover"] },
     { key: "charger_power", label: "Ladeleistung", type: "entity", domains: ["sensor"] },
     { key: "time_full", label: "Voll um", type: "entity", domains: ["sensor"] },
     { key: "lock", label: "Schloss", type: "entity", domains: ["lock"] },
@@ -739,10 +843,15 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "outside_temp", label: "Außentemperatur", type: "entity", domains: ["sensor"] },
     { key: "odometer", label: "Kilometerstand", type: "entity", domains: ["sensor"] },
     { key: "tires", label: "Reifendruck", type: "entities", domains: ["sensor"], help: "Vier Sensoren (vorne links, vorne rechts, hinten links, hinten rechts); psi wird in bar umgerechnet" },
-    { key: "image", label: "Bild", type: "text", placeholder: "/local/auto.png", help: "Eigenes Bild statt des Symbols, z. B. aus /config/www" },
+    { key: "color", label: "Lackfarbe", type: "color", help: "Leer = Akzentfarbe des Stils" },
+    { key: "image", label: "Bild", type: "text", placeholder: "/local/auto.png", help: "Dein eigenes Auto statt der Zeichnung, am schönsten freigestellt (PNG oder WebP mit durchsichtigem Hintergrund), z. B. aus /config/www. Endet der Dateiname auf -360-8x10, ist es ein Bogen aus 8 × 10 Einzelbildern und das Auto dreht sich" },
+    { key: "image_charging", label: "Bild beim Laden", type: "text", placeholder: "/local/auto-hinten.png", when: (v) => !!v.image, help: "Z. B. die Seite mit dem Ladeanschluss. Beim Rundum-Bild die Nummer des Einzelbilds. Leer = dasselbe Bild" },
+    { key: "plug_at", label: "Ladeanschluss im Bild", type: "text", placeholder: "57, 59", when: (v) => !!v.image_charging, help: "Prozent von links und von oben – dort steckt das Kabel. Leer = Kabel verschwindet hinter dem Auto" },
+    animate([undefined, "an – Akku füllt sich, Strom fließt, Räder drehen"]),
   ],
   persons: [
     LABEL,
+    densityField(false),
     {
       key: "persons",
       label: "Personen",
@@ -765,7 +874,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
       addLabel: "Sauger",
       itemLabel: (it) => it.name ?? it.entity ?? "Sauger",
       fields: [
-        { key: "entity", label: "Sauger", type: "entity", domains: ["vacuum"] },
+        { key: "entity", label: "Sauger oder Mähroboter", type: "entity", domains: ["vacuum", "lawn_mower"] },
         { key: "name", label: "Name", type: "text" },
         { key: "battery", label: "Akku", type: "entity", domains: ["sensor"], help: "Leer = automatisch suchen" },
         { key: "room", label: "Aktueller Raum", type: "entity", domains: ["sensor"] },
@@ -774,6 +883,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     },
     { key: "maps", label: "Kleine Karten", type: "select", options: [[undefined, "Neben jedem Sauger"], [false, "Ausblenden"]] },
     { key: "map", label: "Große Karte darunter", type: "entity", domains: ["image", "camera"] },
+    animate([undefined, "an – der Sauger zieht seine Bahn, in der Station schläft er"]),
   ],
   waste: [
     LABEL,
@@ -792,6 +902,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     },
     { key: "max", label: "Höchstens", type: "number", min: 1, max: 8, placeholder: "4" },
     { key: "highlight", label: "Hervorheben ab Tagen", type: "number", min: 0, max: 7, placeholder: "1" },
+    animate([undefined, "an – am Abend vorher rollt die Tonne an die Straße"]),
   ],
   activity: [
     { key: "variant", label: "Darstellung", type: "select", options: [[undefined, "Eine Zeile (dezent)"], ["list", "Liste"]] },
@@ -832,19 +943,23 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
         { key: "decimals", label: "Nachkommastellen", type: "number", min: 0, max: 4 },
       ],
     },
+    animate([undefined, "an – Thermometer steigt, Tropfen perlen, Türen und Fenster gehen auf"]),
   ],
   agenda: [
     LABEL,
+    densityField(false),
     { key: "calendars", label: "Kalender", type: "entities", domains: ["calendar"] },
     { key: "days", label: "Tage voraus", type: "number", min: 1, max: 31, placeholder: "7" },
     { key: "max", label: "Höchstens", type: "number", min: 1, max: 12, placeholder: "6" },
     { key: "location", label: "Ort zeigen", type: "boolean", default: true },
+    animate([undefined, "an – die Kalenderblätter blättern um"]),
   ],
   media: [
     LABEL,
     { key: "entities", label: "Player", type: "entities", domains: ["media_player"] },
     { key: "variant", label: "Darstellung", type: "select", options: [[undefined, "Kompakt"], ["full", "Ganze Seite mit großem Cover"], ["side", "Wie beim Liedwechsel: Cover links, Text rechts"]] },
     { key: "show_paused", label: "Auch pausiert zeigen", type: "boolean" },
+    animate([undefined, "an – Balken tanzen, ohne Cover dreht sich eine Schallplatte"]),
   ],
   appliances: [
     LABEL,
@@ -867,6 +982,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     },
     { key: "variant", label: "Darstellung", type: "select", options: [[undefined, "Liste"], ["cards", "Karten mit Animation – je laufendem Gerät"]] },
     { key: "empty_text", label: "Text wenn nichts läuft", type: "text", placeholder: "Nichts läuft gerade" },
+    animate([undefined, "an – Trommel dreht, Wasser schwappt"]),
   ],
   consumers: [
     LABEL,
@@ -913,6 +1029,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
     { key: "threshold", label: "Zubehör zeigen unter (%)", type: "number", min: 1, max: 100, placeholder: "21" },
     { key: "max", label: "Höchstens Zeilen Zubehör", type: "number", min: 1, max: 12, placeholder: "5", advanced: true },
     { key: "exclude", label: "Ausnehmen", type: "entities", domains: ["sensor", "binary_sensor"], advanced: true },
+    animate([undefined, "an – der Füllstand schwappt, fast leere pulsieren"]),
   ],
   covers: [
     LABEL,
@@ -929,6 +1046,7 @@ export const WIDGET_FIELDS: Record<string, Field[]> = {
       ],
     },
     { key: "only_open", label: "Nur offene listen", type: "boolean" },
+    animate([undefined, "an – der Behang fährt mit"]),
   ],
   warnings: [
     LABEL,
@@ -961,33 +1079,15 @@ const MODE_OPTIONS: [string | undefined, string][] = [
 export const AMBIENT_OPTIONS: [string, string][] = [
   ["none", "Aus"],
   ["particles", "Schwebende Partikel"],
-  ["snow", "Schnee"],
-  ["stars", "Sternenhimmel"],
   ["glitter", "Glitzer"],
   ["flow", "Fließender Verlauf"],
   ["hue", "Farbwechsel"],
   ["aurora", "Polarlicht"],
   ["bokeh", "Lichtschimmer"],
   ["mist", "Nebel"],
-  ["weather", "Wie das Wetter (Schnee, Regen, Wind …)"],
-  ["raindrops", "Regentropfen am Fenster"],
-  ["wind", "Wind"],
-  ["clouds", "Ziehende Wolken"],
-  ["fireflies", "Glühwürmchen"],
-  ["leaves", "Fallende Blätter"],
-  ["blossoms", "Kirschblüten"],
-  ["bubbles", "Aufsteigende Blasen"],
   ["lava", "Lavalampe"],
   ["waves", "Wellen"],
   ["fire", "Kaminfeuer"],
-  ["matrix", "Zeichenregen"],
-  ["warp", "Sternenflug"],
-  ["mystify", "Linienspiel"],
-  ["logo", "Springendes Logo"],
-  ["pipes", "Rohre"],
-  ["confetti", "Konfetti"],
-  ["fireworks", "Feuerwerk"],
-  ["hearts", "Herzen"],
 ];
 const MOTION_STYLE_OPTIONS: [string, string][] = [
   ["soft", "Ruhig – wachsen, einzeichnen, hochzählen"],
@@ -999,15 +1099,21 @@ const MOTION_STRENGTH_OPTIONS: [string, string][] = [
   ["subtle", "dezent – kurzer Weg"],
   ["normal", "normal"],
   ["strong", "kräftig – voller Weg, Karten steigen weiter auf"],
+  ["stage", "Bühne – großer Auftritt aus der Tiefe"],
 ];
 const MOTION_STAGGER_OPTIONS: [string, string][] = [
   ["off", "aus – alle zugleich"],
   ["soft", "sanft"],
   ["strong", "deutlich"],
 ];
+const MOTION_IDLE_OPTIONS: [string, string][] = [
+  ["live", "Lebendig – leise, passend zum Stil"],
+  ["breathe", "Atmen – Kacheln leuchten nach 90 Sekunden ganz langsam"],
+  ["off", "Stillstehen"],
+];
 const isMoving = (v: Record<string, any>) => v.design?.chart_motion !== "off";
 
-const TRANSITION_OPTIONS: [string, string][] = [
+export const TRANSITION_OPTIONS: [string, string][] = [
   ["fade", "Überblenden"],
   ["blur", "Weich (Unschärfe)"],
   ["slide", "Schieben"],
@@ -1076,7 +1182,7 @@ export const WIDGET_LOOK_FIELDS: Field[] = [
     label: "Als Karte",
     type: "select",
     options: [[undefined, "automatisch (wie der Stil)"], [true, "ja"], [false, "nein"]],
-    help: "Fläche, Rand und Radius des Stils. Kachel-Stile (Daheim, Wohn-App, Cockpit) zeigen Widgets automatisch als Karte.",
+    help: "Fläche, Rand und Radius des Stils. Kachel-Stile (Daheim, Wohn-App, Cockpit) zeigen Inhalte automatisch als Karte.",
   },
   { key: "look.bg", label: "Kartenfarbe", type: "color", when: (v) => v.look?.card !== false },
   { key: "look.bg_opacity", label: "Karten-Deckkraft (%)", type: "number", min: 0, max: 100, step: 5, placeholder: "100", when: (v) => v.look?.card !== false },
@@ -1108,19 +1214,26 @@ export const WIDGET_LOOK_FIELDS: Field[] = [
   { key: "look.size", label: "Größe (%)", type: "number", min: 50, max: 200, step: 5, placeholder: "100" },
   { key: "look.opacity", label: "Deckkraft (%)", type: "number", min: 10, max: 100, step: 5, placeholder: "100" },
   { key: "look.padding", label: "Innenabstand (px)", type: "number", min: 0, max: 80, placeholder: "0" },
+];
+
+/** Bewegung einer einzelnen Kachel – im Studio unter „Bewegung“ → Seiten */
+export const TILE_MOTION_FIELDS: Field[] = [
   {
     key: "look.motion",
     label: "Bewegung",
     type: "select",
     options: [
       [undefined, "wie die Seite"],
-      ["off", "aus – diese Kachel steht still"],
+      ["soft", "ruhig"],
+      ["spring", "federnd"],
+      ["fade", "nur einblenden"],
+      ["off", "aus – steht still"],
     ],
     help: "Wachsen, Hochzählen, Gleiten und Erscheinen nur dieser Kachel",
   },
   {
     key: "look.motion_duration",
-    label: "Dauer der Bewegung (s)",
+    label: "Dauer (s)",
     type: "number",
     min: 0.2,
     max: 5,
@@ -1233,14 +1346,46 @@ export const PAGE_FIELDS: Field[] = [
     help: "Dunkler Verlauf unten links, damit Uhr und Text auf hellen Bildern lesbar bleiben.",
     when: (v) => v.background?.type === "photo" || v.background?.type === "camera",
   },
-  { key: "palette", label: "Helligkeit", type: "select", options: [["normal", "normal"], ["night", "gedimmt (wie nachts)"]] },
   {
-    key: "background.ambient",
-    label: "Animation",
-    type: "select",
-    options: [[undefined, "wie das Display"], ...AMBIENT_OPTIONS],
-    when: (v) => v.palette !== "night",
+    key: "background.smart_place",
+    label: "Infos dort, wo das Foto ruhig ist",
+    type: "boolean",
+    help: "Uhr, Datum und Co. rücken bei jedem Foto gemeinsam in die ruhigste Ecke (z. B. Himmel statt Gesicht); der dunkle Verlauf geht mit. Nur, wenn die Kacheln höchstens die halbe Fläche belegen.",
+    when: (v) => v.background?.type === "photo",
   },
+  {
+    key: "background.weather_art",
+    label: "Wetter im Hintergrund",
+    type: "select",
+    options: [
+      [undefined, "aus"],
+      ["large", "groß, rechts"],
+      ["full", "über die ganze Seite"],
+    ],
+    help: "Das bewegte Wetterbild (Regen, Blitz, Schnee, Wind …) riesig und dezent hinter den Kacheln – vom Wetter der Wetter-Kachel dieser Seite. Bei still, E-Ink und „weniger Bewegung“ ruhig.",
+    when: (v) => v.background?.type !== "photo" && v.background?.type !== "camera" && v.background?.type !== "music",
+  },
+  {
+    key: "background.fx",
+    label: "Lebendigkeit",
+    type: "select",
+    options: [
+      [undefined, "aus"],
+      ["light", "wanderndes Licht"],
+      ["bokeh", "schwebende Lichter"],
+      ["breathe", "sanftes Atmen"],
+    ],
+    help: "Ganz langsame Bewegung über dem Foto – zusätzlich zum Zoomen und Schwenken. Nie bei still, E-Ink und „weniger Bewegung“.",
+    when: (v) => v.background?.type === "photo",
+  },
+  {
+    key: "background.original",
+    label: "Originalfarben",
+    type: "boolean",
+    help: "Das Foto wird nicht eingefärbt: keine Tönung in Stilfarben, kein Abdunkeln und kein warmer Schleier am Abend.",
+    when: (v) => v.background?.type === "photo",
+  },
+  { key: "palette", label: "Helligkeit", type: "select", options: [["normal", "normal"], ["night", "gedimmt (wie nachts)"]] },
   {
     key: "tickers",
     label: "Laufbänder auf dieser Seite",
@@ -1253,13 +1398,19 @@ export const PAGE_FIELDS: Field[] = [
     ],
     help: "Z. B. für Videos oder Fotos, bei denen die Bänder unten stören.",
   },
-  { key: "transition.type", label: "Übergang", type: "select", options: [[undefined, "wie das Display"], ...TRANSITION_OPTIONS], advanced: true },
-  { key: "transition.duration", label: "Übergang (s)", type: "number", min: 0.2, max: 10, step: 0.1, placeholder: "wie das Display", advanced: true },
-  { key: "motion.style", label: "Zahlen und Diagramme", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STYLE_OPTIONS], advanced: true },
-  { key: "motion.duration", label: "Bewegung (s)", type: "number", min: 0.2, max: 5, step: 0.1, placeholder: "wie im Design", advanced: true },
-  { key: "motion.strength", label: "Deutlichkeit", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STRENGTH_OPTIONS], advanced: true },
-  { key: "motion.stagger", label: "Karten nacheinander", type: "select", options: [[undefined, "wie im Design"], ...MOTION_STAGGER_OPTIONS], advanced: true },
+  {
+    key: "distance",
+    label: "Aus der Ferne",
+    type: "select",
+    options: [
+      [undefined, "automatisch"],
+      ["far", "eine große Hauptaussage, Kacheln erst beim Antippen"],
+      ["near", "immer alle Kacheln"],
+    ],
+    help: "Wetter, Wäsche, Tagesvorschau und Energie-Bilanz sagen von weitem einen großen Satz. Antippen zeigt 45 Sekunden lang alle Kacheln, noch einmal Antippen öffnet das Dashboard. Automatisch: nur, wenn sonst nichts Wichtiges auf der Seite steht.",
+  },
   { key: "show_if", label: "Nur anzeigen wenn …", type: "conditions" },
+  { key: "boost_if", label: "Öfter zeigen, solange …", type: "conditions", help: "Z. B. Waschmaschine läuft oder jemand ist im Raum: die Seite kommt dann nach jeder anderen wieder." },
   { key: "kids", label: "Für Kinder", type: "boolean", help: "Im Kinder-Modus laufen nur Seiten mit diesem Haken. Den Kinder-Modus schaltest du im Menü des Displays (lange drücken) oder mit dem Schalter „Kinder-Modus“ in HA." },
   { key: "private", label: "Privat", type: "boolean", help: "Im Gäste-Modus nicht zeigen – z. B. Kameras oder wer wo ist. Den Gäste-Modus schaltest du im Menü des Displays (lange drücken) oder mit dem Schalter „Gäste-Modus“ in HA." },
   {
@@ -1267,8 +1418,60 @@ export const PAGE_FIELDS: Field[] = [
     label: "Eigenes CSS (nur diese Seite)",
     type: "textarea",
     placeholder: ".cell[data-widget=\"uhr\"] { filter: drop-shadow(0 4px 20px #0008) }",
-    help: "Für Fortgeschrittene: gilt innerhalb der Seite; Widgets sind über .cell[data-widget=\"id\"] erreichbar.",
+    help: "Für Fortgeschrittene: gilt innerhalb der Seite; Kacheln sind über .cell[data-widget=\"id\"] erreichbar.",
   },
+];
+
+/** Bewegung einer Seite – im Studio unter „Bewegung“ → Seiten (gilt auf allen Displays, die sie zeigen) */
+export const PAGE_MOTION_FIELDS: Field[] = [
+  { key: "transition.type", label: "Seitenwechsel", type: "select", options: [[undefined, "wie das Display"], ...TRANSITION_OPTIONS] },
+  { key: "transition.duration", label: "Dauer des Wechsels (s)", type: "number", min: 0.2, max: 10, step: 0.1, placeholder: "wie das Display" },
+  { key: "motion.style", label: "Zahlen und Diagramme", type: "select", options: [[undefined, "wie das Display"], ...MOTION_STYLE_OPTIONS] },
+  { key: "motion.idle", label: "Solange die Seite steht", type: "select", options: [[undefined, "wie das Display"], ...MOTION_IDLE_OPTIONS] },
+  { key: "motion.duration", label: "Dauer der Bewegung (s)", type: "number", min: 0.2, max: 5, step: 0.1, placeholder: "wie das Display", advanced: true },
+  { key: "motion.strength", label: "Deutlichkeit", type: "select", options: [[undefined, "wie das Display"], ...MOTION_STRENGTH_OPTIONS], advanced: true },
+  { key: "motion.stagger", label: "Karten nacheinander", type: "select", options: [[undefined, "wie das Display"], ...MOTION_STAGGER_OPTIONS], advanced: true },
+  {
+    key: "background.ambient",
+    label: "Atmosphäre",
+    type: "select",
+    options: [[undefined, "wie das Display"], ...AMBIENT_OPTIONS],
+    when: (v) => v.palette !== "night",
+  },
+];
+
+/** Wie Momente erscheinen – statt plötzlich weich, von unten oder aus der Mitte */
+export const MOMENT_ENTER_OPTIONS: [string | undefined, string][] = [
+  ["fade", "sanft einblenden"],
+  ["soft", "weich (aus der Unschärfe)"],
+  ["rise", "von unten aufsteigen"],
+  ["zoom", "aus der Mitte wachsen"],
+  ["quick", "flott (kurz und schnell)"],
+  ["none", "sofort, ohne Animation"],
+];
+/** Für alle Momente (Alle Displays → Bewegung) */
+export const DESIGN_MOMENT_FIELDS: Field[] = [
+  {
+    key: "design.moments.stack",
+    label: "Mehrere Hinweise gleichzeitig",
+    type: "select",
+    options: [
+      [undefined, "stapeln – eine Karte, darunter die anderen"],
+      [false, "nur den neuesten zeigen"],
+    ],
+    help: "Kommen etwa Waschmaschine und Paket kurz nacheinander, bleibt eine Karte stehen und listet die übrigen auf, statt sie zu verdrängen.",
+  },
+  { key: "design.moments.enter", label: "Momente erscheinen", type: "select", options: [[undefined, "wie der Stil"], ...MOMENT_ENTER_OPTIONS], help: "„Wie der Stil“: jeder Stil auf seine Art – Fallblatt klappt herunter, Röhre glimmt auf, Glas wird scharf, Papier taucht aus der Tinte auf." },
+  { key: "design.moments.duration", label: "Erscheinen (s)", type: "number", min: 0.2, max: 8, step: 0.1, placeholder: "wie der Stil", when: (v) => v.design?.moments?.enter !== "none" && v.design?.moments?.enter !== "quick" },
+  { key: "design.moments.evening", label: "„Später erinnern“: heute Abend um", type: "text", placeholder: "18:00", help: "Ist es schon später, heißt der Knopf „morgen früh“." },
+  { key: "design.moments.morning", label: "… morgen früh um", type: "text", placeholder: "07:00" },
+  { key: "design.moments.exit", label: "Ausklingen (s)", type: "number", min: 0.2, max: 8, step: 0.1, placeholder: "0.4", help: "So lange blendet ein Moment beim Schließen aus" },
+];
+/** Je Moment – leer = wie für alle Momente */
+export const EVENT_MOTION_FIELDS: Field[] = [
+  { key: "enter", label: "Erscheinen", type: "select", options: [[undefined, "wie alle Momente"], ...MOMENT_ENTER_OPTIONS] },
+  { key: "enter_duration", label: "Erscheinen (s)", type: "number", min: 0.2, max: 8, step: 0.1, placeholder: "wie alle Momente", when: (v) => v.enter !== "none", advanced: true },
+  { key: "exit_duration", label: "Ausklingen (s)", type: "number", min: 0.2, max: 8, step: 0.1, placeholder: "wie alle Momente", advanced: true },
 ];
 
 export const EVENT_KINDS: { id: EventConfig["kind"]; name: string; short: string; icon: string }[] = [
@@ -1295,6 +1498,22 @@ const corners: [string | undefined, string][] = [
 const titled = (v: Record<string, any>) => ["alarm", "live", "info"].includes(v.kind);
 const is = (...kinds: string[]) => (v: Record<string, any>) => kinds.includes(v.kind);
 
+/** Mehrere Displays: wo ein Moment erscheint (auch für Benachrichtigungen) */
+const TARGET_FIELDS: Field[] = [
+  {
+    key: "target",
+    label: "Auf mehreren Displays",
+    type: "select",
+    options: [
+      [undefined, "überall gleichzeitig"],
+      ["present", "nur wo gerade jemand ist"],
+      ["wave", "nacheinander durchs Haus"],
+    ],
+    help: "„Nur wo jemand ist“ fragt die Anwesenheit der Displays (Technik → Anwesenheit und Helligkeit). Ist nirgends jemand, erscheint es überall. „Nacheinander“ folgt der Reihenfolge der Displays.",
+  },
+  { key: "wave_delay", label: "Abstand zwischen den Displays (s)", type: "number", min: 1, max: 30, placeholder: "6", when: (v) => v.target === "wave", help: "Höchstens 55 s insgesamt – danach erscheinen die übrigen gleichzeitig." },
+];
+
 export const eventFields = (config: AmbiframeConfig): Field[] =>
   EVENT_FIELDS(config).map((f) => (NOT_FOR_CONTROL.includes(f.key) ? { ...f, when: (v: Record<string, any>) => v.kind !== "control" && (f.when?.(v) ?? true) } : f));
 
@@ -1305,17 +1524,18 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
   { key: "entity", label: "Auslöser", type: "entity", when: (v) => v.kind !== "media" },
   { key: "entities", label: "Weitere Auslöser", type: "entities", when: is("page"), help: "z. B. mehrere Bewegungsmelder – einer genügt" },
   { key: "entities", label: "Player", type: "entities", domains: ["media_player"], when: is("media"), help: "Gruppen zeigen jedes Lied nur einmal" },
-  { key: "from", label: "von Zustand", type: "text", placeholder: "beliebig", when: (v) => v.kind !== "media" },
+  { key: "from", label: "Nur wenn es vorher so stand", type: "text", placeholder: "beliebig", advanced: true, when: (v) => v.kind !== "media" },
   {
     key: "to",
-    label: "zu Zustand",
+    label: "Meldet sich bei",
     type: "text",
     placeholder: "on",
     suggestions: [
-      ["on", "an"],
-      ["*", "jede Änderung (Tasten, event.*)"],
+      ["on", "an, offen oder erkannt"],
+      ["off", "aus, zu oder vorbei"],
+      ["*", "jede Änderung (Klingel, Tasten)"],
     ],
-    help: "* = bei jeder Änderung – z. B. für Tasten und event.*-Entitäten",
+    help: "Leer = wenn es an geht. Ein Stern (*) heißt: bei jeder Änderung.",
     when: (v) => v.kind !== "media",
   },
   {
@@ -1337,7 +1557,7 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
       ["page", "zu einer Seite springen"],
     ],
     when: is("control"),
-    help: "Z. B. ein Drehrad oder Wandtaster (event.*, zu Zustand *) – je Aktion ein eigener Moment mit „Nur diese Ereignistypen“.",
+    help: "Z. B. ein Drehrad oder Wandtaster (Meldet sich bei: *) – je Aktion ein eigener Moment mit „Nur diese Ereignistypen“.",
   },
   { key: "page", label: "Seite", type: "select", options: [[undefined, "– wählen –"], ...config.pages.map((p) => [p.id, p.name] as [string, string])], when: (v) => v.kind === "page" || (v.kind === "control" && v.action === "page") },
   {
@@ -1438,7 +1658,7 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
     type: "entity",
     domains: ["camera"],
     when: (v) => is("alarm", "live")(v) && !!v.camera,
-    help: "Leer = wie oben. Tipp: oben den Stream in Standardauflösung, hier den in Hochauflösung – das kleine Bild startet schneller und schont das WLAN.",
+    help: "Leer = wie oben. Tipp: oben den Stream in Standardauflösung, hier den in Hochauflösung – das Bild startet schneller. Bei der Klingel erscheint dafür ein HD-Knopf.",
   },
   {
     key: "kids",
@@ -1478,9 +1698,6 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
       ["fireworks", "Feuerwerk"],
       ["hearts", "Herzen"],
       ["glitter", "Glitzer"],
-      ["snow", "Schnee"],
-      ["blossoms", "Kirschblüten"],
-      ["bubbles", "Blasen"],
     ],
     when: is("effect"),
     help: "Z. B. Auslöser calendar.geburtstage (zu „on“) für Konfetti am Geburtstag",
@@ -1512,6 +1729,7 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
     help: "Nach dem Hinweis bleibt eine kleine Erinnerung oben rechts – dauerhaft, eine Weile oder gar nicht.",
   },
   { key: "chip", label: "Erinnerungstext", type: "text", when: (v) => v.kind === "info" && v.reminder !== "off" },
+  { key: "later", label: "„Später erinnern“ anbieten", type: "boolean", default: true, when: is("info"), help: "Knöpfe am Hinweis: in 10 Minuten, in einer Stunde, heute Abend – der Hinweis kommt dann auf diesem Display wieder." },
   {
     key: "reminder_clear",
     label: "Weg, wenn das Gerät wieder startet",
@@ -1555,6 +1773,17 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
     when: (v) => v.kind === "live" && !v.open_full,
   },
   { key: "pip_snooze", label: "Knöpfe „ausblenden“", type: "boolean", default: true, when: is("live") },
+  {
+    key: "info_layout",
+    label: "Form",
+    type: "select",
+    options: [
+      [undefined, "Karte"],
+      ["headline", "Schlagzeile (Titel groß über die ganze Seite)"],
+    ],
+    when: is("info"),
+    help: "Schlagzeile: Titel riesig, Zeile darunter klein, die Seite dahinter abgedunkelt und unscharf.",
+  },
   { key: "duration", label: "Dauer (s)", type: "number", min: 3, placeholder: "60", when: is("info") },
   { key: "duration", label: "Dauer (s)", type: "number", min: 3, placeholder: "12 / Vollbild 15", when: is("media") },
   { key: "duration", label: "Mindestens (s)", type: "number", min: 3, placeholder: "60", when: is("page"), help: "Ab dem letzten Auslösen; solange ein Melder an ist, bleibt die Seite ohnehin." },
@@ -1613,6 +1842,7 @@ const EVENT_FIELDS = (config: AmbiframeConfig): Field[] => [
     when: (v) => !!(v.quiet?.after || v.quiet?.before),
   },
   { key: "only_home", label: "Nur wenn jemand zu Hause ist", type: "boolean", help: "Mindestens eine Person (person.*) ist „home“." },
+  ...TARGET_FIELDS,
   { key: "show_if", label: "Nur wenn außerdem …", type: "conditions" },
   { key: "history", label: "In den Mitteilungen", type: "boolean", default: true, help: "Aus für häufige Meldungen wie Bewegung. Wiederholungen innerhalb von 15 Minuten sind ohnehin eine Zeile." },
 ];
@@ -1636,6 +1866,7 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
   { key: "transition.duration", label: "Übergang (s)", type: "number", min: 0.2, max: 10, step: 0.1, placeholder: "wie alle Displays", advanced: true },
   { key: "night.entity", label: "Nacht, wenn an", type: "entity", domains: ["input_boolean", "binary_sensor", "switch", "schedule"] },
   { key: "night.page", label: "Nachtseite", type: "select", options: [[undefined, "eingebaut"], ...config.pages.map((p) => [p.id, p.name] as [string, string])] },
+  { key: "night.tone", label: "Nachtfarbe", type: "select", options: [[undefined, "Bernstein"], ["red", "tiefes Rot (wie „Nachtwache“)"]], help: "Farbe gedimmter Seiten in der Nacht. Rot blendet am wenigsten." },
   { key: "control.enabled", label: "Bedienmodus", type: "boolean", default: true },
   {
     key: "nav",
@@ -1754,7 +1985,7 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
     help: "Wie Mitteilungen bei iOS: ein Stapel mit Zahl, Antippen klappt ihn auf.",
   },
   { key: "history", label: "Mitteilungszentrale", type: "boolean", default: true, help: "Verlauf der Ereignisse – im Schnellmenü (lange drücken) unter „Mitteilungen“." },
-  { key: "history_badge", label: "Glocke für neue Mitteilungen", type: "boolean", default: true, help: "Mit Zahl, bis die Mitteilungen angesehen wurden; schwingt bei jeder neuen kurz an.", when: (v) => v.history !== false },
+  { key: "history_badge", label: "Glocke für neue Mitteilungen", type: "boolean", default: true, help: "Mit der Zahl der neuen: bis angesehen oder weggetippt, höchstens sechs Stunden. Nachts verborgen.", when: (v) => v.history !== false },
   {
     key: "history_badge_pos",
     label: "Ecke der Glocke",
@@ -1800,8 +2031,18 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
       ["normal", "normal"],
       ["large", "groß (+15 %)"],
       ["xlarge", "sehr groß (+30 %)"],
-      ["far", "aus der Ferne (+60 %, ohne Kleingedrucktes)"],
+      ["far", "aus der Ferne (+30 %, ohne Kleingedrucktes)"],
     ],
+  },
+  {
+    key: "far_view",
+    label: "Große Hauptaussage aus der Ferne",
+    type: "select",
+    options: [
+      [undefined, "an"],
+      [false, "aus"],
+    ],
+    help: "Seiten wie Wetter oder Wäsche zeigen von weitem einen großen Satz, Antippen zeigt die Einzelheiten. Je Seite änderbar.",
   },
   {
     key: "kids_text_size",
@@ -1811,7 +2052,7 @@ export const displayFields = (config: AmbiframeConfig): Field[] => [
       [undefined, "wie sonst"],
       ["large", "groß (+15 %)"],
       ["xlarge", "sehr groß (+30 %)"],
-      ["far", "aus der Ferne (+60 %, ohne Kleingedrucktes)"],
+      ["far", "aus der Ferne (+30 %, ohne Kleingedrucktes)"],
     ],
   },
   {
@@ -1856,6 +2097,7 @@ export const DISPLAY_DESIGN_FIELDS: Field[] = [
   },
   { key: "design.fonts.display", label: "Schrift Uhr & Titel", type: "select", options: [[undefined, "wie alle Displays"], ...FONT_OPTIONS.slice(1)] },
   { key: "design.fonts.text", label: "Schrift Text", type: "select", options: [[undefined, "wie alle Displays"], ...FONT_OPTIONS.slice(1)] },
+  { key: "design.type_breathe", label: "Schrift atmet mit dem Tag", type: "select", options: [[undefined, "wie alle Displays"], [true, "an"], [false, "aus"]], help: "Variable Titelschriften werden morgens etwas kräftiger und abends etwas feiner – so langsam, dass man es nicht sieht. Nicht bei E-Ink und „weniger Bewegung“." },
   { key: "design.ambient.type", label: "Animation", type: "select", options: [[undefined, "wie alle Displays"], ...AMBIENT_OPTIONS] },
   { key: "design.cover_colors", label: "Farben passend zum Cover", type: "select", options: [[undefined, "wie alle Displays"], [true, "an"], [false, "aus"]] },
   {
@@ -1865,10 +2107,17 @@ export const DISPLAY_DESIGN_FIELDS: Field[] = [
     options: [
       [undefined, "wie alle Displays"],
       ["sun", "an: nach Sonnenuntergang wärmere Farben"],
+      ["flow", "fließend: Farben werden mit dem Sonnenstand langsam wärmer"],
       ["off", "aus"],
     ],
-    help: "Wirkt nur im dunklen Modus.",
+    help: "„an“ wirkt nur im dunklen Modus, „fließend“ immer.",
   },
+  { key: "design.photo_colors", label: "Farben passend zum Foto", type: "select", options: [[undefined, "wie alle Displays"], [true, "an"], [false, "aus"]], help: "Akzent und Karten nehmen die Farben des gezeigten Fotos an – läuft Musik mit Cover-Farben, gehen die vor." },
+  { key: "design.photo_tint", label: "Fotos tönen", type: "select", options: [[undefined, "wie alle Displays"], ["off", "aus – Originalfarben"], ["accent", "leicht in Akzentfarbe"], ["duotone", "zweifarbig (Duoton aus Hintergrund und Akzent)"]], help: "Legt einen Hauch der Farben über die Fotos, damit sie zum Stil passen – „zweifarbig“ macht daraus ein Duoton aus Hintergrund- und Akzentfarbe." },
+  { key: "design.data_color.entity", label: "Daten als Farbe", type: "entity", domains: ["sensor", "input_number"], placeholder: "aus", help: "Ein Wert färbt Akzent und Hintergrund leicht ein – so liest man die Lage aus drei Metern. Feld leer = aus, dann gelten die Farben des Stils." },
+  { key: "design.data_color.scale", label: "Farbskala", type: "select", options: [[undefined, "grün → rot (z. B. Strompreis)"], ["temperature", "blau → rot (Temperatur)"]], when: (v) => !!v.design?.data_color?.entity },
+  { key: "design.data_color.low", label: "Wert für grün/blau", type: "number", step: 0.01, when: (v) => !!v.design?.data_color?.entity },
+  { key: "design.data_color.high", label: "Wert für rot", type: "number", step: 0.01, when: (v) => !!v.design?.data_color?.entity },
   {
     key: "design.language",
     label: "Sprache",
@@ -1884,6 +2133,7 @@ export const DISPLAY_DESIGN_FIELDS: Field[] = [
   },
   { key: "design.radius", label: "Eckenradius der Karten (px)", type: "number", min: 0, max: 80, placeholder: "wie alle Displays", advanced: true },
   { key: "design.card_style", label: "Karten", type: "select", options: [[undefined, "wie alle Displays"], ...CARD_STYLE_OPTIONS.slice(1)] },
+  { key: "design.glass", label: "Glas", type: "select", options: [[undefined, "wie alle Displays"], ["classic", "klassisch"], ["liquid", "Liquid Glass"]], help: "Wirkt bei Karten aus Milchglas (Stile wie Glas, Daheim, Aurora oder Karten „Glas“): helle Lichtkante, die mit dem Sonnenstand wandert, etwas kräftigere Farben hinter dem Glas. Geräte ohne Unschärfe-Effekt bleiben klassisch." },
   { key: "design.gap", label: "Abstand der Kacheln (px)", type: "number", min: 0, max: 64, placeholder: "wie alle Displays" },
   {
     key: "design.ticker_look",
@@ -1947,6 +2197,110 @@ export const DISPLAY_STREAM_FIELDS: Field[] = [
 ];
 
 /** Display: Töne und Ruhezeit */
+/** Anwesenheit und Helligkeit eines Displays (Technik) */
+export const displayPresenceFields = (config: AmbiframeConfig): Field[] => {
+  const pages: [string | undefined, string][] = config.pages.map((p) => [p.id, p.name]);
+  const sensing = (v: Record<string, any>) => !!v.presence?.entities?.length;
+  return [
+    {
+      key: "presence.entities",
+      label: "Jemand ist da, wenn",
+      type: "entities",
+      domains: ["binary_sensor", "person", "device_tracker", "input_boolean", "sensor"],
+      help: "Präsenz- oder Bewegungsmelder im Raum (z. B. mmWave), auch Personen. Einer reicht. Leer = immer wach.",
+    },
+    { key: "presence.idle_after", label: "Ruhen nach (min) ohne jemanden", type: "number", min: 1, max: 240, placeholder: "10", when: sensing },
+    {
+      key: "presence.idle",
+      label: "Beim Ruhen",
+      type: "select",
+      options: [
+        [undefined, "abdunkeln"],
+        ["off", "Bildschirm aus (Fully)"],
+        ["page", "eine ruhige Seite zeigen"],
+        ["none", "nichts ändern (nur Aufwach-Seite)"],
+      ],
+      when: sensing,
+      help: "Momente wecken das Display immer.",
+    },
+    { key: "presence.dim", label: "Abdunkeln auf (%)", type: "number", min: 5, max: 90, placeholder: "25", when: (v) => sensing(v) && (v.presence?.idle ?? "dim") === "dim" },
+    { key: "presence.idle_page", label: "Ruhige Seite", type: "select", options: [[undefined, "bitte wählen"], ...pages], when: (v) => sensing(v) && v.presence?.idle === "page", help: "Z. B. nur Fotos oder eine große Uhr." },
+    { key: "presence.wake_page", label: "Beim Kommen zeigen", type: "select", options: [[undefined, "nichts Besonderes"], ...pages], when: sensing, help: "Einmal, wenn jemand nach dem Ruhen davorsteht – z. B. Termine und Pendelzeit." },
+    { key: "presence.wake_seconds", label: "So lange (s)", type: "number", min: 5, max: 600, placeholder: "30", when: (v) => sensing(v) && !!v.presence?.wake_page },
+    {
+      key: "brightness.entity",
+      label: "Helligkeit nach Raumlicht",
+      type: "entity",
+      domains: ["sensor"],
+      help: "Ein Lichtsensor in Lux (z. B. vom Tablet über Fully). Tagsüber hell, abends sanft – ohne feste Uhrzeiten. Leer = aus.",
+    },
+    { key: "brightness.min", label: "Dunkelste Stufe (%)", type: "number", min: 1, max: 100, placeholder: "20", when: (v) => !!v.brightness?.entity },
+    { key: "brightness.max", label: "Hellste Stufe (%)", type: "number", min: 1, max: 100, placeholder: "100", when: (v) => !!v.brightness?.entity },
+    { key: "brightness.dark_lux", label: "Dunkel bis (lx)", type: "number", min: 0, placeholder: "5", when: (v) => !!v.brightness?.entity, advanced: true },
+    { key: "brightness.bright_lux", label: "Hell ab (lx)", type: "number", min: 0, placeholder: "300", when: (v) => !!v.brightness?.entity, advanced: true },
+    {
+      key: "brightness.hardware",
+      label: "Fully stellt die Bildschirmhelligkeit",
+      type: "boolean",
+      when: (v) => !!v.brightness?.entity,
+      help: "Spart Strom und wirkt echter als Abdunkeln. Braucht Fully mit JavaScript-Schnittstelle; ausgeschaltet kommt die vorige Helligkeit zurück.",
+    },
+  ];
+};
+
+/** Ohne Verbindung zu Home Assistant (Technik) */
+export const DISPLAY_OFFLINE_FIELDS: Field[] = [
+  {
+    key: "offline.look",
+    label: "Ohne Verbindung zu Home Assistant",
+    type: "select",
+    options: [
+      [undefined, "letzte Werte gedämpft, kleiner Hinweis"],
+      ["none", "nichts anzeigen"],
+    ],
+    help: "Statt leerer Kacheln bleiben die letzten Werte stehen – leicht ausgegraut, unten ein ruhiger Hinweis mit der Uhrzeit.",
+  },
+  { key: "offline.after", label: "Hinweis nach (s)", type: "number", min: 0, max: 600, placeholder: "15", when: (v) => v.offline?.look !== "none", help: "Kurze Aussetzer bleiben unsichtbar." },
+  {
+    key: "offline.keep",
+    label: "Letzte Werte danach noch (min)",
+    type: "number",
+    min: 1,
+    max: 1440,
+    placeholder: "10",
+    help: "Startet Home Assistant neu, sind Geräte kurz „nicht verfügbar“ – so lange zeigen die Kacheln den letzten Wert. Momente lösen dabei nicht aus.",
+  },
+];
+
+/** Benachrichtigungen aus HA (notify.ambiframe_*, ambiframe.notify) – Vorgaben für alle Displays */
+export const NOTIFY_FIELDS: Field[] = [
+  { key: "notify.duration", label: "Zu sehen (s)", type: "number", min: 5, max: 3600, placeholder: "30" },
+  {
+    key: "notify.layout",
+    label: "Optik",
+    type: "select",
+    options: [
+      [undefined, "Karte"],
+      ["headline", "große Schlagzeile"],
+    ],
+  },
+  { key: "notify.icon", label: "Symbol", type: "icon", placeholder: "mdi:message-text-outline" },
+  { key: "notify.sound", label: "Ton", type: "text", placeholder: "kein Ton", suggestions: SOUNDS, help: "Mitgelieferter Ton oder ein Link (/local/ton.mp3)." },
+  {
+    key: "notify.reminder",
+    label: "Danach als Erinnerung",
+    type: "select",
+    options: [
+      [undefined, "bis angetippt"],
+      [60, "eine Stunde"],
+      ["off", "keine"],
+    ],
+  },
+  { key: "notify.later", label: "„Später erinnern“ anbieten", type: "boolean", default: true, help: "Knöpfe an der Nachricht: in 10 Minuten, in einer Stunde, heute Abend." },
+  { key: "notify.at_night", label: "Auch nachts groß zeigen", type: "boolean", help: "Sonst nachts nur als Erinnerung oben rechts." },
+  ...TARGET_FIELDS.map((f) => ({ ...f, key: `notify.${f.key}`, when: f.when && ((v: Record<string, any>) => f.when!(v.notify ?? {})) })),
+];
+
 export const DISPLAY_SOUND_FIELDS: Field[] = [
   { key: "sound.mute", label: "Stumm", type: "boolean", help: "Keine Töne auf diesem Display – Einblendungen bleiben" },
   {
@@ -2005,11 +2359,12 @@ export const LOOK_FIELDS: Field[] = [
       ["nl", "Nederlands"],
       ["fr", "Français"],
     ],
-    help: "Anzeige, Editor und KI-Zusammenfassung",
+    help: "Display, Studio und KI-Zusammenfassung",
   },
   { key: "design.mode", label: "Hell/Dunkel", type: "select", options: MODE_OPTIONS },
   { key: "design.fonts.display", label: "Schrift Uhr & Titel", type: "select", options: FONT_OPTIONS },
   { key: "design.fonts.text", label: "Schrift Text", type: "select", options: FONT_OPTIONS },
+  { key: "design.type_breathe", label: "Schrift atmet mit dem Tag", type: "boolean", help: "Variable Titelschriften werden morgens etwas kräftiger und abends etwas feiner – so langsam, dass man es nicht sieht. Nicht bei E-Ink und „weniger Bewegung“." },
   {
     key: "design.palette",
     label: "Farbpalette",
@@ -2034,7 +2389,7 @@ export const LOOK_FIELDS: Field[] = [
       [undefined, "normal"],
       ["large", "groß (+15 %)"],
       ["xlarge", "sehr groß (+30 %)"],
-      ["far", "aus der Ferne (+60 %, ohne Kleingedrucktes)"],
+      ["far", "aus der Ferne (+30 %, ohne Kleingedrucktes)"],
     ],
     help: "Kleinere Texte (Beschriftungen, Listen, Details) – für Lesen aus der Entfernung",
   },
@@ -2051,10 +2406,16 @@ export const LOOK_FIELDS: Field[] = [
     key: "design.evening",
     label: "Abendstimmung",
     type: "select",
-    options: [["sun", "an: nach Sonnenuntergang wärmere Farben"], ["off", "aus"]],
-    help: "Wirkt nur im dunklen Modus.",
-    when: (v) => v.design?.mode !== "light",
+    options: [["sun", "an: nach Sonnenuntergang wärmere Farben"], ["flow", "fließend: Farben werden mit dem Sonnenstand langsam wärmer"], ["off", "aus"]],
+    help: "„An“ wirkt nur im dunklen Modus. „Fließend“ legt mit sinkender Sonne einen warmen Schleier über alles – morgens klar, abends warm, auch im hellen Modus.",
   },
+  { key: "design.photo_colors", label: "Farben passend zum Foto", type: "boolean", help: "Akzent und Karten nehmen die Farben des gezeigten Fotos an – läuft Musik mit Cover-Farben, gehen die vor." },
+  { key: "design.glass", label: "Glas", type: "select", options: [[undefined, "wie der Stil"], ["classic", "klassisch"], ["liquid", "Liquid Glass"]], help: "Wirkt bei Karten aus Milchglas (Stile wie Glas, Daheim, Aurora oder Karten „Glas“): helle Lichtkante, die mit dem Sonnenstand wandert, etwas kräftigere Farben hinter dem Glas. Geräte ohne Unschärfe-Effekt bleiben klassisch." },
+  { key: "design.photo_tint", label: "Fotos tönen", type: "select", options: [[undefined, "aus – Originalfarben"], ["accent", "leicht in Akzentfarbe"], ["duotone", "zweifarbig (Duoton aus Hintergrund und Akzent)"]], help: "Legt einen Hauch der Farben über die Fotos, damit sie zum Stil passen – „zweifarbig“ macht daraus ein Duoton aus Hintergrund- und Akzentfarbe." },
+  { key: "design.data_color.entity", label: "Daten als Farbe", type: "entity", domains: ["sensor", "input_number"], placeholder: "aus", help: "Ein Wert färbt Akzent und Hintergrund leicht ein – so liest man die Lage aus drei Metern. Feld leer = aus, dann gelten die Farben des Stils." },
+  { key: "design.data_color.scale", label: "Farbskala", type: "select", options: [[undefined, "grün → rot (z. B. Strompreis)"], ["temperature", "blau → rot (Temperatur)"]], when: (v) => !!v.design?.data_color?.entity },
+  { key: "design.data_color.low", label: "Wert für grün/blau", type: "number", step: 0.01, when: (v) => !!v.design?.data_color?.entity },
+  { key: "design.data_color.high", label: "Wert für rot", type: "number", step: 0.01, when: (v) => !!v.design?.data_color?.entity },
 ];
 
 /** Design-Reiter, Abschnitt „KI-Zusammenfassung“ */
@@ -2078,6 +2439,13 @@ export const SUMMARY_FIELDS: Field[] = [
     when: (v) => !!v.summary?.enabled,
   },
   {
+    key: "summary.review_entities",
+    label: "Werte für den Rückblick",
+    type: "entities",
+    help: "Tageswerte, die der Abendrückblick nennt – etwa Strom heute, Solar heute, Schritte oder Pakete.",
+    when: (v) => !!v.summary?.enabled && v.summary?.review !== false,
+  },
+  {
     key: "summary.ai_task",
     label: "KI",
     type: "entity",
@@ -2093,9 +2461,8 @@ export const MOTION_FIELDS: Field[] = [
   { key: "design.ambient.strength", label: "Stärke", type: "select", options: [[undefined, "dezent"], [2, "mittel"], [3, "deutlich"]], advanced: true },
   { key: "design.ambient.speed", label: "Tempo", type: "select", options: [[undefined, "langsam"], ["normal", "normal"]], advanced: true },
   { key: "design.ambient.color", label: "Farbe der Animation", type: "color", help: "Leer = passend zum Stil (Glitzer: Akzentfarbe)" },
-  { key: "design.ambient.weather", label: "Wetter", type: "entity", domains: ["weather"], placeholder: "erstes Wetter", when: (v) => v.design?.ambient?.type === "weather" },
-  { key: "design.transition.type", label: "Seitenwechsel", type: "select", options: [[undefined, "Überblenden"], ...TRANSITION_OPTIONS.slice(1)] },
-  { key: "design.transition.duration", label: "Dauer (s)", type: "number", min: 0.2, max: 10, step: 0.1, placeholder: "2.4", advanced: true },
+  { key: "design.transition.type", label: "Seitenwechsel", type: "select", options: [[undefined, "wie der Stil"], ...TRANSITION_OPTIONS], help: "„Wie der Stil“: Papier blättert, Glas wird weich, Swiss schiebt, Art déco öffnet wie ein Vorhang – ruhige Stile blenden über." },
+  { key: "design.transition.duration", label: "Dauer (s)", type: "number", min: 0.2, max: 10, step: 0.1, placeholder: "wie der Stil", advanced: true },
   {
     key: "design.cover_colors",
     label: "Farben passend zum Cover",
@@ -2119,6 +2486,30 @@ export const MOTION_FIELDS: Field[] = [
     type: "select",
     options: [[undefined, "kurz aufleuchten"], ["arrow", "Pfeil ▲▼"], ["both", "aufleuchten und Pfeil"], ["off", "aus"]],
     help: "Wenn sich ein Wert ändert, während die Seite zu sehen ist – z. B. Strompreis oder Temperatur",
+    when: isMoving,
+  },
+  {
+    key: "design.motion.change",
+    label: "Zahl ändert sich",
+    type: "select",
+    options: [[undefined, "Ziffern rollen wie bei einem Zählwerk"], ["count", "Zahl zählt hoch oder runter"]],
+    help: "Wenn ein neuer Wert kommt, während die Seite zu sehen ist.",
+    when: isMoving,
+  },
+  {
+    key: "design.motion.react",
+    label: "Kacheln reagieren",
+    type: "select",
+    options: [[undefined, "nein"], ["pulse", "ja – pulsieren beim Einschalten, hüpfen beim Ausschalten"]],
+    help: "z. B. Tür geht auf: die Kachel pulsiert. Wäsche fertig: sie hüpft einmal.",
+    when: isMoving,
+  },
+  {
+    key: "design.motion.idle",
+    label: "Solange eine Seite steht",
+    type: "select",
+    options: [[undefined, MOTION_IDLE_OPTIONS[0][1]], ...MOTION_IDLE_OPTIONS.slice(1)],
+    help: "Lebendig: Licht wandert über die Wand, Gold schimmert, aktuelle Werte pulsieren – je nach Stil. Nie nachts, auf E-Ink oder bei „weniger Bewegung“.",
     when: isMoving,
   },
   { key: "design.motion.count", label: "Hochzählen", type: "select", options: [[undefined, "alle Zahlen"], ["big", "nur große Zahlen"], ["none", "keine"]], when: isMoving, advanced: true },
@@ -2148,9 +2539,9 @@ export const NEWS_BAND_FIELDS: Field[] = [
   },
   {
     key: "design.news_band.interleave",
-    label: "Quellen abwechseln",
+    label: "Quellen mischen",
     type: "boolean",
-    help: "Je eine Meldung jeder Quelle im Wechsel – sonst die neuesten zuerst, egal von wem.",
+    help: "Reihum aus allen Quellen, und jeder Durchlauf bringt andere Schlagzeilen – sonst immer die neuesten zuerst, egal von wem.",
     when: (v) => !!v.design?.news_band?.enabled,
   },
   {
@@ -2364,6 +2755,10 @@ export const DESIGN_FIELDS: Field[] = [
     ],
     help: "Wie Hochkant-Fotos auf einem Display im Querformat erscheinen",
   },
+];
+
+/** Ken-Burns der Fotos – im Studio unter „Bewegung“ */
+export const PHOTO_MOTION_FIELDS: Field[] = [
   {
     key: "photos.motion",
     label: "Foto-Bewegung",
@@ -2395,6 +2790,8 @@ export const defaultOptions = (type: string, hass?: Hass): Record<string, any> =
       return { entity: firstOf(hass, "calendar") };
     case "text":
       return { text: t("Text"), style: "title" };
+    case "headline":
+      return { text: t("Schlagzeile"), subtitle: t("Zeile darunter") };
     case "status":
       return { windows: "auto", lights: "auto" };
     case "chart": {
@@ -2447,6 +2844,38 @@ export const uniqueId = (base: string, taken: Iterable<string>): string => {
 };
 
 const w = (id: string, type: string, x: number, y: number, ww: number, h: number, options: Record<string, any> = {}): WidgetConfig => ({ id, type, x, y, w: ww, h, options });
+
+/** Müllkalender – gehören nicht zu den Terminen */
+export const WASTE = /waste|abfall|muell|müll|trash|garbage/i;
+
+/** Leistungssensoren (W) für den Energiefluss: Sonne, Netz, Akku, Auto – nur eindeutig benannte, keine Prognosen */
+export const energySources = (hass?: Hass): Partial<Record<"solar" | "grid" | "battery" | "car", string>> => {
+  const text = (id: string) => `${id.replace(/_/g, " ")} ${hass?.states[id]?.attributes.friendly_name ?? ""}`;
+  const power = allOf(hass, "sensor").filter(
+    (id) => hass?.states[id]?.attributes.device_class === "power" && Number.isFinite(Number(hass.states[id].state)) && !/prognose|forecast|estimat|solcast|peak|max/i.test(text(id)),
+  );
+  const find = (re: RegExp) => power.find((id) => re.test(text(id)));
+  const found = {
+    solar: find(/\bpv\b|solar|photovolt/i),
+    grid: find(/\bgrid\b|\bnetz(bezug|leistung)?\b|smart ?meter|stromz(ä|ae)hler/i),
+    battery: find(/hausakku|speicher|powerwall|home battery|battery power|batterieleistung/i),
+    car: find(/wallbox|\bevcc\b|charger power/i),
+  };
+  // Ohne Sonne oder Netz gibt es keinen Fluss
+  return found.solar || found.grid ? (Object.fromEntries(Object.entries(found).filter(([, v]) => v)) as Partial<Record<"solar" | "grid" | "battery" | "car", string>>) : {};
+};
+
+/** Tageswerte für den Rückblick: Zahlen-Sensoren mit „heute“/„today“/„daily“ im Namen, höchstens fünf */
+export const dailyValues = (hass?: Hass): string[] =>
+  Object.values(hass?.states ?? {})
+    .filter(
+      (s) =>
+        s.entity_id.startsWith("sensor.") &&
+        Number.isFinite(Number(s.state)) &&
+        /heute|today|daily|tages/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`),
+    )
+    .map((s) => s.entity_id)
+    .slice(0, 5);
 
 export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) => Omit<PageConfig, "id" | "name"> }[] = [
   { id: "leer", name: "Leere Seite", build: () => ({ duration: 30, background: { type: "none" }, palette: "normal", widgets: [] }) },
@@ -2504,6 +2933,18 @@ export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) =>
     }),
   },
   {
+    id: "schlagzeile",
+    name: "Schlagzeile",
+    // Nächster Termin des ersten Kalenders – ohne Kalender ein Gruß nach Tageszeit; beides im Widget änderbar
+    build: (hass) => {
+      const cal = firstOf(hass, "calendar");
+      const options = cal
+        ? { text: `{{ state_attr('${cal}', 'message') or "${t("Heute nichts geplant")}" }}`, subtitle: t("Nächster Termin"), icon: "mdi:calendar" }
+        : { text: `{{ "${t("Guten Morgen")}" if now().hour < 11 else "${t("Guten Tag")}" if now().hour < 18 else "${t("Guten Abend")}" }}`, subtitle: "{{ now().strftime('%d.%m.%Y') }}" };
+      return { duration: 30, background: { type: "none" }, palette: "normal", widgets: [w("schlagzeile", "headline", 0, 1, 12, 6, { size: "huge", valign: "center", ...options })] };
+    },
+  },
+  {
     id: "foto",
     name: "Bilderrahmen",
     build: (hass) => ({
@@ -2511,6 +2952,7 @@ export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) =>
       background: { type: "photo" },
       palette: "normal",
       widgets: [
+        w("wichtig", "important", 0, 3, 8, 1),
         w("uhr", "clock", 0, 4, 6, 2, { valign: "end" }),
         w("datum", "date", 0, 6, 7, 1),
         w("zeile", "infoline", 0, 7, 8, 1, { items: [{ type: "weather", entity: firstOf(hass, "weather") }] }),
@@ -2548,6 +2990,22 @@ export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) =>
     }),
   },
   {
+    id: "abend",
+    name: "Tagesrückblick am Abend (KI)",
+    // Abends zeigt die KI-Zusammenfassung den Rückblick; rechts die Tageswerte (Startwerte: Sensoren mit „heute“ im Namen)
+    build: (hass) => ({
+      duration: 45,
+      background: { type: "none" },
+      palette: "normal",
+      show_if: [{ condition: "time", after: "17:00", before: "23:00" }],
+      widgets: [
+        w("rueckblick", "summary", 0, 0, 8, 8, { label: t("Dein Tag") }),
+        w("heute", "list", 8, 0, 4, 5, { label: t("Heute"), rows: dailyValues(hass).map((entity) => ({ entity })) }),
+        w("wetter", "weather", 8, 5, 4, 3, { entity: firstOf(hass, "weather"), variant: "card" }),
+      ],
+    }),
+  },
+  {
     id: "tagesschau100",
     name: "tagesschau in 100 Sekunden",
     build: () => ({
@@ -2579,8 +3037,35 @@ export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) =>
       palette: "normal",
       show_if: [{ condition: "time", after: "05:00", before: "11:00" }],
       widgets: [
-        w("vorschau", "today", 0, 0, 12, 7, { calendars: allOf(hass, "calendar").slice(0, 2), weather: firstOf(hass, "weather") }),
-        w("zeile", "infoline", 0, 7, 12, 1, { items: [{ type: "weather", entity: firstOf(hass, "weather") }] }),
+        w("vorschau", "today", 0, 0, 12, 8, { calendars: allOf(hass, "calendar").filter((id) => !WASTE.test(id)).slice(0, 2), weather: firstOf(hass, "weather") }),
+      ],
+    }),
+  },
+  {
+    id: "energie",
+    name: "Energiefluss",
+    build: (hass) => ({
+      duration: 30,
+      background: { type: "none" },
+      palette: "normal",
+      widgets: [
+        w("titel", "text", 0, 0, 6, 1, { text: t("Energie"), style: "label" }),
+        w("uhr", "clock", 9, 0, 3, 1, { size: "small", align: "end" }),
+        w("fluss", "energyflow", 0, 1, 12, 7, energySources(hass)),
+      ],
+    }),
+  },
+  {
+    id: "personen",
+    name: "Wer ist zuhause?",
+    build: (hass) => ({
+      duration: 20,
+      background: { type: "none" },
+      palette: "normal",
+      widgets: [
+        w("titel", "text", 0, 0, 6, 1, { text: t("Wer ist zuhause?"), style: "label" }),
+        w("uhr", "clock", 9, 0, 3, 1, { size: "small", align: "end" }),
+        w("personen", "persons", 0, 1, 12, 7, { persons: allOf(hass, "person").map((entity) => ({ entity })) }),
       ],
     }),
   },
@@ -2609,7 +3094,7 @@ export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) =>
         duration: 30,
         background: { type: "none" },
         palette: "normal",
-        widgets: [w("pillen", "pills", 0, 0, 12, 1, {}), w("geraete", "hometiles", 0, 1, 12, 7, { entities: devices, label: t("Geräte") })],
+        widgets: [w("pillen", "pills", 0, 0, 12, 1, {}), w("geraete", "hometiles", 0, 1, 12, 7, { entities: devices, label: t("Geräte"), only_on: true })],
       };
     },
   },
@@ -2673,7 +3158,63 @@ export const PAGE_TEMPLATES: { id: string; name: string; build: (hass?: Hass) =>
       widgets: [w("titel", "text", 0, 0, 6, 1, { text: t("Titel"), style: "label" }), w("uhr", "clock", 9, 0, 3, 1, { size: "small", align: "end" })],
     }),
   },
+  {
+    id: "bento",
+    name: "Bento (viele Infos auf einen Blick)",
+    build: (hass) => ({ duration: 45, background: { type: "none" }, palette: "normal", widgets: bentoWidgets(hass) }),
+  },
 ];
+
+/**
+ * Bento: große Uhr und Wetter (ausführlich), daneben Termine und Raumklima, unten kleine Kacheln (kompakt) – die Stufen
+ * ergeben sich aus der Größe. Nur Kacheln mit passenden Entitäten; fehlt eine, rücken die Nachbarn zusammen.
+ */
+export const bentoWidgets = (hass?: Hass): WidgetConfig[] => {
+  const states = Object.values(hass?.states ?? {});
+  const sensors = (dc: string) => states.filter((s) => s.entity_id.startsWith("sensor.") && s.attributes.device_class === dc);
+  const weather = firstOf(hass, "weather");
+  const calendars = allOf(hass, "calendar").filter((id) => !WASTE.test(id));
+  const waste = allOf(hass, "calendar").find((id) => WASTE.test(id));
+  const price = states.find((s) => s.entity_id.startsWith("sensor.") && String(s.attributes.unit_of_measurement ?? "").endsWith("/kWh") && /tibber/i.test(`${s.entity_id} ${s.attributes.attribution ?? ""}`));
+  const solar = sensors("power").filter((s) => /pv|solar|photovolt|erzeug/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`));
+  const rooms = sensors("temperature")
+    .filter((s) => !/outdoor|aussen|außen|draussen|draußen|cpu|battery|akku/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`))
+    .slice(0, 4)
+    .map((s) => ({ name: String(s.attributes.friendly_name ?? s.entity_id).replace(/\s*(temperatur|temperature)\s*/i, " ").trim() || s.entity_id, temperature: s.entity_id }));
+  const persons = allOf(hass, "person");
+  const out: WidgetConfig[] = [];
+  // links (8 Spalten): oben Uhr (+ Strompreis), darunter Wetter, unten eine Reihe kleiner Kacheln
+  const small = [
+    solar.length ? w("energie", "power", 0, 0, 0, 2, { production: solar.slice(0, 2).map((s) => ({ entity: s.entity_id })) }) : undefined,
+    persons.length ? w("personen", "persons", 0, 0, 0, 2, { persons: persons.slice(0, 3).map((entity) => ({ entity })) }) : undefined,
+    waste ? w("muell", "calendar", 0, 0, 0, 2, { entity: waste, waste: true, variant: "line" }) : undefined,
+  ].filter((x): x is WidgetConfig => !!x);
+  const bottom = small.length ? 2 : 0;
+  out.push(w("uhr", "clock", 0, 0, price ? 5 : 8, 2, { valign: "center" }));
+  if (price) out.push(w("preis", "price", 5, 0, 3, 2, { entity: price.entity_id }));
+  if (weather) out.push(w("wetter", "weather", 0, 2, 8, 6 - bottom, { entity: weather }));
+  else out[0].h = 8 - bottom;
+  const widths = [[8], [4, 4], [3, 3, 2]][small.length - 1] ?? [];
+  let x = 0;
+  small.forEach((tile, i) => {
+    Object.assign(tile, { x, y: 8 - bottom, w: widths[i] });
+    x += widths[i];
+  });
+  out.push(...small);
+  // rechts (4 Spalten): Termine und Raumklima teilen sich die Höhe
+  const right = [
+    calendars.length ? w("termine", "agenda", 8, 0, 4, 0, { calendars: calendars.slice(0, 2), max: 4 }) : undefined,
+    rooms.length ? w("raumklima", "rooms", 8, 0, 4, 0, { rooms, columns: 2 }) : undefined,
+  ].filter((x): x is WidgetConfig => !!x);
+  if (right.length === 2) {
+    Object.assign(right[0], { y: 0, h: 5 });
+    Object.assign(right[1], { y: 5, h: 3 });
+  } else if (right.length === 1) Object.assign(right[0], { y: 0, h: 8 });
+  // ohne rechte Spalte: die linke Hälfte auf die ganze Breite ziehen (halbe Zellen sind erlaubt)
+  else for (const tile of out) Object.assign(tile, { x: tile.x * 1.5, w: tile.w * 1.5 });
+  out.push(...right);
+  return out;
+};
 
 const motionSensor = (hass?: Hass): string | undefined =>
   Object.values(hass?.states ?? {}).find((s) => s.entity_id.startsWith("binary_sensor.") && ["motion", "occupancy", "presence"].includes(s.attributes.device_class))?.entity_id;

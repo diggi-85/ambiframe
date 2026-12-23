@@ -68,6 +68,10 @@ Ausführen: `cd frontend && npm test` (Frontend) · `.venv/bin/python -m pytest`
 | Eigene Töne im Studio | `studio.test.ts` › Tonbibliothek |
 | Widgets platzieren, verschieben, Größe, Rand, löschen, duplizieren, einfügen, Vorlagen, Seiten-Import, Hochformat | `frontend/test/page-editor.test.ts` |
 | Seite duplizieren: Kopie läuft dort, wo das Original läuft (direkt dahinter, gleiche Dauer und Bedingungen), sonst im aktuellen Display | `page-editor.test.ts` › Seite duplizieren |
+| Moment jetzt auf einem echten Display zeigen: nur Admins, nur wenn verbunden, aus dem Entwurf; „Zuletzt …“ je Moment übersteht das Aufräumen der Liste | `tests/test_integration.py` › moment_on_real_display, `tests/test_history.py`, `studio-advanced.test.ts` › Moment auf einem echten Display |
+| Grund für Neustarts (eigener Grund, Absturz, von außen, neu eingehängt) und Hinweis bei festem Takt | `health.test.ts` › Warum neu gestartet? |
+| Assistent: Raum füllt Name, Profil, Anwesenheit und Raumlicht; Seiten und Momente nur mit passenden, lebenden Geräten; echte Vorschau | `wizard.test.ts` › füllt aus, was HA schon weiß |
+| Diagnose ohne Album-Links, Passwörter, Adressen und eigene Texte, aber mit Aufbau und kaputten Entitäten | `tests/test_diagnostics.py` |
 
 ## Darstellung
 
@@ -106,6 +110,12 @@ Ausführen: `cd frontend && npm test` (Frontend) · `.venv/bin/python -m pytest`
 | Neuladungen (Fully, Watchdog, Bildschirm an) lösen nie den Notfallmodus aus; nur Fehler im Ambiframe-Code und „keine Seite sichtbar“ | `panel.test.ts` › Neustart-Erkennung |
 | Textgröße „aus der Ferne“ (+60 %, Kleingedrucktes entfällt), auch im Backend erlaubt | `display.test.ts` › Textgröße „aus der Ferne“, `test_readability_settings` |
 | Zahlen, die sich bewegen: erkennt genau eine schlichte Zahl, lässt Uhrzeiten, Spannen und Tausenderpunkte in Ruhe; abschaltbar | `logic.test.ts` › Zahlen, die sich bewegen, `display.test.ts` › Textgröße „aus der Ferne“ |
+| Live-Demo: Seitenrunde passt zur Beispielkonfiguration, keine fremden Adressen | `demo.test.ts` |
+| 30-Sekunden-Tag der Demo: nur vorhandene Seiten, Schalter und Knöpfe; Antippen öffnet das Beispiel-Dashboard | `demo.test.ts` |
+| Zwei Entfernungen: Hauptaussage je Seite, „Das Wichtigste“, Antippen zeigt erst die Kacheln, dann das Dashboard | `statement.test.ts`, `display.test.ts` |
+| Ausgebaute Stile: jeder Aufbau gehört zu einem empfohlenen Stil, eigene Spaltenzahl geht vor | `statement.test.ts` › Ausgebaute Stile, Bilder `fern-<Stil>` |
+| Langsames erstes Foto: Seite sofort da, Foto blendet nach, der Takt der Liste bleibt | `display.test.ts` › langsames erstes Foto |
+| Alle Stile quer (hell/dunkel) und hoch gegen Referenzbilder; fehlt eine Referenz, schlägt der Lauf fehl | `npm run visual` (von Hand, `tools/visual.mjs`) |
 
 ## Noch ohne automatischen Test (vor Releases von Hand)
 

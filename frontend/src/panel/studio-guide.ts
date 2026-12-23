@@ -15,7 +15,7 @@ export interface MotionState {
 
 export const MOTION_MOODS: { id: string; name: string; hint: string; set: MotionState }[] = [
   { id: "still", name: "Still", hint: "Nichts bewegt sich – Seiten blenden sanft über", set: { chart_motion: "off", transition: { type: "fade", duration: 1.5 } } },
-  { id: "calm", name: "Ruhig", hint: "Zahlen zählen, Balken wachsen, Karten kommen sanft nacheinander", set: {} },
+  { id: "calm", name: "Ruhig", hint: "Zahlen zählen, Balken wachsen – danach lebt die Seite leise weiter, passend zum Stil", set: {} },
   {
     id: "lively",
     name: "Lebendig",
@@ -27,6 +27,16 @@ export const MOTION_MOODS: { id: string; name: string; hint: string; set: Motion
     name: "Verspielt",
     hint: "Federnd mit Nachschwingen, Seiten drehen sich um",
     set: { chart_motion: "spring", motion: { strength: "strong", stagger: "strong", highlight: "both" }, transition: { type: "flip", duration: 1.4 } },
+  },
+  {
+    id: "stage",
+    name: "Bühne",
+    hint: "Großer Auftritt: Karten kommen aus der Tiefe, schwingen nach und reagieren auf Geräte",
+    set: {
+      chart_motion: "spring",
+      motion: { duration: 1.4, strength: "stage", stagger: "strong", highlight: "both", react: "pulse" },
+      transition: { type: "cube", duration: 1.8 },
+    },
   },
 ];
 
@@ -137,10 +147,12 @@ export const EVENT_GROUPS: { id: string; title: string; keys: string[] }[] = [
       "pip_size",
       "pip_layout",
       "pip_snooze",
+      "info_layout",
     ],
   },
   { id: "time", title: "Dauer und Erinnerung", keys: ["duration", "max", "hold_after", "cooldown", "interval", "mini_duration", "mini_paused", "reminder", "chip", "reminder_clear"] },
   { id: "sound", title: "Ton", keys: ["sound", "sound_repeat", "sound_interval", "volume"] },
+  { id: "where", title: "Auf mehreren Displays", keys: ["target", "wave_delay"] },
   { id: "limits", title: "Wann nicht", keys: ["at_night", "quiet.after", "quiet.before", "quiet_action", "only_home", "show_if", "displays"] },
 ];
 
@@ -151,9 +163,10 @@ export const eventGroupOf = (key: string): string | undefined => EVENT_GROUPS.fi
 /* ───────── Gruppen im Aussehen ───────── */
 
 export const LOOK_GROUPS: { id: string; title: string; keys: string[] }[] = [
-  { id: "type", title: "Schrift und Lesbarkeit", keys: ["design.fonts.display", "design.fonts.text", "design.text_size", "design.contrast", "design.language"] },
-  { id: "color", title: "Farben im Detail", keys: ["design.accent", "design.evening", "design.cover_players"] },
-  { id: "ambient", title: "Atmosphäre im Detail", keys: ["design.ambient.strength", "design.ambient.speed", "design.ambient.color", "design.ambient.weather"] },
+  { id: "type", title: "Schrift und Lesbarkeit", keys: ["design.fonts.display", "design.fonts.text", "design.type_breathe", "design.text_size", "design.contrast", "design.language"] },
+  { id: "color", title: "Farben im Detail", keys: ["design.accent", "design.evening", "design.cover_players", "design.photo_colors", "design.photo_tint", "design.data_color.entity", "design.data_color.scale", "design.data_color.low", "design.data_color.high"] },
+  { id: "tiles", title: "Kacheln", keys: ["design.glass"] },
+  { id: "ambient", title: "Atmosphäre im Detail", keys: ["design.ambient.strength", "design.ambient.speed", "design.ambient.color"] },
 ];
 
 /** Gruppe eines Aussehen-Feldes (für die Suche); „motion“ = Bewegung → Anpassen */

@@ -2,10 +2,13 @@
 import { locale, t } from "../i18n";
 import { css, html, nothing, type PropertyValues } from "lit";
 import { isAllDay, loadEvents, type CalEvent } from "../data";
-import { binIcon, iconSvg, weatherIcon, weatherLabel } from "../icons";
+import { binAct, binIcon, iconSvg, weatherIcon, weatherLabel } from "../icons";
+import { calendarIcon } from "./scenes";
 import { widgetStyles } from "../styles";
-import { dayDiff, fmt, fmtTime, parseDate, stateOf } from "../util";
+import type { WidgetConfig } from "../types";
+import { dayDiff, fmt, fmtTime, fmtUnit, parseDate, stateOf } from "../util";
 import { AfTickingWidget, define } from "./base";
+import { calendarsOf, farOf, startsSoon } from "../statement";
 import { wasteGroups, whenLabel } from "./home";
 
 interface Forecast {
@@ -29,25 +32,35 @@ class AfToday extends AfTickingWidget {
       :host {
         display: flex;
         flex-direction: column;
+        /* Kopf und Spalten gehören zusammen: gemeinsam mittig statt mit einer Lücke dazwischen */
+        justify-content: safe center;
+        container-type: inline-size;
       }
       .head {
-        font-size: calc(46px * var(--af-fs, 1));
-        line-height: 1.1;
+        font-size: calc(58px * var(--af-fs, 1));
+        line-height: 1.08;
+        text-wrap: balance;
       }
       .sub {
-        font-size: calc(19px * var(--af-fs, 1));
-        color: var(--af-ink-3);
-        margin-top: 8px;
+        font-size: calc(22px * var(--af-fs, 1));
+        color: var(--af-ink-2);
+        margin-top: 10px;
       }
-      /* Spalten so hoch wie der längste Inhalt und gemeinsam mittig im freien Platz – statt leerer Kästen bis unten */
+      /* Spalten so hoch wie der längste Inhalt – statt leerer Kästen bis unten */
       .cols {
-        flex: 1;
-        min-height: 0;
         display: grid;
         grid-template-columns: 1.5fr 1fr 1fr;
-        align-content: center;
         gap: 28px;
         margin-top: 34px;
+      }
+      /* Hochformat und schmale Kacheln: Termine über die ganze Breite, Wetter und Müll darunter */
+      @container (max-width: 860px) {
+        .cols {
+          grid-template-columns: 1fr 1fr;
+        }
+        .col:first-child:not(:last-child) {
+          grid-column: 1 / -1;
+        }
       }
       /* Spalten in der Kartenform des Stils – deckend, damit Hintergrundmotive nicht durch die Schrift laufen */
       .col {
@@ -85,7 +98,7 @@ class AfToday extends AfTickingWidget {
         font-size: calc(16px * var(--af-fs, 1));
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         margin-bottom: 18px;
       }
       .ev {
@@ -166,7 +179,7 @@ class AfToday extends AfTickingWidget {
         font-size: calc(18px * var(--af-fs, 1));
       }
       .bin.soon .d {
-        color: var(--af-accent);
+        color: var(--af-accent-text);
       }
       @media (prefers-reduced-motion: reduce) {
         .col {
@@ -180,8 +193,7 @@ class AfToday extends AfTickingWidget {
   private listening?: EventTarget;
 
   private get calendars(): string[] {
-    const own = (this.options.calendars ?? []) as string[];
-    return own.length ? own : Object.keys(this.hass?.states ?? {}).filter((id) => id.startsWith("calendar.")).slice(0, 3);
+    return calendarsOf(this.hass, this.options.calendars);
   }
 
   private get weather(): string | undefined {
@@ -232,7 +244,7 @@ class AfToday extends AfTickingWidget {
       return !!start && dayDiff(start) === 1;
     });
     return html`<div class="col">
-      <div class="ct">${iconSvg("calendar")}${t("Termine heute")}</div>
+      <div class="ct">${calendarIcon(new Date(), startsSoon(this.events))}${t("Termine heute")}</div>
       ${todays.length
         ? todays.slice(0, 5).map((e) => {
             const past = !isAllDay(e) && (parseDate(e.end)?.getTime() ?? 0) < now;
@@ -265,8 +277,8 @@ class AfToday extends AfTickingWidget {
       <div class="wx">
         ${iconSvg(weatherIcon(cond))}
         <div>
-          <div class="hi display num">${fmt(day?.temperature ?? s.attributes.temperature, 0)}°</div>
-          ${day?.templow != null ? html`<div class="lo num">${fmt(day.templow, 0)}°</div>` : nothing}
+          <div class="hi display num">${fmtUnit(day?.temperature ?? s.attributes.temperature, 0, "°")}</div>
+          ${day?.templow != null ? html`<div class="lo num">${fmtUnit(day.templow, 0, "°")}</div>` : nothing}
         </div>
       </div>
       <div class="cond">${weatherLabel(cond)}</div>
@@ -288,7 +300,7 @@ class AfToday extends AfTickingWidget {
         ? groups.flatMap((g) =>
             g.bins.map(
               (b) => html`<div class="bin ${g.days <= 1 ? "soon" : ""}">
-                ${binIcon(b.name, b.color)}<span>${b.name}</span><span class="d">${whenLabel(g.days)}</span>
+                ${binIcon(b.name, b.color, binAct(g.days))}<span>${b.name}</span><span class="d">${whenLabel(g.days)}</span>
               </div>`,
             ),
           )
@@ -303,8 +315,8 @@ class AfToday extends AfTickingWidget {
     const greet = hour < 11 ? t("Guten Morgen") : hour < 18 ? t("Guten Tag") : t("Guten Abend");
     return html`${this.options.label === false
         ? nothing
-        : html`<div class="head display">${this.options.label ?? greet}</div>
-            <div class="sub">${now.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</div>`}
+        : html`<div class="head display">${this.options.label ?? farOf(this.hass, { type: "today", options: this.options } as WidgetConfig, { events: this.events })?.text}</div>
+            <div class="sub">${greet} · ${now.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</div>`}
       <div class="cols">${this.renderEvents()} ${this.renderWeather()} ${this.renderWaste()}</div>`;
   }
 }

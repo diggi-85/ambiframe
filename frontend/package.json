@@ -9,6 +9,7 @@
     "watch": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "demo": "node demo/build.mjs",
     "visual": "node tools/visual.mjs",
     "visual:update": "node tools/visual.mjs --update"
   },

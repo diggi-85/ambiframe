@@ -38,16 +38,19 @@ class History:
         self._config = config
         self.entries: list[dict[str, Any]] = []
         self.seen = 0
+        # Wann jeder Moment zuletzt kam (id → ms) – überlebt das Aufräumen der Liste, fürs Studio
+        self.last: dict[str, int] = {}
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.history")
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.entries = data.get("entries", [])
         self.seen = data.get("seen", 0)
+        self.last = data.get("last", {})
 
     def state(self) -> dict[str, Any]:
         self._prune()
-        return {"entries": self.entries, "seen": self.seen}
+        return {"entries": self.entries, "seen": self.seen, "last": self.last}
 
     def _hours(self) -> int:
         """Längste eingestellte Verlaufsdauer aller Displays (Standard 24 h)."""
@@ -62,6 +65,8 @@ class History:
     @callback
     def add(self, entry: dict[str, Any]) -> None:
         now = int(time.time() * 1000)
+        if any(e["id"] == entry["id"] for e in self._config().get("events", [])):
+            self.last[entry["id"]] = now
         prev = next(
             (i for i in range(len(self.entries) - 1, -1, -1) if self.entries[i]["id"] == entry["id"] or (self.entries[i]["title"] == entry["title"] and self.entries[i]["kind"] == entry["kind"])),
             None,
@@ -89,6 +94,8 @@ class History:
 
     @callback
     def _changed(self) -> None:
+        ids = {e["id"] for e in self._config().get("events", [])}
+        self.last = {k: v for k, v in self.last.items() if k in ids}
         self._prune()
-        self._store.async_delay_save(lambda: {"entries": self.entries, "seen": self.seen}, 5)
+        self._store.async_delay_save(lambda: {"entries": self.entries, "seen": self.seen, "last": self.last}, 5)
         async_dispatcher_send(self.hass, SIGNAL_HISTORY, self.state())

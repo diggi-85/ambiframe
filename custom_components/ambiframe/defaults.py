@@ -87,17 +87,6 @@ def build_default_config(hass: HomeAssistant) -> dict[str, Any]:
 
     pages: list[dict[str, Any]] = [
         {
-            "id": "foto",
-            "name": tr(lang, "Bilderrahmen"),
-            "duration": 90,
-            "background": {"type": "photo"},
-            "widgets": [
-                _w("uhr", "clock", 0, 4, 6, 2, valign="end"),
-                _w("datum", "date", 0, 6, 7, 1),
-                _w("zeile", "infoline", 0, 7, 9, 1, items=line_items),
-            ],
-        },
-        {
             "id": "standby",
             "name": tr(lang, "StandBy"),
             "duration": 60,
@@ -108,7 +97,7 @@ def build_default_config(hass: HomeAssistant) -> dict[str, Any]:
             ],
         },
     ]
-    playlist = [{"page": "foto"}, {"page": "standby"}]
+    playlist = [{"page": "standby"}]
 
     if weather:
         pages.append(
@@ -120,12 +109,12 @@ def build_default_config(hass: HomeAssistant) -> dict[str, Any]:
                     _w("titel", "text", 0, 0, 6, 1, text=tr(lang, "Wetter"), style="label"),
                     _w("uhr", "clock", 9, 0, 3, 1, align="end", size="small"),
                     _w("jetzt", "weather", 0, 1, 4, 7, entity=weather, variant="now"),
-                    _w("stunden", "weather", 5, 1, 7, 3, entity=weather, variant="hourly", hours=12),
-                    _w("tage", "weather", 5, 4, 7, 4, entity=weather, variant="daily", days=5),
+                    _w("stunden", "weather", 4, 1, 8, 3, entity=weather, variant="hourly", hours=12),
+                    _w("tage", "weather", 4, 4, 8, 4, entity=weather, variant="daily", days=5),
                 ],
             }
         )
-        playlist += [{"page": "foto"}, {"page": "wetter"}]
+        playlist.append({"page": "wetter"})
 
     pages.append(
         {
@@ -140,7 +129,7 @@ def build_default_config(hass: HomeAssistant) -> dict[str, Any]:
             ],
         }
     )
-    playlist += [{"page": "foto"}, {"page": "zuhause"}]
+    playlist.append({"page": "zuhause"})
 
     if waste:
         pages.append(
@@ -157,6 +146,22 @@ def build_default_config(hass: HomeAssistant) -> dict[str, Any]:
             }
         )
         playlist.append({"page": "muell"})
+
+    # Fotos sind ab Werk aus: Die Seite liegt bereit, läuft aber erst mit, wenn man sich im Assistenten oder Studio dafür entscheidet
+    pages.append(
+        {
+            "id": "foto",
+            "name": tr(lang, "Bilderrahmen"),
+            "duration": 90,
+            "background": {"type": "photo"},
+            "widgets": [
+                _w("wichtig", "important", 0, 3, 8, 1),
+                _w("uhr", "clock", 0, 4, 6, 2, valign="end"),
+                _w("datum", "date", 0, 6, 7, 1),
+                _w("zeile", "infoline", 0, 7, 9, 1, items=line_items),
+            ],
+        }
+    )
 
     pages.append(
         {

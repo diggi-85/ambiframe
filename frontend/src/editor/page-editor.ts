@@ -24,9 +24,9 @@ const PALETTE: [string, string[]][] = [
   ["Zeit", ["clock", "date", "dayclock", "analog", "wordclock", "pixel", "countdown", "timer"]],
   ["Wetter und Natur", ["weather", "radar", "sky", "air"]],
   ["Zuhause", ["rooms", "status", "warnings", "activity", "covers", "vacuum", "batteries", "persons", "map", "pet", "camera", "doorlog", "notifications"]],
-  ["Energie und Auto", ["power", "price", "consumers", "balance", "appliances", "car", "commute"]],
-  ["Alltag", ["today", "agenda", "calendar", "waste", "todo", "board", "departures", "qr", "job"]],
-  ["Medien und Inhalte", ["media", "news", "newsvideo", "daily", "summary", "infoline", "image", "text"]],
+  ["Energie und Auto", ["power", "energyflow", "price", "consumers", "balance", "appliances", "car", "commute"]],
+  ["Alltag", ["important", "today", "agenda", "calendar", "waste", "todo", "board", "departures", "qr", "job"]],
+  ["Medien und Inhalte", ["media", "news", "newsvideo", "daily", "summary", "infoline", "image", "text", "headline"]],
   ["Werte und Diagramme", ["value", "list", "gauge", "chart", "card"]],
 ];
 
@@ -38,6 +38,23 @@ export const paletteGroups = (advanced: boolean): [string, string[]][] => {
     .map(([label, types]) => [label, types.filter(shown)] as [string, string[]])
     .filter(([, types]) => types.length);
 };
+
+/** Bedienung im Raster, hinter „?“ */
+const KEYS: [string, string][] = [
+  ["Ziehen", "verschiebt eine Kachel"],
+  ["Punkt unten rechts", "ändert die Größe"],
+  ["Pfeiltasten", "verschieben, mit ⇧ Größe ändern"],
+  ["⇧/⌘-Klick", "wählt mehrere aus"],
+  ["⌘C und ⌘V", "kopieren und einfügen"],
+  ["⌘D", "dupliziert"],
+  ["⌫", "löscht"],
+  ["⌘Z", "macht rückgängig"],
+];
+
+/** Zuletzt kopierte Kacheln – bleiben erhalten, wenn man den Seiteneditor verlässt und eine andere Seite öffnet */
+let copied: WidgetConfig[] | null = null;
+/** Felder, in denen ⌘C und ⌘V dem Text gehören */
+const TEXT_FIELD = "input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, [contenteditable]";
 
 export class AfPageEditor extends LitElement {
   static properties = {
@@ -69,8 +86,6 @@ export class AfPageEditor extends LitElement {
   private widgetId: string | null = null;
   /** weitere ausgewählte Widgets neben widgetId (Mehrfachauswahl) */
   private multi: string[] = [];
-  /** zuletzt kopierte Widgets (für den „Einfügen“-Knopf) */
-  private clip: WidgetConfig[] | null = null;
   /** Seiten-Import: eingefügter Text (null = zu) */
   private pageImport: string | null = null;
   /** Nach dem Import: Entitäten, die es hier nicht gibt */
@@ -159,22 +174,23 @@ export class AfPageEditor extends LitElement {
 
   private async copyWidgets(widgets = this.selectedWidgets()): Promise<void> {
     if (!widgets.length) return;
-    this.clip = widgets;
+    copied = widgets;
+    this.requestUpdate();
     try {
       await navigator.clipboard.writeText(dump({ ambiframe_widgets: widgets }, { lineWidth: 120 }));
     } catch {
       /* Zwischenablage gesperrt – „Einfügen“ im Editor geht trotzdem */
     }
-    this.message = { kind: "ok", text: widgets.length === 1 ? t("Widget kopiert – mit ⌘V oder „Einfügen“ auf einer Seite einsetzen.") : t("{n} Widgets kopiert – mit ⌘V oder „Einfügen“ auf einer Seite einsetzen.", { n: widgets.length }) };
+    this.message = { kind: "ok", text: widgets.length === 1 ? t("Kachel kopiert – mit ⌘V oder „Einfügen“ auf einer Seite einsetzen.") : t("{n} Kacheln kopiert – mit ⌘V oder „Einfügen“ auf einer Seite einsetzen.", { n: widgets.length }) };
   }
 
-  /** Widgets einfügen: neue IDs, gleiche Position (auf derselben Seite eine Zelle versetzt) */
+  /** Widgets einfügen: neue IDs, gleiche Position – auf derselben Seite versetzt, auf einer anderen wenn möglich an eine freie Stelle */
   private pasteWidgets(widgets: WidgetConfig[]): void {
     const page = this.page;
     if (!page || !widgets.length) return;
     const taken = page.widgets.map((x) => x.id);
     const ids: string[] = [];
-    const same = widgets.every((w) => page.widgets.some((o) => o.x === w.x && o.y === w.y && o.type === w.type));
+    const { dx, dy } = this.pasteShift(page, widgets);
     const portrait = page.widgets.some((o) => o.portrait);
     this.updatePage((p) => {
       for (const src of widgets) {
@@ -184,8 +200,8 @@ export class AfPageEditor extends LitElement {
         ids.push(w.id);
         w.w = Math.min(Math.max(1, w.w ?? 2), 12);
         w.h = Math.min(Math.max(1, w.h ?? 1), 8);
-        w.x = Math.min(Math.max(0, (w.x ?? 0) + (same ? 1 : 0)), 12 - w.w);
-        w.y = Math.min(Math.max(0, (w.y ?? 0) + (same ? 1 : 0)), 8 - w.h);
+        w.x = Math.min(Math.max(0, (w.x ?? 0) + dx), 12 - w.w);
+        w.y = Math.min(Math.max(0, (w.y ?? 0) + dy), 8 - w.h);
         w.options ??= {};
         if (!portrait) delete w.portrait;
         else if (!w.portrait) w.portrait = { x: 0, y: Math.max(0, BASE.portrait.rows - Math.min(w.h, BASE.portrait.rows)), w: BASE.portrait.cols, h: Math.min(w.h, BASE.portrait.rows) };
@@ -194,6 +210,21 @@ export class AfPageEditor extends LitElement {
     });
     this.widgetId = ids[0] ?? null;
     this.multi = ids.slice(1);
+  }
+
+  /** Um wie viele Zellen die Kopie verschoben wird, damit sie nichts verdeckt */
+  private pasteShift(page: PageConfig, widgets: WidgetConfig[]): { dx: number; dy: number } {
+    const at = (n: number) => widgets.every((w) => page.widgets.some((o) => o.x === w.x + n && o.y === w.y + n && o.type === w.type));
+    let n = 0;
+    while (at(n)) n++;
+    if (n) return { dx: n, dy: n };
+    const free = (dx: number, dy: number) =>
+      widgets.every((w) => page.widgets.every((o) => w.x + dx >= o.x + o.w || w.x + dx + w.w <= o.x || w.y + dy >= o.y + o.h || w.y + dy + w.h <= o.y));
+    if (free(0, 0)) return { dx: 0, dy: 0 };
+    const [left, top] = [Math.min(...widgets.map((w) => w.x)), Math.min(...widgets.map((w) => w.y))];
+    const [right, bottom] = [Math.max(...widgets.map((w) => w.x + w.w)), Math.max(...widgets.map((w) => w.y + w.h))];
+    for (let dy = -top; bottom + dy <= 8; dy++) for (let dx = -left; right + dx <= 12; dx++) if (free(dx, dy)) return { dx, dy };
+    return { dx: 0, dy: 0 };
   }
 
   /** Text aus der Zwischenablage: Widgets oder eine ganze Seite */
@@ -216,26 +247,32 @@ export class AfPageEditor extends LitElement {
   }
 
   private onCopy = (e: ClipboardEvent): void => {
-    const typing = (e.composedPath()[0] as HTMLElement)?.matches?.("input, textarea, select, [contenteditable]");
+    const typing = (e.composedPath()[0] as HTMLElement)?.matches?.(TEXT_FIELD);
     if (typing || !this.selection.length) return;
     const widgets = this.selectedWidgets();
     e.preventDefault();
     e.clipboardData?.setData("text/plain", dump({ ambiframe_widgets: widgets }, { lineWidth: 120 }));
-    this.clip = widgets;
-    this.message = { kind: "ok", text: widgets.length === 1 ? t("Widget kopiert.") : t("{n} Widgets kopiert.", { n: widgets.length }) };
+    copied = widgets;
+    this.requestUpdate();
+    this.message = { kind: "ok", text: widgets.length === 1 ? t("Kachel kopiert.") : t("{n} Kacheln kopiert.", { n: widgets.length }) };
   };
 
   private onPaste = (e: ClipboardEvent): void => {
-    const typing = (e.composedPath()[0] as HTMLElement)?.matches?.("input, textarea, select, [contenteditable]");
+    const typing = (e.composedPath()[0] as HTMLElement)?.matches?.(TEXT_FIELD);
     if (typing) return;
     const text = e.clipboardData?.getData("text/plain") ?? "";
     if (this.pasteText(text)) e.preventDefault();
+    // Über http:// sperrt der Browser das Schreiben in die Zwischenablage: dann gilt die gemerkte Kopie
+    else if (copied) {
+      e.preventDefault();
+      this.pasteWidgets(copied);
+    }
   };
 
   private saveWidgetTemplate(): void {
     const widgets = this.selectedWidgets();
     if (!widgets.length) return;
-    const name = prompt(t("Name der Vorlage"), widgets.length === 1 ? t(WIDGETS[widgets[0].type]?.name ?? widgets[0].type) : t("{n} Widgets", { n: widgets.length }));
+    const name = prompt(t("Name der Vorlage"), widgets.length === 1 ? t(WIDGETS[widgets[0].type]?.name ?? widgets[0].type) : t("{n} Kacheln", { n: widgets.length }));
     if (!name?.trim()) return;
     this.mutate((d) => {
       const list = ((d.templates ??= {}).widgets ??= []);
@@ -628,10 +665,10 @@ export class AfPageEditor extends LitElement {
     const display = d.displays.find((x) => x.id === this.displayId);
     const inPlaylist = new Set(display?.playlist.map((x) => x.page));
     const w = this.widget;
-    return html`<div class="pages">
+    return html`<h1 class="sr">${this.page?.name ?? t("Seiten")}</h1><div class="pages">
       <aside class="list">
         <div class="head">
-          <span>${t("Seiten")}</span>
+          <h2>${t("Seiten")}</h2>
           <span class="rel">
             <button class="small" @click=${() => (this.menu = this.menu === "page" ? "" : "page")}>${t("+ Neu")}</button>
             ${this.menu === "page"
@@ -708,9 +745,11 @@ export class AfPageEditor extends LitElement {
               </span>
             </div>`
           : nothing}
+        <details class="all-pages">
+        <summary>${this.page?.name ?? t("Seiten")}</summary>
         <div class="entries">
         ${d.pages.map(
-          (p) => html`<button class="entry ${p.id === this.pageId ? "on" : ""}" @click=${() => ((this.pageId = p.id), (this.widgetId = null))}>
+          (p) => html`<button class="entry ${p.id === this.pageId ? "on" : ""}" aria-current=${p.id === this.pageId ? "true" : "false"} @click=${(e: Event) => ((this.pageId = p.id), (this.widgetId = null), ((e.currentTarget as HTMLElement).closest("details")!.open = false))}>
             <span class="name">${p.name}</span>
             <span class="meta"
               >${[p.background?.type === "photo" ? t("Foto") : "", p.palette === "night" ? t("Nacht") : "", p.show_if?.length ? t("bedingt") : "", inPlaylist.has(p.id) ? "" : t("nicht in Wiedergabe")]
@@ -720,18 +759,79 @@ export class AfPageEditor extends LitElement {
           </button>`,
         )}
         </div>
+        </details>
+      </aside>
+      <aside class="catalog">
+        <details class="add" ?open=${window.innerWidth > 760 || !this.page?.widgets.length || !!this.find}>
+        <summary><h2>${t("Kachel hinzufügen")}</h2></summary>
+        <input
+          class="find"
+          type="search"
+          placeholder=${t("Kachel suchen")}
+          aria-label=${t("Kachel suchen")}
+          .value=${this.find}
+          @input=${(e: Event) => (this.find = (e.target as HTMLInputElement).value)}
+        />
+        <p class="hint by-mouse">${t("Mit der Maus darüberfahren zeigt die Kachel in der Seite, Klicken fügt sie hinzu.")}</p>
+        <div @mouseleave=${() => (this.hoverWidget = "")}>
+          ${paletteGroups(this.advanced)
+            .map(([label, types]) => [label, types.filter((type) => t(WIDGETS[type].name).toLowerCase().includes(this.find.trim().toLowerCase()))] as [string, string[]])
+            .filter(([, types]) => types.length)
+            .map(
+              ([label, types]) => html`<div class="palette">
+                <span class="glabel">${t(label)}</span>
+                <span class="chips">
+                  ${types.map(
+                    (type) =>
+                      html`<button
+                        class="chip pick"
+                        @mouseenter=${() => (this.hoverWidget = type)}
+                        @focus=${() => (this.hoverWidget = type)}
+                        @blur=${() => (this.hoverWidget = "")}
+                        @click=${() => this.addWidget(type)}
+                      >
+                        <span class="mini" aria-hidden="true"><i style="width:${(WIDGETS[type].size[0] / 12) * 100}%;height:${(WIDGETS[type].size[1] / 8) * 100}%"></i>${anyIcon(WIDGETS[type].icon)}</span>${t(WIDGETS[type].name)}
+                      </button>`,
+                  )}
+                </span>
+              </div>`,
+            )}
+        </div>
+        ${d.templates?.widgets?.length
+          ? html`<div class="palette">
+              <span class="hint">${t("Eigene Vorlagen:")}</span>
+              ${(d.templates?.widgets ?? []).map(
+                (tpl, i) => html`<span class="chip tpl">
+                  <button @click=${() => this.pasteWidgets(tpl.widgets)}>${tpl.name}</button>
+                  <button
+                    class="x"
+                    title=${t("Vorlage löschen")}
+                    @click=${() => this.mutate((dd) => dd.templates!.widgets!.splice(i, 1))}
+                  >
+                    ${iconSvg("close")}
+                  </button>
+                </span>`,
+              )}
+            </div>`
+          : nothing}
+        </details>
       </aside>
       <section class="stage">
         <div class="row-head">
           <span class="seg">
             ${(["landscape", "portrait"] as const).map(
-              (o) => html`<button class="small ${this.layout === o ? "on" : ""}" @click=${() => (this.layout = o)}>${o === "landscape" ? t("Quer") : t("Hoch")}</button>`,
+              (o) => html`<button class="small ${this.layout === o ? "on" : ""}" aria-pressed=${this.layout === o ? "true" : "false"} @click=${() => (this.layout = o)}>${o === "landscape" ? t("Quer") : t("Hoch")}</button>`,
             )}
           </span>
+          ${copied
+            ? html`<button class="small" title=${t("Einfügen (⌘V)")} @click=${() => this.pasteWidgets(copied!)}>
+                ${t("Einfügen")} (${copied.length === 1 ? t(WIDGETS[copied[0].type]?.name ?? copied[0].type) : t("{n} Kacheln", { n: copied.length })})
+              </button>`
+            : nothing}
           ${this.layout === "portrait"
             ? this.page?.widgets.some((x) => x.portrait)
               ? html`<span class="hint"
-                  >Eigene Hochformat-Anordnung ·
+                  >${t("Eigene Hochformat-Anordnung")} ·
                   <button class="small" @click=${() => this.updatePage((p) => p.widgets.forEach((x) => delete x.portrait))}>${t("Automatisch anordnen")}</button></span
                 >`
               : html`<span class="hint">${t("Automatisch gestapelt – verschieben legt eine eigene Anordnung an")}</span>`
@@ -748,61 +848,17 @@ export class AfPageEditor extends LitElement {
           @select=${this.onSelect}
           @move=${this.onMove}
         ></af-canvas>
-        <details class="sect add" ?open=${!this.page?.widgets.length || !!this.find}>
-        <summary>+ ${t("Widget hinzufügen")}</summary>
-        <input
-          class="find"
-          type="search"
-          placeholder=${t("Widget suchen")}
-          .value=${this.find}
-          @input=${(e: Event) => (this.find = (e.target as HTMLInputElement).value)}
-        />
-        <p class="hint">${t("Mit der Maus über ein Widget fahren zeigt es oben in der Seite – Klicken fügt es hinzu.")}</p>
-        <div @mouseleave=${() => (this.hoverWidget = "")}>
-          ${paletteGroups(this.advanced)
-            .map(([label, types]) => [label, types.filter((type) => t(WIDGETS[type].name).toLowerCase().includes(this.find.trim().toLowerCase()))] as [string, string[]])
-            .filter(([, types]) => types.length)
-            .map(
-              ([label, types]) => html`<div class="palette">
-                <span class="glabel">${t(label)}</span>
-                <span class="chips">
-                  ${types.map(
-                    (type) =>
-                      html`<button class="chip" @mouseenter=${() => (this.hoverWidget = type)} @click=${() => this.addWidget(type)}>${anyIcon(WIDGETS[type].icon)} ${t(WIDGETS[type].name)}</button>`,
-                  )}
-                </span>
-              </div>`,
-            )}
-        </div>
-        ${d.templates?.widgets?.length || this.clip
-          ? html`<div class="palette">
-              <span class="hint">${t("Eigene Vorlagen:")}</span>
-              ${this.clip
-                ? html`<button class="chip accent" @click=${() => this.pasteWidgets(this.clip!)}>
-                    Einfügen (${this.clip.length === 1 ? WIDGETS[this.clip[0].type]?.name ?? this.clip[0].type : `${this.clip.length} Widgets`})
-                  </button>`
-                : nothing}
-              ${(d.templates?.widgets ?? []).map(
-                (tpl, i) => html`<span class="chip tpl">
-                  <button @click=${() => this.pasteWidgets(tpl.widgets)}>${tpl.name}</button>
-                  <button
-                    class="x"
-                    title=${t("Vorlage löschen")}
-                    @click=${() => this.mutate((dd) => dd.templates!.widgets!.splice(i, 1))}
-                  >
-                    ${iconSvg("close")}
-                  </button>
-                </span>`,
-              )}
-            </div>`
-          : nothing}
+        <details class="keys">
+          <summary title=${t("Tastenkürzel")} aria-label=${t("Tastenkürzel")}>?</summary>
+          <dl>
+            ${KEYS.map(([k, what]) => html`<dt>${t(k)}</dt><dd>${t(what)}</dd>`)}
+          </dl>
         </details>
-        <div class="hint keys">${t("Ziehen zum Verschieben · Punkt unten rechts zum Vergrößern · Pfeiltasten verschieben, mit ⇧ Größe · ⇧/⌘-Klick wählt mehrere · ⌘C/⌘V kopiert und fügt ein · ⌫ löscht · ⌘D dupliziert · ⌘Z rückgängig")}</div>
       </section>
       <aside class="inspector">
         ${this.selection.length > 1
           ? html`<div class="head">
-                <span>${t("{n} Widgets ausgewählt", { n: this.selection.length })}</span>
+                <h2>${t("{n} Kacheln ausgewählt", { n: this.selection.length })}</h2>
               </div>
               <p class="actions-row">
                 <button class="small" @click=${() => void this.copyWidgets()}>${t("Kopieren")}</button>
@@ -810,14 +866,14 @@ export class AfPageEditor extends LitElement {
                 <button class="small" @click=${this.saveWidgetTemplate}>${t("Als Vorlage")}</button>
                 <button class="small danger" @click=${this.removeWidget}>${t("Löschen")}</button>
               </p>
-              <p class="hint">${t("Ziehen oder Pfeiltasten verschieben alle gemeinsam. ⇧/⌘-Klick nimmt eins heraus, Esc hebt die Auswahl auf.")}</p>`
+              <p class="hint">${t("Ziehen oder Pfeiltasten verschieben alle gemeinsam. ⇧/⌘-Klick nimmt eine heraus, Esc hebt die Auswahl auf.")}</p>`
           : w
           ? html`<div class="head">
-                <span>${anyIcon(WIDGETS[w.type]?.icon)} ${t(WIDGETS[w.type]?.name ?? w.type)}</span>
+                <h2>${anyIcon(WIDGETS[w.type]?.icon)} ${t(WIDGETS[w.type]?.name ?? w.type)}</h2>
                 <span>
+                  <button class="small" @click=${() => void this.copyWidgets()} title=${t("Kopieren (⌘C)")}>${t("Kopieren")}</button>
                   ${this.advanced
-                    ? html`<button class="small" @click=${() => void this.copyWidgets()} title=${t("Kopieren (⌘C)")}>${t("Kopieren")}</button>
-                        <button class="small" @click=${this.saveWidgetTemplate} title=${t("Als eigene Vorlage speichern")}>${t("Vorlage")}</button>`
+                    ? html`<button class="small" @click=${this.saveWidgetTemplate} title=${t("Als eigene Vorlage speichern")}>${t("Vorlage")}</button>`
                     : nothing}
                   <button class="small" @click=${this.duplicateWidget} title=${t("Duplizieren")}>${t("Duplizieren")}</button>
                   <button class="small danger" @click=${this.removeWidget} title=${t("Löschen")}>${t("Löschen")}</button>
@@ -842,7 +898,7 @@ export class AfPageEditor extends LitElement {
                 })}
               </div>
               ${this.form(ALIGN_FIELDS, w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
-              <h4>${t("Einstellungen")}</h4>
+              <h3>${t("Einstellungen")}</h3>
               ${this.form(WIDGET_FIELDS[w.type] ?? [], w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
               <details class="sect" ?open=${!!w.show_if?.length}>
               <summary>${t("Sichtbarkeit")}<small>${w.show_if?.length ? t("{n} Bedingungen", { n: w.show_if.length }) : t("immer")}</small></summary>
@@ -883,7 +939,7 @@ export class AfPageEditor extends LitElement {
               </details>`
           : this.page
             ? html`<div class="head">
-                  <span>${t("Seite")}</span>
+                  <h2>${t("Seite")}</h2>
                   <span>
                     ${this.advanced
                       ? html`<button class="small" @click=${() => void this.exportPage()} title=${t("Als YAML kopieren")}>${t("Exportieren")}</button>
@@ -898,7 +954,7 @@ export class AfPageEditor extends LitElement {
                   </span>
                 </div>
                 ${this.form(PAGE_FIELDS, this.page, (v) => this.updatePage((p) => Object.assign(p, v, { widgets: p.widgets, id: p.id }), `page-${this.pageId}`), `page-${this.pageId}`)}
-                <p class="hint">${t("Tipp: Ein Widget anklicken, um es zu bearbeiten.")}</p>`
+                <p class="hint">${t("Tipp: Eine Kachel anklicken, um sie zu bearbeiten.")}</p>`
             : html`<p class="hint">${t("Noch keine Seite – oben „+ Neu“.")}</p>`}
       </aside>
     </div>`;
@@ -928,11 +984,41 @@ export class AfPageEditor extends LitElement {
     details.sect[open] > summary::before {
       transform: rotate(90deg);
     }
-    /* Tastenkürzel nur, wo es eine Tastatur gibt */
+    /* Tastenkürzel hinter „?“ – und nur, wo es Maus und Tastatur gibt */
+    .keys summary {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
+      border-radius: 50%;
+      list-style: none;
+      cursor: pointer;
+      color: var(--secondary-text-color);
+    }
+    .keys dl {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 16px;
+      margin: 8px 0 0;
+      font-size: 13px;
+    }
+    .keys dd {
+      margin: 0;
+      color: var(--secondary-text-color);
+    }
     @media (hover: none) {
-      .hint.keys {
+      .keys,
+      .by-mouse {
         display: none;
       }
+    }
+    .sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
     details.sect > summary small {
       margin-left: auto;
@@ -942,7 +1028,7 @@ export class AfPageEditor extends LitElement {
     :host {
       display: block;
       color: var(--primary-text-color, #eee);
-      font-size: 13px;
+      font-size: 14px;
     }
     button,
     .button,
@@ -970,8 +1056,8 @@ export class AfPageEditor extends LitElement {
     button:hover:not(:disabled) {
       border-color: color-mix(in srgb, var(--primary-text-color) 24%, transparent);
     }
-    button:focus-visible {
-      outline: 2px solid var(--primary-color, #f4b14a);
+    :is(button, input, select, textarea, summary):focus-visible {
+      outline: 2px solid color-mix(in srgb, #ee9a1f 70%, var(--primary-text-color));
       outline-offset: 2px;
     }
     /* Ausgewählte Seite: ruhige Fläche und der Bernstein-Punkt wie im Logo */
@@ -1027,35 +1113,49 @@ export class AfPageEditor extends LitElement {
       color: var(--secondary-text-color);
       font-size: 13px;
     }
-    h3 {
-      margin: 0 0 12px;
+    h2 {
+      margin: 0;
       font-size: 15px;
-      font-weight: 500;
+      font-weight: 600;
     }
-    h4 {
+    h3 {
       margin: 16px 0 8px;
-      font-size: 13px;
-      text-transform: none;
+      font-size: 14px;
+      font-weight: 600;
       color: var(--secondary-text-color);
-      font-weight: 500;
     }
     .ic {
       width: 1.1em;
       height: 1.1em;
       vertical-align: -0.2em;
     }
+    /* Ein Scrollbereich für alles; die Seite bleibt beim Scrollen durch Katalog und Einstellungen stehen */
     .pages {
       display: grid;
-      grid-template-columns: 210px minmax(0, 1fr) 380px;
+      grid-template: "list stage inspector" auto "catalog stage inspector" 1fr / 248px minmax(0, 1fr) 380px;
       gap: 16px;
       align-items: start;
     }
+    .list {
+      grid-area: list;
+    }
+    .catalog {
+      grid-area: catalog;
+    }
+    .stage {
+      grid-area: stage;
+      position: sticky;
+      top: 0;
+    }
+    .inspector {
+      grid-area: inspector;
+    }
     @media (max-width: 1250px) {
       .pages {
-        grid-template-columns: 180px minmax(0, 1fr);
+        grid-template: "list stage" auto "catalog stage" auto "catalog inspector" 1fr / 230px minmax(0, 1fr);
       }
-      .pages .inspector {
-        grid-column: 1 / -1;
+      .stage {
+        position: static;
       }
     }
     aside,
@@ -1069,12 +1169,6 @@ export class AfPageEditor extends LitElement {
       background: transparent;
       border: 0;
       padding: 0;
-    }
-    .inspector {
-      position: sticky;
-      top: 72px;
-      max-height: calc(100vh - 92px);
-      overflow: auto;
     }
     .head,
     .row-head {
@@ -1147,22 +1241,62 @@ export class AfPageEditor extends LitElement {
       align-items: baseline;
       margin-top: 8px;
     }
-    /* Gruppenname in einer Spalte, die Knöpfe daneben */
     .palette .glabel {
-      flex: none;
-      width: 152px;
+      width: 100%;
+      margin-top: 8px;
       color: var(--secondary-text-color);
     }
     .palette .chips {
       flex: 1;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+      gap: 6px;
     }
-    @media (max-width: 760px) {
-      .palette .glabel {
-        width: 100%;
-      }
+    /* Kachel im Katalog: wie viel Platz sie auf der Seite einnimmt, mit ihrem Symbol */
+    .chip.pick {
+      display: grid;
+      gap: 6px;
+      align-content: start;
+      padding: 6px;
+      font-size: 12px;
+      line-height: 1.25;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    .mini {
+      position: relative;
+      display: grid;
+      place-items: center;
+      aspect-ratio: 12 / 8;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+    }
+    .mini i {
+      position: absolute;
+      top: 0;
+      left: 0;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--primary-color, #f4b14a) 38%, transparent);
+    }
+    .mini .ic {
+      position: relative;
+      width: 20px;
+      height: 20px;
+    }
+    /* Seitenliste zugeklappt: der Katalog darunter ist ohne Scrollen zu sehen */
+    .all-pages > summary {
+      padding: 8px 12px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .add > summary {
+      cursor: pointer;
+      margin-bottom: 8px;
+    }
+    .add > summary h2 {
+      display: inline;
     }
     .chip {
       padding: 4px 12px;
@@ -1226,6 +1360,7 @@ export class AfPageEditor extends LitElement {
     }
     .keys {
       margin-top: 8px;
+      justify-self: end;
     }
     .pos {
       display: grid;
@@ -1272,21 +1407,8 @@ export class AfPageEditor extends LitElement {
       margin-top: 8px;
     }
     @media (max-width: 760px) {
-      :host .pages {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .list .entries {
-        display: flex;
-        gap: 8px;
-        overflow-x: auto;
-        scrollbar-width: none;
-        padding-bottom: 2px;
-      }
-      .list .entry {
-        flex: none;
-        width: auto;
-        max-width: 200px;
-        margin-top: 8px;
+      .pages {
+        grid-template: "list" auto "stage" auto "catalog" auto "inspector" auto / minmax(0, 1fr);
       }
     }
   `;

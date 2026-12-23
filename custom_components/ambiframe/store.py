@@ -32,6 +32,7 @@ from .history import History
 from .news import NewsService
 from .summary import SummaryService
 from .validation import validate_config
+from .versions import Versions
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ class AmbiframeStore:
         # Fassung vor dem letzten Speichern – Rettungsweg, falls eine Änderung das Display kaputt macht
         self._previous: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}.previous")
         self.previous: dict[str, Any] | None = None
+        self.versions = Versions(hass)
         self.config: dict[str, Any] = {}
         self._bing: list[dict[str, str]] = []
         self._bing_fetched = 0.0
@@ -100,13 +102,15 @@ class AmbiframeStore:
                 # Lieber mit der gespeicherten Fassung starten als das Display leer zu lassen
                 _LOGGER.warning("Ambiframe: gespeicherte Konfiguration ist ungültig: %s", err)
         self.config = data
+        await self.versions.async_load(data, self.previous)
 
-    async def async_save(self, raw: Any, lang: str = "de") -> dict[str, Any]:
+    async def async_save(self, raw: Any, lang: str = "de", user: str | None = None) -> dict[str, Any]:
         """Prüfen, speichern und alle verbundenen Displays benachrichtigen (Fehlermeldung in der Editor-Sprache)."""
         config = validate_config(raw, lang)
         if self.config and self.config != config:
             self.previous = self.config
             await self._previous.async_save(self.previous)
+            await self.versions.async_add(config, user)
         self.config = config
         await self._store.async_save(config)
         async_dispatcher_send(self.hass, SIGNAL_CONFIG_UPDATED, config)

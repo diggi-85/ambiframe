@@ -1,7 +1,8 @@
 // Karte (Personen und Fahrzeuge), To-do-Liste, Pendelzeit
 import { t } from "../i18n";
 import { css, html, nothing, svg, type PropertyValues } from "lit";
-import { anyIcon, iconSvg } from "../icons";
+import { anyIcon } from "../icons";
+import { road, tickIcon } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { HassEntity } from "../types";
 import { ago, fmtTime, mergeHistory, nameOf, readHistory, stateOf, type HistoryEntry } from "../util";
@@ -365,7 +366,7 @@ class AfTodo extends AfWidget {
         margin-left: auto;
         font-size: 0.6em;
         font-style: normal;
-        color: var(--af-accent);
+        color: var(--af-accent-text);
       }
       .more {
         margin-top: 10px;
@@ -449,7 +450,7 @@ class AfTodo extends AfWidget {
                     class="${tap && i.status !== "completed" ? "tap" : ""} ${i.status === "completed" ? "done" : ""} ${this.pending[i.uid] ? "pending" : ""}"
                     @click=${(e: Event) => i.status !== "completed" && this.tap(e, i)}
                   >
-                    <div class="box">${i.status === "completed" || this.pending[i.uid] ? iconSvg("check") : nothing}</div>
+                    <div class="box">${i.status === "completed" || this.pending[i.uid] ? tickIcon(!!this.pending[i.uid]) : nothing}</div>
                     <span>${i.summary}</span>
                     ${this.pending[i.uid] ? html`<em class="undo">${t("Zurücknehmen")}</em>` : nothing}
                   </li>`,
@@ -493,6 +494,11 @@ class AfCommute extends AfTickingWidget {
         gap: 4px 16px;
         padding: calc(12px * var(--af-dense, 1) + 4px) 0;
         border-top: 1px solid var(--af-line);
+        position: relative;
+      }
+      :host(:not([bare])) .route:has(.sc-road) {
+        border-top: 0;
+        padding-bottom: 19px;
       }
       .route:first-of-type {
         border-top: 0;
@@ -519,7 +525,7 @@ class AfCommute extends AfTickingWidget {
         color: var(--af-alert);
       }
       .ok {
-        color: var(--af-good);
+        color: var(--af-good-text);
       }
     `,
   ];
@@ -555,10 +561,11 @@ class AfCommute extends AfTickingWidget {
                 ? html`<span class=${left < 5 ? "late" : left < 15 ? "" : "ok"}
                     >${left < 0 ? t("{n} min zu spät losgefahren", { n: -left }) : t("losfahren bis {time}", { time: fmtTime(leave) })}</span
                   >`
-                : nothing}${via ? html`${leave ? " · " : ""}${t("über {route}", { route: via })}` : nothing}${Number.isFinite(km) && km > 0 ? ` · ${Math.round(km)} km` : ""}
+                : nothing}${via ? html`${leave ? " · " : ""}${t("über {route}", { route: via })}` : nothing}${Number.isFinite(km) && km > 0 ? `${leave || via ? " · " : ""}${Math.round(km)} km` : ""}
             </div>
           </div>
           <div class="min display num ${extra >= 5 ? "late" : ""}">${Math.round(min)}<small>min</small>${extra >= 5 ? html`<div class="sub late">+${extra} min</div>` : nothing}</div>
+          ${this.options.animate === false ? nothing : road(r.usual ? min / Number(r.usual) : 1, extra >= 5)}
         </div>`;
       })}`;
   }
@@ -713,7 +720,7 @@ class AfNotifications extends AfDoorlog {
         font-size: calc(32px * var(--af-fs, 1));
       }
       .n {
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         font-weight: 600;
       }
       :host {

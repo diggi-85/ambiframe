@@ -360,7 +360,13 @@ class SummaryService:
             state = self.hass.states.get(ev.get("entity") or "") if ev.get("kind") == "info" and ev.get("enabled", True) else None
             if state and ev.get("to") and state.state == ev["to"] and dt_util.as_local(state.last_changed).date() == today:
                 done.append({"um": f"{dt_util.as_local(state.last_changed):%H:%M}", "was": ev.get("title") or ev.get("name")})
-        result = {"an_der_tuer": sorted(door, key=lambda x: x["um"])[:10], "erledigt": done}
+        values = []
+        for entity in self.settings.get("review_entities") or []:
+            if (value := self._state(entity)) is None:
+                continue
+            unit = (self.hass.states.get(entity).attributes or {}).get("unit_of_measurement")  # type: ignore[union-attr]
+            values.append({"was": self._name(entity), "wert": f"{value} {unit}" if unit else value})
+        result = {"an_der_tuer": sorted(door, key=lambda x: x["um"])[:10], "erledigt": done, "werte_heute": values}
         return {k: v for k, v in result.items() if v}
 
     async def async_collect(self, now: datetime, period: str) -> dict[str, Any]:
@@ -420,8 +426,8 @@ class SummaryService:
                 "morning": "Schwerpunkt: der heutige Tag.",
                 "midday": "Schwerpunkt: Nachmittag und Abend.",
                 "evening": (
-                    "Schwerpunkt: zuerst ein kurzer Rückblick auf heute (aus 'rueckblick_heute', falls vorhanden), "
-                    "dann der Abend und der morgige Tag."
+                    "Schwerpunkt: zuerst ein kurzer Rückblick auf heute (aus 'rueckblick_heute', falls vorhanden; "
+                    "Tageswerte aus 'werte_heute' als Zahlen mit Einheit, auffällige zuerst), dann der Abend und der morgige Tag."
                     if self.settings.get("review", True)
                     else "Schwerpunkt: der Abend und der morgige Tag."
                 ),

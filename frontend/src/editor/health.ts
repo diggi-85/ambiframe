@@ -1,6 +1,7 @@
 // Gesundheitscheck für den Editor: Was fehlt, was hängt, was wird nie gezeigt?
 // Reine Logik – der Editor zeigt die Liste und springt mit „Zeigen“ an die richtige Stelle.
 import { placeholderOf } from "../data";
+import { reloadRhythm, type HealthLog } from "../display/health";
 import { t } from "../i18n";
 import type { AmbiframeConfig, Hass } from "../types";
 
@@ -23,7 +24,7 @@ export interface HealthIssue {
 export interface DisplayHealth {
   online: boolean;
   last_seen: string | null;
-  clients: { name: string; version: string | null; safe?: string | null }[];
+  clients: { name: string; version: string | null; safe?: string | null; health?: { log?: HealthLog[] } | null }[];
 }
 
 /** Ergebnis der Fotoprüfung (asynchron im Editor ermittelt) */
@@ -132,6 +133,13 @@ export const checkHealth = (
     for (const c of st.clients) {
       if (c.safe) issues.push({ level: "warn", text: t("„{name}“ ist im Notfallmodus: {reason}", { name: c.name, reason: t(c.safe) }), go });
       else if (version && c.version && c.version !== version) issues.push({ level: "info", text: t("„{name}“ hat noch eine ältere Version", { name: c.name }), go });
+      const every = reloadRhythm(c.health?.log ?? []);
+      if (every)
+        issues.push({
+          level: "warn",
+          text: t("„{name}“ wird etwa alle {n} Minuten von außen neu geladen – in Fully „Auto Reload“, in der HA-App oder am Gerät prüfen", { name: c.name, n: every }),
+          go,
+        });
     }
   }
 

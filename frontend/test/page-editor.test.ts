@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Seiteneditor: jedes Verhalten einzeln – Änderungen gehen als „change“ ans Studio und werden hier wie dort angewendet
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/editor/page-editor";
 import type { AmbiframeConfig, WidgetConfig } from "../src/types";
 
@@ -126,6 +126,27 @@ describe("Seiteneditor", () => {
     el.pasteWidgets([widget("t1", 0, 0)]);
     expect(page().widgets.map((w: WidgetConfig) => w.id)).toEqual(["t1", "t1_2"]);
     expect(page().widgets[1]).toMatchObject({ x: 1, y: 1 }); // gleiche Stelle → eine Zelle versetzt
+  });
+
+  it("fügt auf einer anderen Seite an einer freien Stelle ein, mehrfach auf derselben jeweils versetzt", async () => {
+    const { el, page } = await mount();
+    el.pasteWidgets([{ ...widget("neu", 0, 0), type: "clock" }]);
+    const [a, b] = page().widgets;
+    expect(b.x >= a.x + a.w || b.y >= a.y + a.h).toBe(true);
+    el.pasteWidgets([widget("t1", 0, 0)]);
+    el.pasteWidgets([widget("t1", 0, 0)]);
+    const spots = page().widgets.map((w: WidgetConfig) => `${w.type} ${w.x},${w.y}`);
+    expect(new Set(spots).size).toBe(4);
+  });
+
+  it("⌘V nimmt die kopierte Kachel auch bei gesperrter Zwischenablage und nach dem Verlassen des Editors", async () => {
+    const first = await mount();
+    first.el.widgetId = "t1";
+    await first.el.copyWidgets(); // happy-dom/http: Schreiben darf scheitern
+    first.el.remove();
+    const { page } = await mount();
+    window.dispatchEvent(new Event("paste"));
+    expect(page().widgets).toHaveLength(2);
   });
 
   it("ignoriert beim Einfügen unbekannte Widget-Arten", async () => {
@@ -278,4 +299,12 @@ describe("Widget-Liste: Suche und Vorschau", () => {
     await el.updateComplete;
     expect(page().widgets).toHaveLength(2);
   });
+});
+
+// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
+afterAll(async () => {
+  document.body.replaceChildren();
+  const display = customElements.get("af-display");
+  if (display) display.prototype.requestUpdate = () => undefined;
+  await new Promise((r) => setTimeout(r, 50));
 });

@@ -146,6 +146,29 @@ export class AfStatusView extends LitElement {
     .ok {
       color: var(--success-color, #4caf50);
     }
+    .why {
+      margin: 10px 0 4px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--secondary-background-color, rgba(127, 127, 127, 0.08));
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .why p {
+      margin: 4px 0 6px;
+    }
+    .why ul.plain {
+      display: block;
+      list-style: disc;
+      margin: 0;
+      padding-left: 18px;
+      color: var(--secondary-text-color);
+    }
+    .why ul.plain li {
+      display: list-item;
+      padding: 1px 0;
+      border: 0;
+    }
   `;
 
   private go(g?: HealthGo): void {
@@ -173,6 +196,13 @@ export class AfStatusView extends LitElement {
         ${c.safe ? html`<span class="muted">· ${t("Notfallmodus")}: ${c.safe}</span>` : nothing}
       </div>
       <div class="facts">${facts.map(([k, v]) => html`<div>${k}<b>${v}</b></div>`)}</div>
+      ${h?.why?.length
+        ? html`<div class="why">
+            <b>${t("Warum diese Seite?")}</b>
+            <p>${h.why[0]}</p>
+            ${h.why.length > 1 ? html`<ul class="plain">${h.why.slice(1).map((l) => html`<li>${l}</li>`)}</ul>` : nothing}
+          </div>`
+        : nothing}
       ${log.length
         ? html`<ul>
             ${log.map(

@@ -23,3 +23,9 @@ exports/
 
 # Eigene Adresse der Samba-Freigabe für scripts/deploy.sh
 scripts/deploy.local
+
+# Rohbilder für die README-Mockups (tools/readme-mockups.sh erzeugt sie neu)
+frontend/dev/mock-shots/
+
+# Gebaute Live-Demo (npm run demo)
+frontend/demo/dist/

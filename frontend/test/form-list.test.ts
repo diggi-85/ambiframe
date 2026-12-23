@@ -66,3 +66,28 @@ it("„Nur hier anders“: gemeinsamer Wert gesperrt, freigeben, eigenen Wert se
   expect(root.querySelector(".field.locked")).toBeTruthy();
   form.remove();
 });
+
+it("„Nur hier anders“: abweichendes Feld trägt die Markierung, gemeinsames nicht", async () => {
+  const form = document.createElement("af-form") as AfForm;
+  form.fields = [
+    { key: "mode", label: "Modus", type: "text" },
+    { key: "theme", label: "Stil", type: "text" },
+  ];
+  form.inherit = { mode: "auto", theme: "ruhig" };
+  form.value = { theme: "boho" };
+  document.body.append(form);
+  await form.updateComplete;
+  const root = form.shadowRoot!;
+  const own = root.querySelector('.field[data-key="theme"]')!;
+  const same = root.querySelector('.field[data-key="mode"]')!;
+  expect(own.classList.contains("own")).toBe(true);
+  expect(own.querySelector(".scope.own")).toBeTruthy();
+  expect(same.classList.contains("own")).toBe(false);
+  expect(same.classList.contains("locked")).toBe(true);
+  // der leise Knopf bleibt ein echter Knopf – per Tastatur erreichbar
+  const btn = same.querySelector<HTMLButtonElement>(".scope:not(.own)")!;
+  btn.click();
+  await form.updateComplete;
+  expect(root.querySelector('.field[data-key="mode"]')!.classList.contains("own")).toBe(true);
+  form.remove();
+});

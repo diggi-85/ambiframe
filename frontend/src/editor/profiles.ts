@@ -12,7 +12,7 @@ export const PAGE_KINDS: Record<string, PageTest> = {
   photo: (p) => p.background.type === "photo",
   camera: (p) => p.background.type === "camera",
   // StandBy: große Uhr mit Datum und einem Wert (Wetter, Temperatur)
-  standby: (p) => p.background.type === "none" && has(p, "clock") && has(p, "date") && has(p, "weather", "value") && !has(p, "summary"),
+  standby: (p) => p.background.type === "none" && !has(p, "pixel") && has(p, "clock") && has(p, "date") && has(p, "weather", "value") && !has(p, "summary"),
   morning: (p) => has(p, "summary"),
   weather: (p) => has(p, "weather") && !has(p, "summary") && !has(p, "date") && (named(p, /wetter|weather/i) || !has(p, "clock")),
   agenda: (p) => has(p, "agenda", "calendar") && !named(p, /m[üu]ll|waste|bins/i),
@@ -40,11 +40,12 @@ export const PROFILES: Profile[] = [
   {
     id: "kitchen",
     name: "Küche",
-    hint: "Alles im Blick: Fotos, Wetter, Termine, Müll, Haushalt und Energie. Antippen öffnet das Dashboard.",
+    hint: "Alles im Blick: Wetter, Termine, Müll, Haushalt und Energie. Antippen öffnet das Dashboard.",
     icon: "home",
     pages: ["photo", "morning", "standby", "agenda", "weather", "waste", "home", "energy", "news", "persons"],
     display: {
       orientation: "auto",
+      text_size: "large",
       control: { enabled: true, mode: "embedded", dashboard: "/", idle: 60 },
       sound: { volume: 80, quiet: { after: "22:00", before: "07:00" } },
     },
@@ -65,7 +66,7 @@ export const PROFILES: Profile[] = [
   {
     id: "bedroom",
     name: "Schlafzimmer",
-    hint: "Ruhig und dunkel: Uhr, Fotos, Wetter. Nur die Klingel meldet sich, abends leise, nachts stumm.",
+    hint: "Ruhig und dunkel: Uhr und Wetter. Nur die Klingel meldet sich, abends leise, nachts stumm.",
     icon: "moon",
     pages: ["standby", "photo", "weather"],
     eventKinds: ["alarm"],
@@ -79,7 +80,7 @@ export const PROFILES: Profile[] = [
   {
     id: "tv",
     name: "Fernseher",
-    hint: "Großer Bilderrahmen: Fotos, Webcams, Wetter, Nachrichten. Dunkel und ruhig (schont OLED), ohne Bedienung und Ton.",
+    hint: "Großes Bild aus der Ferne: Webcams, Wetter, Nachrichten. Dunkel und ruhig (schont OLED), ohne Bedienung und Ton.",
     icon: "tv",
     pages: ["photo", "camera", "weather", "news", "standby"],
     eventKinds: ["alarm", "live"],
@@ -95,8 +96,14 @@ export const PROFILES: Profile[] = [
   },
 ];
 
-/** Seiten für ein Profil aus den vorhandenen wählen; Fotos zwischen die Info-Seiten streuen (Mischung). */
-export const profilePlaylist = (profile: Profile, pages: PageConfig[]): DisplayConfig["playlist"] => {
+/** Fotos sind nur dabei, wenn sich jemand dafür entschieden hat: Ein Display zeigt schon eine Fotoseite */
+export const usesPhotos = (config: AmbiframeConfig): boolean => {
+  const photo = new Set(config.pages.filter(PAGE_KINDS.photo).map((p) => p.id));
+  return config.displays.some((d) => d.playlist.some((x) => photo.has(x.page)));
+};
+
+/** Seiten für ein Profil aus den vorhandenen wählen; gewünschte Fotos zwischen die Info-Seiten streuen (Mischung). */
+export const profilePlaylist = (profile: Profile, pages: PageConfig[], photos: boolean): DisplayConfig["playlist"] => {
   const used = new Set<string>();
   const pick = (kind: string): PageConfig | undefined => {
     const test = PAGE_KINDS[kind];
@@ -104,7 +111,7 @@ export const profilePlaylist = (profile: Profile, pages: PageConfig[]): DisplayC
     if (page) used.add(page.id);
     return page;
   };
-  const photo = profile.pages.includes("photo") ? pick("photo") : undefined;
+  const photo = photos && profile.pages.includes("photo") ? pick("photo") : undefined;
   const info = profile.pages.filter((k) => k !== "photo").map(pick).filter((p): p is PageConfig => !!p);
   const list: string[] = [];
   if (photo) list.push(photo.id);
@@ -113,19 +120,20 @@ export const profilePlaylist = (profile: Profile, pages: PageConfig[]): DisplayC
     // Nach jeder zweiten Info-Seite wieder der Bilderrahmen
     if (photo && i % 2 === 1 && i < info.length - 1) list.push(photo.id);
   });
-  if (!list.length && pages[0]) list.push(pages[0].id);
+  const fallback = pages.find((p) => photos || !PAGE_KINDS.photo(p)) ?? pages[0];
+  if (!list.length && fallback) list.push(fallback.id);
   return list.map((page) => ({ page }));
 };
 
 /** Neues Display nach Profil */
-export const displayFromProfile = (profile: Profile, config: AmbiframeConfig, id: string, name: string): DisplayConfig => {
+export const displayFromProfile = (profile: Profile, config: AmbiframeConfig, id: string, name: string, photos = usesPhotos(config)): DisplayConfig => {
   const night = config.pages.find((p) => PAGE_KINDS.night(p));
   const events = profile.eventKinds ? config.events.filter((e) => profile.eventKinds!.includes(e.kind)).map((e) => e.id) : "all";
   return {
     id,
     name,
     profile: profile.id,
-    playlist: profilePlaylist(profile, config.pages),
+    playlist: profilePlaylist(profile, config.pages, photos),
     night: night ? { page: night.id } : {},
     control: { enabled: true, dashboard: "/", idle: 60 },
     events,

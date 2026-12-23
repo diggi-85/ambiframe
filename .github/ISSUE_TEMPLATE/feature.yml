@@ -1,0 +1,17 @@
+name: Idea · Idee
+description: What would make Ambiframe better for you? German or English – both are fine.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to achieve? · Was möchtest du erreichen?
+      description: The situation at home matters more than the technical solution.
+      placeholder: When I come home in the evening, the display should …
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it look? · Wie könnte es aussehen?
+      description: Optional – a sketch, a photo or an example from another app helps.

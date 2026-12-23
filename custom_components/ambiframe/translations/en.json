@@ -64,6 +64,52 @@
           "description": "Media player Ambiframe is playing on."
         }
       }
+    },
+    "notify": {
+      "name": "Show a message on displays",
+      "description": "Shows a message as a notice moment on the Ambiframe displays – with title, picture, icon and sound. Afterwards it stays in the notification centre.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "Text of the message."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Large line above the message."
+        },
+        "displays": {
+          "name": "Displays",
+          "description": "IDs of the displays, e.g. kitchen. Empty = all."
+        },
+        "image": {
+          "name": "Picture",
+          "description": "Link to a picture (https://… or /local/…) or a camera entity."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "e.g. mdi:food."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Visible for this many seconds (default: as set under Notifications in the Studio)."
+        },
+        "sound": {
+          "name": "Sound",
+          "description": "Built-in sound (gong, chime …), your own from the sound library or a link."
+        },
+        "layout": {
+          "name": "Look",
+          "description": "Card or large headline."
+        },
+        "target": {
+          "name": "Where?",
+          "description": "Everywhere, only where someone is, or one after another through the house."
+        },
+        "at_night": {
+          "name": "Also at night",
+          "description": "Show it large on the night page too (otherwise only as a reminder)."
+        }
+      }
     }
   },
   "entity": {
@@ -120,6 +166,14 @@
       "stream_1080p": {
         "name": "Video stream Full HD"
       }
+    },
+    "notify": {
+      "notify": {
+        "name": "Message"
+      },
+      "notify_all": {
+        "name": "Message to all displays"
+      }
     }
   },
   "issues": {
@@ -156,6 +210,21 @@
     },
     "abort": {
       "pairing_failed": "Pairing couldn’t start. Turn the Apple TV on and try again."
+    }
+  },
+  "selector": {
+    "notify_layout": {
+      "options": {
+        "card": "Card",
+        "headline": "Headline"
+      }
+    },
+    "notify_target": {
+      "options": {
+        "all": "Everywhere",
+        "present": "Only where someone is",
+        "wave": "One after another"
+      }
     }
   }
 }

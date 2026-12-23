@@ -42,3 +42,63 @@ stop_on_tv:
       selector:
         entity:
           domain: media_player
+notify:
+  fields:
+    message:
+      required: true
+      example: Essen ist fertig
+      selector:
+        text:
+          multiline: true
+    title:
+      required: false
+      selector:
+        text:
+    displays:
+      required: false
+      example: kueche
+      selector:
+        text:
+          multiple: true
+    image:
+      required: false
+      example: camera.haustuer
+      selector:
+        text:
+    icon:
+      required: false
+      selector:
+        icon:
+    duration:
+      required: false
+      selector:
+        number:
+          min: 5
+          max: 3600
+          unit_of_measurement: s
+    sound:
+      required: false
+      example: gong
+      selector:
+        text:
+    layout:
+      required: false
+      selector:
+        select:
+          translation_key: notify_layout
+          options:
+            - card
+            - headline
+    target:
+      required: false
+      selector:
+        select:
+          translation_key: notify_target
+          options:
+            - all
+            - present
+            - wave
+    at_night:
+      required: false
+      selector:
+        boolean:

@@ -9,10 +9,8 @@ export interface AmbientSettings {
   type: AmbientKind;
   strength: 1 | 2 | 3;
   speed: "slow" | "normal";
-  /** Eigene Farbe (Glitzer, Zeichenregen, Blasen …); leer = Farbe des Stils */
+  /** Eigene Farbe (Glitzer); leer = Farbe des Stils */
   color?: string;
-  /** Wetter-Entität für „Wie das Wetter“ (leer = erste weather.*) */
-  weather?: string;
 }
 
 /** Reproduzierbarer Zufall – gleiche Seite, gleiches Bild */
@@ -269,60 +267,6 @@ export class AfAmbient extends LitElement {
       }
     }
 
-    /* Regentropfen auf der Scheibe: kleine Linsen, die den Inhalt dahinter weich zeigen; einige rinnen herunter */
-    .rain i {
-      position: absolute;
-      border-radius: 50% 50% 48% 48% / 46% 46% 54% 54%;
-      /* Linse: dahinter unscharf und heller, oben ein Lichtpunkt, unten ein heller Rand, darunter ein Schatten */
-      -webkit-backdrop-filter: blur(3px) brightness(1.3) saturate(1.4) contrast(1.1);
-      backdrop-filter: blur(3px) brightness(1.3) saturate(1.4) contrast(1.1);
-      background:
-        radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.85) 0 8%, rgba(255, 255, 255, 0.12) 22%, transparent 45%),
-        radial-gradient(circle at 50% 80%, rgba(255, 255, 255, 0.28), transparent 42%),
-        radial-gradient(circle at 50% 50%, transparent 58%, rgba(0, 0, 0, 0.28) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      box-shadow:
-        inset 0 -2px 4px rgba(255, 255, 255, 0.4),
-        0 3px 5px rgba(0, 0, 0, 0.3);
-      opacity: 0;
-      animation: drop var(--d) ease-in var(--delay) infinite;
-    }
-    .rain i.run {
-      animation: run var(--d) cubic-bezier(0.55, 0, 0.9, 0.6) var(--delay) infinite;
-    }
-    @keyframes drop {
-      0% {
-        opacity: 0;
-        transform: scale(0.4);
-      }
-      8%,
-      80% {
-        opacity: 1;
-        transform: scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: scale(1);
-      }
-    }
-    @keyframes run {
-      0% {
-        opacity: 0;
-        transform: translateY(0);
-      }
-      6% {
-        opacity: 1;
-        transform: translateY(0);
-      }
-      30% {
-        transform: translateY(2vh);
-      }
-      100% {
-        opacity: 0.9;
-        transform: translateY(80vh);
-      }
-    }
-
     /* Lavalampe: weiche Farbblasen steigen und sinken */
     .lava i {
       position: absolute;
@@ -360,28 +304,6 @@ export class AfAmbient extends LitElement {
     @keyframes wave {
       to {
         transform: translateX(-50%);
-      }
-    }
-
-    /* Wolken ziehen langsam vorbei */
-    .clouds i {
-      position: absolute;
-      width: var(--w);
-      height: calc(var(--w) * 0.42);
-      border-radius: 50%;
-      background:
-        radial-gradient(40% 60% at 30% 60%, var(--af-cloud, rgba(255, 255, 255, 0.16)), transparent 70%),
-        radial-gradient(45% 70% at 60% 45%, var(--af-cloud, rgba(255, 255, 255, 0.16)), transparent 70%),
-        radial-gradient(35% 55% at 80% 65%, var(--af-cloud, rgba(255, 255, 255, 0.14)), transparent 70%);
-      filter: blur(6px);
-      animation: cloud calc(var(--d) * var(--k)) linear var(--delay) infinite;
-    }
-    @keyframes cloud {
-      from {
-        transform: translateX(-60vw);
-      }
-      to {
-        transform: translateX(130vw);
       }
     }
 
@@ -446,10 +368,8 @@ export class AfAmbient extends LitElement {
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .rain i,
       .lava i,
       .waves svg,
-      .clouds i,
       .fire .glow,
       .fire .ember,
       .hue,
@@ -616,7 +536,7 @@ export class AfAmbient extends LitElement {
       // Glitzer in Akzentfarbe, Zeichenregen klassisch grün, sonst Schriftfarbe – eigene Farbe geht vor
       const ink =
         this.tint ||
-        (this.type === "glitter" ? getComputedStyle(this).getPropertyValue("--af-accent").trim() : (this.type as string) === "matrix" ? "#46ff8c" : getComputedStyle(this).getPropertyValue("--af-ink").trim());
+        (this.type === "glitter" ? getComputedStyle(this).getPropertyValue("--af-accent").trim() : getComputedStyle(this).getPropertyValue("--af-ink").trim());
       const hex = ink.match(/^#([0-9a-f]{6})$/i);
       if (hex) this.color = [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)).join(",");
       else if (ink.startsWith("rgb")) this.color = ink.replace(/rgba?\(|\)/g, "").split(",").slice(0, 3).join(",");
@@ -648,8 +568,21 @@ export class AfAmbient extends LitElement {
       this.drawGlitter(ctx, t, boost);
       return;
     }
+    // Heller Stil: dunkle Flocken sähen aus wie Schmutz – weiß mit kühlem Schattenrand
+    const daySnow = this.type === "snow" && !this.tint && this.color.split(",").reduce((n, v) => n + Number(v), 0) < 384;
     for (const p of this.particles) {
       const a = p.a * boost * (1 - flicker + flicker * Math.sin((t / 1000) * p.tw + p.ph));
+      if (daySnow) {
+        ctx.fillStyle = `rgba(104, 128, 160, ${Math.max(0, Math.min(1, a * 0.3))})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y + p.r * 0.25, p.r * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0, Math.min(1, a + 0.3))})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
       ctx.fillStyle = `rgba(${this.color},${Math.max(0, Math.min(1, a))})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -742,27 +675,6 @@ export class AfAmbient extends LitElement {
     </div>`;
   }
 
-  private renderRain() {
-    const rnd = random(17);
-    // jeder Tropfen ist eine Linse mit Unschärfe – teuer; daher eher wenige, dafür gut sichtbare
-    const count = this.small ? 8 : [16, 26, 40][this.strength - 1];
-    return html`<div class="layer rain">
-      ${Array.from({ length: count }, (_, i) => {
-        const size = 14 + rnd() * rnd() * 46;
-        const run = i % 4 === 0;
-        const style = [
-          `left:${rnd() * 100}%`,
-          `top:${run ? rnd() * 40 : rnd() * 100}%`,
-          `width:${size}px`,
-          `height:${size * 1.08}px`,
-          `--d:${run ? 5 + rnd() * 6 : 6 + rnd() * 10}s`,
-          `--delay:${-rnd() * 16}s`,
-        ].join(";");
-        return html`<i class=${run ? "run" : ""} style=${style}></i>`;
-      })}
-    </div>`;
-  }
-
   private renderLava(style: string) {
     const rnd = random(23);
     const colors = ["var(--af-accent)", "var(--af-alert)", "var(--af-cold)", "var(--af-accent)", "var(--af-good)"];
@@ -787,17 +699,6 @@ export class AfAmbient extends LitElement {
     </div>`;
   }
 
-  private renderClouds(style: string) {
-    const rnd = random(31);
-    const count = this.small ? 3 : [4, 6, 8][this.strength - 1];
-    return html`<div class="layer clouds" style=${style}>
-      ${Array.from(
-        { length: count },
-        () => html`<i style="top:${rnd() * 60}%;--w:${30 + rnd() * 30}vw;--d:${90 + rnd() * 90}s;--delay:${-rnd() * 180}s"></i>`,
-      )}
-    </div>`;
-  }
-
   private renderFire(style: string) {
     const rnd = random(37);
     const count = this.small ? 6 : [12, 20, 32][this.strength - 1];
@@ -816,14 +717,10 @@ export class AfAmbient extends LitElement {
     const opacity = [0.6, 0.85, 1][this.strength - 1];
     const style = `--k:${k};opacity:${opacity}`;
     switch (this.type) {
-      case "raindrops":
-        return this.renderRain();
       case "lava":
         return this.renderLava(style);
       case "waves":
         return this.renderWaves(style);
-      case "clouds":
-        return this.renderClouds(style);
       case "fire":
         return this.renderFire(style);
       case "hue":

@@ -15,7 +15,7 @@ const unescape = (s: string) => s.replace(/\\n/g, "\n").replace(/\\"/g, '"').rep
 
 /** HA-Domänen und Aktionsnamen, die in Listen wie [x, "y"] auftauchen, aber kein Text sind */
 const CODE_WORDS = new Set(
-  "binary_sensor camera climate counter device_tracker image input_button more_info on perform person sensor waste weather calendar light switch cover media_player vacuum script scene input_boolean input_number number event zone light dark landscape portrait tap_action hold_action live alarm".split(" "),
+  "binary_sensor camera climate counter device_tracker image input_button more_info on perform person sensor waste weather calendar light switch cover media_player vacuum lawn_mower script scene input_boolean input_number number event zone light dark landscape portrait tap_action hold_action live alarm".split(" "),
 );
 
 /** Texte, die nicht übersetzt werden: Code, Beispiele, Links, reine Zahlen */

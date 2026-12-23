@@ -1,0 +1,64 @@
+name: Bug report · Fehler melden
+description: Something doesn't work as it should. German or English – both are fine.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time! · Danke, dass du dir die Zeit nimmst!
+        A question instead of a bug? → [Discussions](https://github.com/diggi-85/ambiframe/discussions)
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens? · Was passiert?
+      description: What did you expect, and what happened instead? A screenshot often says it all.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I see it? · Wie kann ich es nachstellen?
+      placeholder: |
+        1. Studio → …
+        2. …
+  - type: dropdown
+    id: device
+    attributes:
+      label: Which device? · Welches Gerät?
+      multiple: true
+      options:
+        - Android tablet with Fully Kiosk
+        - iPad / iPhone (Home Assistant app)
+        - TV
+        - Dashboard card
+        - Browser on a computer
+        - Studio (settings)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ambiframe version
+      placeholder: 1.3.0
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.12.1
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics · Diagnose
+      description: |
+        From version 1.3: Settings → Devices & services → Ambiframe → ⋮ → Download diagnostics, then drag the file in here.
+        Album links, passwords, addresses and your own texts are removed; names of pages, displays and entities stay in. Please have a quick look before you upload it.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Lines containing "ambiframe" from Settings → System → Logs, if there are any.
+      render: text

@@ -588,3 +588,224 @@ def test_card_reload_is_a_display_switch() -> None:
     config["displays"][0]["card_reload"] = "vielleicht"
     with pytest.raises(vol.Invalid):
         validate_config(config)
+
+
+def test_moments_enter_and_durations() -> None:
+    """Momente: ohne Schlüssel wie bisher, neue Werte im Design und pro Ereignis."""
+    event = {"id": "fertig", "kind": "info", "entity": "sensor.waschmaschine", "to": "finished", "title": "Fertig"}
+    config = validate_config(minimal_config(events=[dict(event)]))
+    assert "moments" not in config["design"]
+    assert "enter" not in config["events"][0]
+    config = validate_config(
+        minimal_config(design={"moments": {"enter": "soft", "duration": "1.5", "exit": 3}}, events=[{**event, "enter": "rise", "enter_duration": 0.2, "exit_duration": 8}])
+    )
+    assert config["design"]["moments"] == {"enter": "soft", "duration": 1.5, "exit": 3.0}
+    assert config["events"][0]["enter"] == "rise"
+    _invalid(minimal_config(design={"moments": {"enter": "wobble"}}))
+    _invalid(minimal_config(design={"moments": {"exit": 9}}))
+    _invalid(minimal_config(events=[{**event, "enter_duration": 0.1}]))
+
+
+def test_tile_motion_kinds() -> None:
+    raw = minimal_config()
+    raw["pages"][0]["widgets"][0]["look"] = {"motion": "spring"}
+    assert validate_config(raw)["pages"][0]["widgets"][0]["look"]["motion"] == "spring"
+    raw["pages"][0]["widgets"][0]["look"] = {"motion": "bogus"}
+    _invalid(raw)
+
+
+def test_motion_stage_react_idle() -> None:
+    raw = minimal_config()
+    raw.setdefault("design", {})["motion"] = {"strength": "stage", "react": "pulse", "idle": "breathe"}
+    assert validate_config(raw)["design"]["motion"]["react"] == "pulse"
+    for bad in ({"strength": "huge"}, {"react": "shake"}, {"idle": "sleep"}):
+        raw["design"]["motion"] = bad
+        _invalid(raw)
+
+
+def test_display_thinks_along() -> None:
+    raw = minimal_config()
+    raw.setdefault("design", {}).update(
+        {"evening": "flow", "photo_colors": True, "data_color": {"entity": "sensor.preis", "low": "0.2", "high": 0.4}}
+    )
+    raw["pages"][0]["boost_if"] = [{"condition": "state", "entity": "sensor.wama", "state": "run"}]
+    out = validate_config(raw)
+    assert out["design"]["data_color"]["low"] == 0.2
+    assert out["pages"][0]["boost_if"][0]["entity"] == "sensor.wama"
+    for bad in ({"evening": "dawn"}, {"data_color": {"entity": "sensor.preis", "scale": "rainbow"}}):
+        raw2 = minimal_config()
+        raw2.setdefault("design", {}).update(bad)
+        _invalid(raw2)
+
+
+def test_liquid_glass_and_analog() -> None:
+    raw = minimal_config()
+    raw["design"] = {"theme": "analog", "glass": "liquid"}
+    raw["displays"][0]["design"] = {"glass": "classic"}
+    out = validate_config(raw)
+    assert out["design"]["theme"] == "analog" and out["design"]["glass"] == "liquid"
+    assert out["displays"][0]["design"]["glass"] == "classic"
+    assert "glass" not in validate_config(minimal_config())["design"]  # fehlt = klassisch wie bisher
+    raw["design"]["glass"] = "frosted"
+    _invalid(raw)
+    raw2 = minimal_config()
+    raw2["displays"][0]["design"] = {"glass": True}
+    _invalid(raw2)
+
+
+def test_photo_tint_and_smart_place() -> None:
+    raw = minimal_config()
+    assert "photo_tint" not in validate_config(raw)["design"]
+    raw.setdefault("design", {})["photo_tint"] = "duotone"
+    raw["displays"][0]["design"] = {"photo_tint": "accent"}
+    raw["pages"][0]["background"] = {"type": "photo", "smart_place": True}
+    out = validate_config(raw)
+    assert out["design"]["photo_tint"] == "duotone"
+    assert out["displays"][0]["design"]["photo_tint"] == "accent"
+    assert out["pages"][0]["background"]["smart_place"] is True
+    for where in ("design", "display"):
+        bad = minimal_config()
+        (bad.setdefault("design", {}) if where == "design" else bad["displays"][0].setdefault("design", {}))["photo_tint"] = "sepia"
+        _invalid(bad)
+
+
+def test_look_clean() -> None:
+    from custom_components.ambiframe.look import clean
+
+    colors = ["#5a6b3c", "#c8c876"]
+    assert clean({"theme": "ruhig", "accent": "#aabbcc", "ambient": "aurora", "reason": "x"}, colors)["accent"] == "#aabbcc"
+    # fremde Werte fallen auf sichere zurück, unbekannter Stil = kein Vorschlag
+    assert clean({"theme": "ruhig", "accent": "rot", "ambient": "warp"}, colors) | {} == {"theme": "ruhig", "accent": "#5a6b3c", "ambient": "none", "reason": ""}
+    assert clean({"theme": "eink", "accent": "#aabbcc"}, colors) is None
+    assert clean("nur Text", colors) is None
+
+
+def test_headline_typography() -> None:
+    """Hinweis als Schlagzeile und „Schrift atmet mit dem Tag“: optional, auch je Display."""
+    event = {"id": "fertig", "kind": "info", "entity": "sensor.waschmaschine", "to": "finished", "title": "Fertig"}
+    config = validate_config(minimal_config(events=[dict(event)]))
+    assert "info_layout" not in config["events"][0]
+    assert "type_breathe" not in config["design"]
+    config = validate_config(minimal_config(design={"type_breathe": True}, events=[{**event, "info_layout": "headline"}]))
+    assert config["events"][0]["info_layout"] == "headline"
+    assert config["design"]["type_breathe"] is True
+    raw = minimal_config()
+    raw["displays"][0]["design"] = {"type_breathe": False}
+    assert validate_config(raw)["displays"][0]["design"]["type_breathe"] is False
+    _invalid(minimal_config(events=[{**event, "info_layout": "poster"}]))
+    _invalid(minimal_config(design={"type_breathe": "sometimes"}))
+
+
+def test_photo_original_and_fx() -> None:
+    raw = minimal_config()
+    raw["pages"][0]["background"] = {"type": "photo", "original": True, "fx": "light"}
+    out = validate_config(raw)
+    assert out["pages"][0]["background"]["original"] is True and out["pages"][0]["background"]["fx"] == "light"
+    raw["pages"][0]["background"]["fx"] = "sparkle"
+    _invalid(raw)
+
+
+def test_data_color_can_be_cleared() -> None:
+    raw = minimal_config()
+    raw.setdefault("design", {})["data_color"] = {"low": 0.3, "high": 0.45}
+    assert "entity" not in validate_config(raw)["design"]["data_color"]
+
+
+def test_playlist_every_and_at() -> None:
+    raw = minimal_config()
+    raw["displays"][0]["playlist"][0].update(every=4, at=["*:00", "07:30"])
+    item = validate_config(raw)["displays"][0]["playlist"][0]
+    assert item["every"] == 4 and item["at"] == ["*:00", "07:30"]
+    for bad in ({"every": 0}, {"at": ["25:00"]}, {"at": ["7:30"]}):
+        raw2 = minimal_config()
+        raw2["displays"][0]["playlist"][0].update(bad)
+        _invalid(raw2)
+
+
+def test_playlist_rules() -> None:
+    raw = minimal_config()
+    page = raw["displays"][0]["playlist"][0]["page"]
+    raw["displays"][0]["playlist"][0].update(gap=30, per_day=1, weekdays=["mon", "fri"], new_if="sensor.tagesschau", follows=page)
+    item = validate_config(raw)["displays"][0]["playlist"][0]
+    assert item["gap"] == 30 and item["weekdays"] == ["mon", "fri"] and item["follows"] == page
+    for bad in ({"gap": 0}, {"per_day": 0}, {"weekdays": ["monday"]}, {"new_if": "kein id"}):
+        raw2 = minimal_config()
+        raw2["displays"][0]["playlist"][0].update(bad)
+        _invalid(raw2)
+    raw3 = minimal_config()
+    raw3["displays"][0]["playlist"][0]["follows"] = "gibtsnicht"
+    _invalid(raw3, "gibtsnicht")
+
+
+def test_moment_stack() -> None:
+    raw = minimal_config()
+    raw.setdefault("design", {})["moments"] = {"stack": False}
+    assert validate_config(raw)["design"]["moments"]["stack"] is False
+
+
+def test_remind_later_options() -> None:
+    """„Später erinnern“: an Momenten und Nachrichten abschaltbar, Abend/Morgen als Uhrzeit."""
+    raw = minimal_config()
+    raw.setdefault("design", {})["moments"] = {"evening": "19:30", "morning": "6:45"}
+    raw["notify"] = {"later": False}
+    raw["events"] = [{"id": "fertig", "kind": "info", "entity": "sensor.a", "to": "fertig", "title": "Fertig", "later": False}]
+    out = validate_config(raw)
+    assert out["design"]["moments"]["evening"] == "19:30" and out["notify"]["later"] is False and out["events"][0]["later"] is False
+    raw["design"]["moments"]["evening"] = "abends"
+    _invalid(raw)
+
+
+def test_weather_art_background() -> None:
+    raw = minimal_config()
+    raw["pages"][0]["background"] = {"type": "none", "weather_art": "full"}
+    assert validate_config(raw)["pages"][0]["background"]["weather_art"] == "full"
+    raw["pages"][0]["background"]["weather_art"] = "riesig"
+    _invalid(raw)
+
+
+def test_new_styles_night_tone_and_quick_moments() -> None:
+    raw = minimal_config()
+    for theme in ("roehre", "japandi", "liquid", "nachtwache"):
+        raw.setdefault("design", {})["theme"] = theme
+        assert validate_config(raw)["design"]["theme"] == theme
+    raw["design"]["moments"] = {"enter": "quick"}
+    assert validate_config(raw)["design"]["moments"]["enter"] == "quick"
+    raw["displays"][0]["night"] = {"tone": "red"}
+    assert validate_config(raw)["displays"][0]["night"]["tone"] == "red"
+    raw["displays"][0]["night"] = {"tone": "blau"}
+    _invalid(raw)
+
+
+def test_presence_brightness_offline_notify_target() -> None:
+    raw = minimal_config()
+    page = raw["pages"][0]["id"]
+    d = raw["displays"][0]
+    d["presence"] = {"entities": ["binary_sensor.kueche_praesenz"], "idle_after": 10, "idle": "page", "idle_page": page, "wake_page": page, "wake_seconds": 30}
+    d["brightness"] = {"entity": "sensor.kueche_lux", "min": 15, "max": 90, "dark_lux": 3, "bright_lux": 250, "hardware": True}
+    d["offline"] = {"look": "calm", "after": 20, "keep": 30}
+    raw["notify"] = {"duration": 30, "layout": "headline", "target": "present", "reminder": "off"}
+    out = validate_config(raw)
+    assert out["displays"][0]["presence"]["idle"] == "page"
+    assert out["notify"]["target"] == "present"
+    # Ruheseite fehlt bzw. gibt es nicht
+    d["presence"] = {"idle": "page"}
+    _invalid(raw)
+    d["presence"] = {"idle": "page", "idle_page": "gibtsnicht"}
+    _invalid(raw)
+    d["presence"] = {}
+    # vertauschte Grenzen
+    d["brightness"] = {"min": 80, "max": 20}
+    _invalid(raw)
+    d["brightness"] = {"dark_lux": 500, "bright_lux": 10}
+    _invalid(raw)
+    d["brightness"] = {}
+    d["offline"] = {"look": "laut"}
+    _invalid(raw)
+
+
+def test_event_target_wave() -> None:
+    raw = minimal_config()
+    raw.setdefault("events", []).append({"id": "w", "kind": "info", "entity": "binary_sensor.x", "to": "on", "title": "X", "target": "wave", "wave_delay": 8})
+    assert validate_config(raw)["events"][-1]["target"] == "wave"
+    raw["events"][-1]["target"] = "irgendwo"
+    _invalid(raw)

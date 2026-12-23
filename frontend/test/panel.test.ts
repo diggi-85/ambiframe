@@ -138,3 +138,39 @@ describe("Karte lässt die Dashboard-Seite in Ruhe", () => {
   });
 });
 
+describe("Nach einem HA-Neustart", () => {
+  it("meldet sich neu an, wenn HA das Gerät nicht mehr kennt – ohne die Seite neu zu laden", async () => {
+    const types: string[] = [];
+    let known: boolean | undefined = true;
+    const cfg = { version: 1, design: {}, photos: {}, displays: [{ id: "ipad", name: "iPad", playlist: [] }], pages: [], events: [] };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const el = document.createElement("ambiframe-display-panel") as HTMLElement & Record<string, any>;
+    el.hass = {
+      ...hass,
+      connection: {
+        subscribeMessage: async (cb: (m: unknown) => void, m: { type: string }) => {
+          types.push(m.type);
+          if (m.type === "ambiframe/config/subscribe") cb({ config: cfg });
+          return () => Promise.reject(new Error("not_found")); // das alte Abo kennt HA nicht mehr
+        },
+      },
+      callWS: async (m: { type: string }) => (m.type === "ambiframe/display/report" ? { version: "test", known } : {}),
+    };
+    document.body.appendChild(el);
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    await settle();
+    const count = (type: string) => types.filter((x) => x === type).length;
+    const before = el.disp;
+    expect([count("ambiframe/config/subscribe"), count("ambiframe/display/connect")]).toEqual([1, 1]);
+    for (known of [true, undefined]) await el.report(); // angemeldet bzw. älterer Server: nichts tun
+    await settle();
+    expect(count("ambiframe/display/connect")).toBe(1);
+    known = false;
+    await el.report();
+    known = true;
+    await settle();
+    expect([count("ambiframe/config/subscribe"), count("ambiframe/display/connect")]).toEqual([2, 2]);
+    expect(el.disp).not.toBe(before);
+    el.remove();
+  });
+});

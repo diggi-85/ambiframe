@@ -2,7 +2,7 @@
 import { t } from "../i18n";
 import { dump, load } from "js-yaml";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
-import { anyIcon } from "../icons";
+import { anyIcon, iconSvg } from "../icons";
 import type { Hass } from "../types";
 import { define } from "../widgets/base";
 import "./feed-check";
@@ -232,7 +232,22 @@ export class AfForm extends LitElement {
   /** Felder, die per „Nur hier anders“ freigegeben sind, aber noch keinen eigenen Wert haben */
   unlocked = new Set<string>();
 
+  /** Jede Beschriftung gehört zu ihrem Feld: das erste Eingabefeld über „for“, alle weiteren (und HA-Auswahlfelder) über ihren Namen */
+  private nameControls(): void {
+    for (const field of this.renderRoot.querySelectorAll<HTMLElement>(".field")) {
+      const label = field.querySelector<HTMLLabelElement>(":scope > .lbl > label");
+      if (!label) continue;
+      const controls = [...field.querySelectorAll<HTMLElement>(":scope > .ctl :is(input, select, textarea, ha-entity-picker, ha-icon-picker)")].filter((el) => !el.closest(".item, .add"));
+      controls.forEach((el, i) => {
+        if (el.localName.startsWith("ha-")) return el.setAttribute("aria-label", label.textContent!.trim());
+        if (i === 0) el.id = label.htmlFor;
+        else el.setAttribute("aria-labelledby", label.id);
+      });
+    }
+  }
+
   protected updated(changed: Map<string, unknown>): void {
+    this.nameControls();
     if (!changed.has("highlight") || !this.highlight) return;
     const field = this.renderRoot.querySelector<HTMLElement>(`.field[data-key="${CSS.escape(this.highlight)}"]`);
     if (!field) {
@@ -341,25 +356,27 @@ export class AfForm extends LitElement {
     // sonst zerlegt setPath den Text beim ersten Tippen in Buchstaben ("0": "t", "1": "a" …)
     const asItem = (item: any) => (typeof item === "string" ? { value: item } : (item ?? {}));
     return html`<div class="list">
-      ${items.map(asItem).map(
-        (item, i) => html`<div class="item ${open.has(i) ? "open" : ""} ${onOff && item.enabled === false ? "off" : ""}">
+      ${items.map(asItem).map((item, i) => {
+        const name = t(f.itemLabel?.(item, i) ?? `#${i + 1}`);
+        return html`<div class="item ${open.has(i) ? "open" : ""} ${onOff && item.enabled === false ? "off" : ""}">
           <div class="item-head">
             <button class="item-title" aria-expanded=${open.has(i) ? "true" : "false"} @click=${() => toggle(i)}>
-              <span class="chev">›</span><span>${t(f.itemLabel?.(item, i) ?? `#${i + 1}`)}</span>
+              <span class="chev">${iconSvg("forward")}</span><span>${name}</span>
             </button>
             <span class="tools">
               ${onOff
                 ? html`<label class="switch small" title=${t("Zeigen")}
                     ><input
                       type="checkbox"
+                      aria-label=${`${t("Zeigen")}: ${name}`}
                       .checked=${item.enabled !== false}
                       @change=${(e: Event) => onChange(items.map((x, j) => (j === i ? { ...asItem(x), enabled: (e.target as HTMLInputElement).checked } : x)))}
                     /><span></span
                   ></label>`
                 : nothing}
-              <button title=${t("nach oben")} ?disabled=${i === 0} @click=${() => move(i, -1)}>↑</button>
-              <button title=${t("nach unten")} ?disabled=${i === items.length - 1} @click=${() => move(i, 1)}>↓</button>
-              <button title=${t("entfernen")} @click=${() => remove(i)}>✕</button>
+              <button title=${t("nach oben")} aria-label=${`${t("nach oben")}: ${name}`} ?disabled=${i === 0} @click=${() => move(i, -1)}>${iconSvg("back", "up")}</button>
+              <button title=${t("nach unten")} aria-label=${`${t("nach unten")}: ${name}`} ?disabled=${i === items.length - 1} @click=${() => move(i, 1)}>${iconSvg("back", "down")}</button>
+              <button title=${t("entfernen")} aria-label=${`${t("entfernen")}: ${name}`} @click=${() => remove(i)}>${iconSvg("close")}</button>
             </span>
           </div>
           ${open.has(i)
@@ -371,8 +388,8 @@ export class AfForm extends LitElement {
             @value-changed=${(e: CustomEvent) => onChange(items.map((x, j) => (j === i ? e.detail.value : x)))}
           ></af-form>`
             : nothing}
-        </div>`,
-      )}
+        </div>`;
+      })}
       <button
         class="add"
         @click=${() => {
@@ -457,7 +474,7 @@ export class AfForm extends LitElement {
         const list: string[] = Array.isArray(v) ? v : [];
         control = html`<div class="chips">
             ${list.map(
-              (id) => html`<span class="chip">${this.hass?.states[id]?.attributes.friendly_name ?? id}<button @click=${() => this.set(f.key, list.filter((x) => x !== id))}>✕</button></span>`,
+              (id) => html`<span class="chip">${this.hass?.states[id]?.attributes.friendly_name ?? id}<button title=${t("entfernen")} aria-label=${`${t("entfernen")}: ${this.hass?.states[id]?.attributes.friendly_name ?? id}`} @click=${() => this.set(f.key, list.filter((x) => x !== id))}>${iconSvg("close")}</button></span>`,
             )}
           </div>
           ${this.entityInput(undefined, f.domains, (x) => x && !list.includes(x) && this.set(f.key, [...list, x]), t("Entität hinzufügen …"))}`;
@@ -469,6 +486,7 @@ export class AfForm extends LitElement {
           ${f.options(this.value, this.hass).map(
             ([val, label]) => html`<button
               class="pick ${list.includes(val) ? "on" : ""}"
+              aria-pressed=${list.includes(val) ? "true" : "false"}
               @click=${() => this.set(f.key, list.includes(val) ? list.filter((x) => x !== val) : [...list, val])}
             >
               ${label}
@@ -537,6 +555,7 @@ export class AfForm extends LitElement {
         break;
     }
     const wide = ["list", "object", "autolist", "yaml", "conditions", "textarea", "entities"].includes(f.type);
+    const group = !!f.label && ["list", "object", "conditions", "entities", "multi", "autolist"].includes(f.type);
     // Kurze Hilfe steht gleich da, lange erst über (i) – so bleibt das Formular ruhig
     const help = f.help ? t(f.help) : "";
     const short = help.length <= 70;
@@ -559,27 +578,29 @@ export class AfForm extends LitElement {
             ${t("nur hier")} ↺
           </button>`
       : nothing;
-    return html`<div class="field ${wide ? "wide" : ""} ${locked ? "locked" : ""}" data-key=${f.key}>
+    return html`<div class="field ${wide ? "wide" : ""} ${locked ? "locked" : ""} ${shared && !locked ? "own" : ""}" data-key=${f.key}>
       ${f.label
-        ? html`<label class="lbl"
-            >${t(f.label)}${help && !short
+        ? html`<div class="lbl">
+            <label id=${`l-${f.key}`} for=${`c-${f.key}`}>${t(f.label)}</label>
+            ${help && !short
               ? html`<button
                   class="info ${open ? "on" : ""}"
                   aria-expanded=${open ? "true" : "false"}
-                  aria-label=${t("Hilfe")}
+                  aria-label=${`${t("Hilfe")}: ${t(f.label)}`}
                   title=${t("Hilfe")}
-                  @click=${(e: Event) => {
-                    e.preventDefault();
+                  @click=${() => {
                     const s = new Set(this.openHelp);
                     if (s.has(f.key)) s.delete(f.key);
                     else s.add(f.key);
                     this.openHelp = s;
                   }}
-                >i</button>`
-              : nothing}</label
-          >`
+                >
+                  ?
+                </button>`
+              : nothing}
+          </div>`
         : nothing}
-      <div class="ctl">${control}${scope}</div>
+      <div class="ctl" role=${group ? "group" : nothing} aria-labelledby=${group ? `l-${f.key}` : nothing}>${control}${scope}</div>
       ${help && open ? html`<div class="help">${help}</div>` : nothing}
       ${f.type === "text" && f.check === "feed" ? html`<af-feed-check .hass=${this.hass} .feed=${v ?? ""}></af-feed-check>` : nothing}
       ${f.type === "entity" && f.check === "airplay" ? html`<af-airplay-pair .hass=${this.hass} .entity=${v ?? ""}></af-airplay-pair>` : nothing}
@@ -613,12 +634,12 @@ export class AfForm extends LitElement {
   static styles = css`
     :host {
       display: block;
-      font-size: 13px;
+      font-size: 14px;
       color: var(--primary-text-color);
     }
     .field {
       display: grid;
-      grid-template-columns: 128px minmax(0, 1fr);
+      grid-template-columns: 136px minmax(0, 1fr);
       gap: 8px 12px;
       align-items: center;
       padding: 8px 0;
@@ -640,7 +661,7 @@ export class AfForm extends LitElement {
     }
     .lbl {
       color: var(--secondary-text-color);
-      font-size: 13px;
+      font-size: 14px;
     }
     .help {
       grid-column: 1 / -1;
@@ -655,15 +676,16 @@ export class AfForm extends LitElement {
       gap: 6px;
     }
     .info {
-      width: 18px;
-      height: 18px;
+      width: 24px;
+      height: 24px;
       flex: none;
       border-radius: 50%;
       border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.35));
       background: none;
       color: var(--secondary-text-color);
-      font: 600 11px/1 Georgia, serif;
-      font-style: italic;
+      font: inherit;
+      font-size: 13px;
+      line-height: 1;
       padding: 0;
       cursor: pointer;
     }
@@ -704,7 +726,48 @@ export class AfForm extends LitElement {
     }
     .scope.own {
       border-color: var(--primary-color);
-      color: var(--primary-color);
+      color: color-mix(in srgb, #ee9a1f 70%, var(--primary-text-color));
+    }
+    /* Ruhiger: „Nur hier anders“ erst beim Überfahren oder Fokus der Zeile; ein eigener Wert trägt einen Punkt in Akzentfarbe */
+    .scope:not(.own) {
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .field:hover .scope,
+    .field:focus-within .scope {
+      opacity: 1;
+    }
+    /* Tastatur: sichtbarer Ring, auch auf hellem Grund */
+    :is(input, select, textarea, button):focus-visible,
+    .switch input:focus-visible + span {
+      outline: 2px solid color-mix(in srgb, #ee9a1f 70%, var(--primary-text-color));
+      outline-offset: 2px;
+    }
+    .field.own > .lbl::after,
+    .scope.own::before {
+      content: "";
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--primary-color);
+      vertical-align: middle;
+    }
+    .field.own > .lbl::after {
+      margin-left: 6px;
+    }
+    .scope.own::before {
+      margin-right: 6px;
+    }
+    /* Touch: kein Überfahren – dezent immer sichtbar */
+    @media (hover: none) {
+      .scope:not(.own) {
+        opacity: 1;
+        border-color: transparent;
+        font-size: 12px;
+        padding: 4px 8px;
+        min-height: 28px;
+      }
     }
     /* „Mehr“: weitere Felder dieses Abschnitts */
     .morebtn {
@@ -803,27 +866,31 @@ export class AfForm extends LitElement {
     .switch {
       position: relative;
       display: inline-block;
-      width: 40px;
-      height: 22px;
+      width: 44px;
+      height: 24px;
     }
     .switch input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
       opacity: 0;
-      width: 0;
-      height: 0;
+      cursor: pointer;
     }
     .switch span {
       position: absolute;
       inset: 0;
-      border-radius: 11px;
-      background: rgba(127, 127, 127, 0.35);
+      border-radius: 12px;
+      background: rgba(127, 127, 127, 0.5);
       transition: background 0.2s;
-      cursor: pointer;
+      pointer-events: none;
     }
     .switch span::before {
       content: "";
       position: absolute;
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       left: 3px;
       top: 3px;
       border-radius: 50%;
@@ -834,7 +901,7 @@ export class AfForm extends LitElement {
       background: var(--primary-color, #03a9f4);
     }
     .switch input:checked + span::before {
-      transform: translateX(18px);
+      transform: translateX(20px);
     }
     .list {
       display: flex;
@@ -851,7 +918,7 @@ export class AfForm extends LitElement {
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
+      font-size: 14px;
       color: var(--secondary-text-color);
       padding: 4px 0;
     }
@@ -878,7 +945,7 @@ export class AfForm extends LitElement {
     }
     .item-title .chev {
       flex: none;
-      width: 10px;
+      width: 14px;
       transition: transform 0.15s;
     }
     .item.open .item-title .chev {
@@ -894,7 +961,6 @@ export class AfForm extends LitElement {
       flex: none;
     }
     .switch.small {
-      transform: scale(0.85);
       margin-right: 4px;
     }
     .tools button,
@@ -906,9 +972,24 @@ export class AfForm extends LitElement {
       background: transparent;
       border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
       border-radius: 6px;
-      padding: 2px 8px;
+      padding: 2px 6px;
+      min-width: 28px;
+      min-height: 28px;
       cursor: pointer;
       margin-left: 4px;
+    }
+    .tools .ic,
+    .chip .ic,
+    .chev .ic {
+      width: 14px;
+      height: 14px;
+      vertical-align: -2px;
+    }
+    .ic.up {
+      transform: rotate(90deg);
+    }
+    .ic.down {
+      transform: rotate(-90deg);
     }
     .tools button:disabled {
       opacity: 0.35;
@@ -932,7 +1013,7 @@ export class AfForm extends LitElement {
     }
     .pick {
       font: inherit;
-      font-size: 13px;
+      font-size: 14px;
       color: var(--primary-text-color);
       background: transparent;
       border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));

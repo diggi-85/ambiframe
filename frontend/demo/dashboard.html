@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beispiel-Dashboard</title>
+<!-- Steht in der Live-Demo dort, wo zu Hause das eigene Dashboard aufgeht (Antippen des Displays) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+  html { color-scheme: light dark; }
+  body { margin: 0; padding: 88px 24px 24px; font: 17px/1.4 system-ui, sans-serif; background: light-dark(#f2f3f5, #111214); color: light-dark(#1b1c1e, #ececee); }
+  main { max-width: 760px; margin: auto; }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 600; }
+  p { margin: 0 0 24px; color: light-dark(#55585e, #a9acb3); }
+  div { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  button { display: flex; justify-content: space-between; align-items: center; min-height: 72px; padding: 0 20px; font: inherit; color: inherit; text-align: left; background: light-dark(#fff, #1d1f22); border: 1px solid light-dark(#dcdee2, #303338); border-radius: 14px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #f0b35b; border-color: #f0b35b; color: #1a1408; }
+  button:focus-visible { outline: 3px solid #b36d0b; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1></h1>
+  <p></p>
+  <div></div>
+</main>
+<script>
+  const en = new URLSearchParams(location.search).get("lang") === "en";
+  document.documentElement.lang = en ? "en" : "de";
+  const $ = (s) => document.querySelector(s);
+  $("h1").textContent = en ? "Your dashboard goes here" : "Hier liegt dein Dashboard";
+  $("p").textContent = en
+    ? "At home, tapping the display opens your own Home Assistant dashboard. Without a touch it returns to the picture by itself."
+    : "Zu Hause öffnet Antippen dein eigenes Home-Assistant-Dashboard. Ohne Berührung geht es von selbst zurück zum Bild.";
+  // Die Schalter wirken auf die Demo: danach stimmt „3 Lichter an“ auf der Seite „Zuhause“
+  const mock = parent.demo?.mock;
+  for (const [id, de, english] of [["light.wohnzimmer", "Wohnzimmer", "Living room"], ["light.kueche", "Küche", "Kitchen"], ["light.flur", "Flur", "Hallway"]]) {
+    const b = document.createElement("button");
+    const name = document.createElement("span");
+    const state = document.createElement("span");
+    name.textContent = en ? english : de;
+    b.append(name, state);
+    const show = (on) => {
+      b.setAttribute("aria-pressed", String(on));
+      state.textContent = on ? (en ? "On" : "An") : en ? "Off" : "Aus";
+    };
+    show(mock?.hass.states[id]?.state === "on");
+    b.addEventListener("click", () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      mock?.set(id, on ? "on" : "off");
+      show(on);
+    });
+    $("div").append(b);
+  }
+</script>
+</body>
+</html>

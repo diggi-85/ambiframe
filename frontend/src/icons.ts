@@ -1,10 +1,10 @@
 // Linien-Icons im Ambiframe-Stil (24er Raster, 1,5 px Strich) und Wetter-Zuordnung
 import { t } from "./i18n";
-import { html, svg, type SVGTemplateResult, type TemplateResult } from "lit";
+import { html, nothing, svg, type SVGTemplateResult, type TemplateResult } from "lit";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 
-const CLOUD = "M7.2 18.5h9.6a3.9 3.9 0 0 0 .5-7.77 5.3 5.3 0 0 0-10.2 1.37A3.2 3.2 0 0 0 7.2 18.5z";
-const CLOUD_HI = "M7.2 14.8h9.6a3.9 3.9 0 0 0 .5-7.77 5.3 5.3 0 0 0-10.2 1.37A3.2 3.2 0 0 0 7.2 14.8z";
+export const CLOUD = "M7.2 18.5h9.6a3.9 3.9 0 0 0 .5-7.77 5.3 5.3 0 0 0-10.2 1.37A3.2 3.2 0 0 0 7.2 18.5z";
+export const CLOUD_HI = "M7.2 14.8h9.6a3.9 3.9 0 0 0 .5-7.77 5.3 5.3 0 0 0-10.2 1.37A3.2 3.2 0 0 0 7.2 14.8z";
 const WASHER = '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M4 7.5h16M7 5.3h.01M9.5 5.3h.01"/><circle cx="12" cy="14" r="4.2"/>';
 
 export const PATHS: Record<string, string> = {
@@ -30,6 +30,7 @@ export const PATHS: Record<string, string> = {
   thermo: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/>',
   drop: '<path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5z"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  pylon: '<path d="M7.5 21.5L11 3h2l3.5 18.5M3.5 7h17M5.5 11h13M4.2 7v1.8M19.8 7v1.8M6.2 11v1.8M17.8 11v1.8M10.2 7l5 7.5M13.8 7l-5 7.5M8.8 14.5h6.4"/>',
   plug: '<path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8h.01"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
@@ -129,8 +130,32 @@ export const weatherLabel = (c?: string): string => (CONDITIONS[c ?? ""] ? t(CON
 
 /** mdi:-Icons der Konfiguration auf eigene Linien-Icons abbilden, sonst HA-Icon verwenden. */
 export const MDI_MAP: Record<string, string> = {
+  // Häufige Symbole aus echten Konfigurationen: gleiche Linienoptik statt gefüllter HA-Symbole
+  "mdi:account-alert": "person",
+  "mdi:account-multiple": "person",
+  "mdi:alert-circle": "warning",
+  "mdi:battery-alert": "battery",
+  "mdi:bell-outline": "bell",
+  "mdi:car-battery": "battery",
+  "mdi:car-door": "car",
+  "mdi:car-door-lock": "lock",
+  "mdi:home-alert": "home",
+  "mdi:party-popper": "sparkle",
+  "mdi:cake-variant": "sparkle",
+  "mdi:printer-3d-nozzle-alert": "printer",
+  "mdi:printer-3d-off": "printer",
+  "mdi:robot-vacuum-alert": "robot",
+  "mdi:sun-wireless-outline": "solar",
+  "mdi:weather-pouring": "pour",
+  "mdi:window-open-variant": "window",
+  "mdi:walk": "motion",
+  "mdi:radiator": "thermo",
+  "mdi:air-humidifier": "drop",
+  "mdi:pine-tree": "leaf",
+  "mdi:beach": "sun",
   // Studio-Bedienung: eigene Zeichnungen, damit sie auch ohne HA-Symbolsatz (Demo) erscheinen
   "mdi:view-carousel-outline": "carousel",
+  "mdi:motion-play-outline": "pulse",
   "mdi:palette-outline": "palette",
   "mdi:bell-ring-outline": "bell",
   "mdi:tablet": "tablet",
@@ -147,6 +172,7 @@ export const MDI_MAP: Record<string, string> = {
   "mdi:undo-variant": "undo",
   "mdi:washing-machine": "washer",
   "mdi:power-plug": "plug",
+  "mdi:transmission-tower": "pylon",
   "mdi:fan": "wind",
   "mdi:thermostat": "thermo",
   "mdi:tumble-dryer": "dryer",
@@ -260,17 +286,45 @@ export const BIN_COLORS: Record<string, string> = {
   rest: "#4a4e54",
   grau: "#4a4e54",
   schwarz: "#2e3135",
+  // englisch, französisch, niederländisch – Farbwörter zuerst, dann das Material
+  brown: "#7a5532",
+  yellow: "#f0c419",
+  jaune: "#f0c419",
+  geel: "#f0c419",
+  blue: "#2f6fb8",
+  bleu: "#2f6fb8",
+  blauw: "#2f6fb8",
+  green: "#3f8f4e",
+  verte: "#3f8f4e",
+  groen: "#3f8f4e",
+  black: "#2e3135",
+  organic: "#7a5532",
+  compost: "#7a5532",
+  food: "#7a5532",
+  gft: "#7a5532",
+  paper: "#2f6fb8",
+  cardboard: "#2f6fb8",
+  carton: "#2f6fb8",
+  karton: "#2f6fb8",
+  recycl: "#f0c419",
+  plasti: "#f0c419",
+  pmd: "#f0c419",
+  verre: "#3f8f4e",
 };
 
 /** Farbe einer Tonne: eigene Farbe, sonst aus dem Namen („Biotonne“ → braun), sonst Restmüll-Grau */
 export const binColor = (name = "", color?: string): string =>
   color ?? BIN_COLORS[Object.keys(BIN_COLORS).find((k) => name.toLowerCase().includes(k)) ?? "rest"];
 
+/** Bewegung der Tonne: am Abend vorher rollt sie an die Straße, am Abholtag klappt nur der Deckel, sonst steht sie */
+export const binAct = (days: number | null | undefined, hour = new Date().getHours()) => (days === 1 && hour >= 15 ? "sc-open-lid sc-roll" : days === 0 || days === 1 ? "sc-open-lid" : "");
+
 /** Gezeichnete Mülltonne (Deckel, Griff, Räder) – „Gelber Sack“ o. ä. wird ein zugebundener Sack */
-export const binIcon = (name = "", color?: string): SVGTemplateResult => {
+export const binIcon = (name = "", color?: string, act: "" | "sc-open-lid" | "sc-open-lid sc-roll" = ""): SVGTemplateResult => {
   const c = binColor(name, color);
+  const curb = act.includes("roll") ? svg`<path class="sc-curb" d="M-2 23.6h28"/>` : nothing;
   if (/sack|beutel/i.test(name))
-    return svg`<svg class="binic" viewBox="0 0 24 24" aria-hidden="true">
+    return svg`<svg class="binic sc ${act}" style="filter:var(--af-bin-filter,none)" viewBox="0 0 24 24" aria-hidden="true">${curb}<g class="sc-bin">
       <path d="M8.4 8.2C5.6 10.6 4.6 15.4 5.6 19.2c.5 1.8 2.6 2.6 6.4 2.6s5.9-.8 6.4-2.6c1-3.8 0-8.6-2.8-11z" fill=${c} fill-opacity=".9"/>
       <path d="M8.4 8.2C5.6 10.6 4.6 15.4 5.6 19.2c.5 1.8 2.6 2.6 6.4 2.6s5.9-.8 6.4-2.6c1-3.8 0-8.6-2.8-11z" fill="none" stroke="#000" stroke-opacity=".28" stroke-width=".8"/>
       <path d="M9.2 12.5c.6 2.6.4 5.2-.4 7.5M14.4 11.8c-.3 2.8.1 5.6 1 8" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".8" stroke-linecap="round"/>
@@ -279,16 +333,16 @@ export const binIcon = (name = "", color?: string): SVGTemplateResult => {
       <path d="M8.4 8.2h7.2" stroke="#000" stroke-opacity=".3" stroke-width=".8"/>
       <path d="M12 6.6 9.4 3.4M12 6.6l2.8-3" fill="none" stroke=${c} stroke-width="1.6" stroke-linecap="round"/>
       <circle cx="12" cy="6.4" r="1.1" fill=${c}/><circle cx="12" cy="6.4" r="1.1" fill="#000" fill-opacity=".25"/>
-    </svg>`;
-  return svg`<svg class="binic" viewBox="0 0 24 24" aria-hidden="true">
-    <rect x="6" y="2.2" width="12" height="1.6" rx=".8" fill="#2a2c30"/>
+    </g></svg>`;
+  return svg`<svg class="binic sc ${act}" style="filter:var(--af-bin-filter,none)" viewBox="0 0 24 24" aria-hidden="true">${curb}<g class="sc-bin">
     <path d="M5.4 6.6h13.2l-1.3 13.2a1.2 1.2 0 0 1-1.2 1.1H7.9a1.2 1.2 0 0 1-1.2-1.1z" fill=${c}/>
     <path d="M6.2 6.6h2.2l.9 14.3H7.9a1.2 1.2 0 0 1-1.2-1.1z" fill="#fff" fill-opacity=".18"/>
     <path d="M10 9.4v8.6M14 9.4v8.6" stroke="#000" stroke-opacity=".2" stroke-width="1.1" stroke-linecap="round"/>
+    <g class="sc-lid"><rect x="6" y="2.2" width="12" height="1.6" rx=".8" fill="#2a2c30"/>
     <rect x="3.8" y="3.6" width="16.4" height="3.4" rx="1.1" fill=${c}/>
     <rect x="3.8" y="3.6" width="16.4" height="3.4" rx="1.1" fill="#000" fill-opacity=".22"/>
-    <rect x="4.6" y="4.2" width="14.8" height=".8" rx=".4" fill="#fff" fill-opacity=".22"/>
+    <rect x="4.6" y="4.2" width="14.8" height=".8" rx=".4" fill="#fff" fill-opacity=".22"/></g>
     <circle cx="8" cy="21" r="2" fill="#26282b"/><circle cx="8" cy="21" r=".7" fill="#6b6f75"/>
     <circle cx="16" cy="21" r="2" fill="#26282b"/><circle cx="16" cy="21" r=".7" fill="#6b6f75"/>
-  </svg>`;
+  </g></svg>`;
 };

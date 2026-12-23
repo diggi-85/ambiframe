@@ -100,7 +100,7 @@ class AfDaily extends AfWidget {
         font-size: calc(120px * var(--af-fs, 1));
         line-height: 0.6;
         height: calc(56px * var(--af-fs, 1));
-        color: var(--af-accent);
+        color: var(--af-accent-text);
         opacity: 0.55;
       }
       .q {

@@ -101,6 +101,15 @@ for suffix, fg, dot, muted in (("", INK, AMBER_ON_LIGHT, MUTED_ON_LIGHT), ("-lig
         w, h, b = lockup(fg, dot, muted, lang)
         write(f"logo-claim-{lang}{suffix}.svg", svg(w, h, b))
 
+# README-Titel: eigene dunkle Karte, lesbar auf hellem und dunklem Grund – <picture> mit prefers-color-scheme
+# folgt dem System, nicht der Seite (HACS, GitHub-App, Vorschauen zeigen sonst helle Schrift auf Weiß)
+for lang in CLAIMS:
+    w, h, b = lockup(PAPER, AMBER, MUTED_ON_DARK, lang)
+    px, py = 64, 48
+    card = (f'<rect width="{w + 2 * px}" height="{h + 2 * py}" rx="32" fill="{INK}"/>'
+            f'<g transform="translate({px} {py})">{b}</g>')
+    write(f"logo-claim-{lang}-card.svg", svg(w + 2 * px, h + 2 * py, card))
+
 # Bilder auf dunklem Grund: Titelbild und GitHub-Vorschau 1280×640
 for name, (W, H, k) in {"banner": (1376, 768, 1.6), "social": (1280, 640, 1.7)}.items():
     w, h, b = lockup(PAPER, AMBER, MUTED_ON_DARK, "en")

@@ -11,6 +11,12 @@ export const fmt = (n: unknown, digits = 1): string => {
     : "–";
 };
 
+/** Zahl mit Einheit – ohne Wert nur „–“, nie „– °“ */
+export const fmtUnit = (n: unknown, digits: number, unit: string): string => {
+  const s = fmt(n, digits);
+  return s === "–" ? s : `${s}${unit}`;
+};
+
 export const fmtTime = (d: Date): string => d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 export const fmtDate = (d: Date, style: "long" | "short" = "long"): string =>
   style === "long"
