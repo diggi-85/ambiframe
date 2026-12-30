@@ -1,4 +1,4 @@
-"""Update ohne Neuanfang: Was 1.2.0 gespeichert hat, kommt in der aktuellen Fassung Wert für Wert wieder heraus."""
+"""Update ohne Neuanfang: Was 1.2.0 und 1.3.0 gespeichert haben, kommt in der aktuellen Fassung Wert für Wert wieder heraus."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ambiframe.const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 
-# Von 1.2.0 selbst geprüft und so gespeichert (examples/beispiel.yaml)
-OLD = json.loads((Path(__file__).parent / "fixtures" / "config-1.2.0.json").read_text(encoding="utf-8"))
+# Von der alten Fassung selbst geprüft und so gespeichert (examples/beispiel.yaml)
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def lost(old: Any, new: Any, path: str = "") -> list[str]:
@@ -24,8 +25,10 @@ def lost(old: Any, new: Any, path: str = "") -> list[str]:
     return [] if old == new else [path]
 
 
-async def test_stored_config_from_1_2_0_survives_the_update(hass: HomeAssistant, hass_storage: dict[str, Any], hass_ws_client: Any) -> None:
-    hass_storage[STORAGE_KEY] = {"version": STORAGE_VERSION, "minor_version": 1, "key": STORAGE_KEY, "data": OLD}
+@pytest.mark.parametrize("version", ["1.2.0", "1.3.0"])
+async def test_stored_config_survives_the_update(version: str, hass: HomeAssistant, hass_storage: dict[str, Any], hass_ws_client: Any) -> None:
+    old = json.loads((FIXTURES / f"config-{version}.json").read_text(encoding="utf-8"))
+    hass_storage[STORAGE_KEY] = {"version": STORAGE_VERSION, "minor_version": 1, "key": STORAGE_KEY, "data": old}
     entry = MockConfigEntry(domain=DOMAIN)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -33,9 +36,9 @@ async def test_stored_config_from_1_2_0_survives_the_update(hass: HomeAssistant,
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "ambiframe/config"})
     loaded = (await client.receive_json())["result"]
-    assert lost(OLD, loaded) == []
+    assert lost(old, loaded) == []
     # einmal unverändert speichern (Studio) darf ebenfalls nichts verlieren
     await client.send_json_auto_id({"type": "ambiframe/config/save", "config": loaded})
     assert (await client.receive_json())["success"]
     await client.send_json_auto_id({"type": "ambiframe/config"})
-    assert lost(OLD, (await client.receive_json())["result"]) == []
+    assert lost(old, (await client.receive_json())["result"]) == []

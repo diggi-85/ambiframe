@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Frontend bauen und Ambiframe auf den Home-Assistant-Server kopieren (Samba-Freigabe „config“ muss gemountet sein).
-# Danach: nur Frontend geändert → Browser neu laden; Python geändert → HA neu starten.
+# Danach: nur Frontend geändert → Integration Ambiframe neu laden; Python geändert → HA neu starten.
+# Vorher wechseln die Displays nicht auf die neue Version – also nicht darauf warten.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

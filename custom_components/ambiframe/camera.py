@@ -14,7 +14,7 @@ from . import AmbiframeConfigEntry
 from .const import SIGNAL_CONFIG_UPDATED
 from .entity import display_device
 from .store import AmbiframeStore
-from .stream import stream_config, stream_resolutions
+from .stream import DEFAULT_INTERVAL, stream_config, stream_resolutions
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AmbiframeConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
@@ -59,7 +59,7 @@ class StreamCamera(Camera):
         self._attr_unique_id = f"{display['id']}_stream{suffix}"
         self._attr_translation_key = f"stream{suffix}"
         self._attr_device_info = display_device(display)
-        self._attr_frame_interval = float(stream_config(display).get("interval", 2))
+        self._attr_frame_interval = float(stream_config(display).get("interval", DEFAULT_INTERVAL))
 
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
         return await self.store.streams.source(self.display_id, self.resolution).async_frame()

@@ -1,6 +1,6 @@
 // Vorschaubild eines Stils: eine kleine Wetterseite mit Schrift, Karten und Farben des Stils – im Studio und im Assistenten
 import { css, html, nothing, svg } from "lit";
-import { COMPOSITION, THEME_DEFS, seasonTheme } from "../styles";
+import { COMPOSITION, THEME_DEFS, seasonTheme, tint, type ColorSource, type Tokens } from "../styles";
 import type { PageConfig } from "../types";
 import { seasonArt } from "../widgets/season-art";
 
@@ -9,8 +9,8 @@ export const RECOMMENDED = "Empfohlen";
 export const BEST_READ = "klartext";
 /** Die ersten sechs stehen auch im Einrichtungsassistenten vorn */
 const THEME_GROUPS: [string, string[]][] = [
-  [RECOMMENDED, ["signature", "klartext", "glass", "editorial", "daheim", "bauhaus", "ruhig", "klar", "wohnapp", "rams", "saisonal"]],
-  ["Ruhig", ["galerie", "lobby", "japandi", "landhaus", "softui", "boho", "nachtwache"]],
+  [RECOMMENDED, ["signature", "klartext", "glass", "editorial", "daheim", "bauhaus", "farbfeld", "papierschnitt", "sternkarte", "ruhig", "wohnapp", "saisonal"]],
+  ["Ruhig", ["klar", "rams", "galerie", "lobby", "japandi", "landhaus", "softui", "boho", "nachtwache"]],
   ["Kräftig", ["liquid", "aurora", "cockpit", "axel", "swiss", "leitsystem"]],
   ["Verspielt", ["verspielt", "bilderbuch"]],
   ["Retro", ["pixel", "arcade", "fallblatt", "roehre", "terminal", "artdeco"]],
@@ -26,11 +26,13 @@ export const themeGroups = (filter: "" | "tiles" | "plain" = ""): [string, strin
     .filter(([, ids]) => ids.length);
 };
 
-export const styleThumb = (id: string, mode: "light" | "dark") => {
+/** src: Farben, in denen sich der Stil zeigt (Palette, Cover …) */
+export const styleThumb = (id: string, mode: "light" | "dark", src: ColorSource = {}) => {
   // „Jahreszeiten“ zeigt die Farben von heute
   const def = THEME_DEFS.find((x) => x.id === (id === "saisonal" ? seasonTheme(new Date()) : id)) ?? THEME_DEFS[0];
-  const c = def[mode];
-  const s = def.shared;
+  const dyed = tint(def.id, mode, src);
+  const c: Tokens = { ...def[mode], ...(src.set?.ink ? { ink: src.set.ink } : {}), ...dyed };
+  const s: Tokens = { ...def.shared, ...dyed };
   const vars: Record<string, string | undefined> = {
     "--af-bg": c.bg,
     "--af-ink": c.ink,
@@ -45,6 +47,11 @@ export const styleThumb = (id: string, mode: "light" | "dark") => {
     "--w": s["clock-weight"] ?? "400",
     "--mute": c["ink-3"],
     "--flap": s["flap-bg"],
+    "--f1": c["field-3"],
+    "--f2": c["field-2"],
+    "--f3": c["field-4"],
+    "--p2": c["paper-2"],
+    "--p3": c["paper-3"],
     "--well": c["well-dark"] && `inset 4px 4px 8px ${c["well-dark"]}, inset -4px -4px 8px ${c["well-light"]}`,
   };
   return html`<span class="sthumb ${COMPOSITION[id] ?? ""}" aria-hidden="true" style=${Object.entries(vars).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}:${v}`).join(";")}>
@@ -202,7 +209,7 @@ export const styleThumbCss = css`
     justify-content: space-between;
   }
   .sthumb.bento .a {
-    background: var(--af-accent);
+    background: linear-gradient(155deg, color-mix(in srgb, var(--af-accent) 79%, #0a1440), color-mix(in srgb, var(--af-accent) 62%, #0a1440));
     color: #fff;
   }
   .sthumb.bento i {
@@ -234,7 +241,11 @@ export const styleThumbCss = css`
   }
   .sthumb .season {
     width: 100%;
+    stroke-width: 0.6;
     overflow: visible;
+  }
+  .sthumb .season * {
+    vector-effect: non-scaling-stroke;
   }
   .sthumb.half {
     grid-template: 1fr / 1.1fr 1fr;
@@ -312,11 +323,54 @@ export const styleThumbCss = css`
     font-size: 26px;
   }
   .sthumb.enso .a {
-    border: 3px solid var(--af-ink);
+    border: 2px solid var(--af-ink);
     border-radius: 50%;
   }
   .sthumb.enso b {
     font-size: 21px;
+  }
+  .sthumb.field {
+    gap: 0;
+    padding: 0;
+  }
+  .sthumb.field > span {
+    padding: 9px;
+    background: var(--f1);
+  }
+  /* das Studio hat selbst eine Klasse „field“ mit grauer Schrift */
+  .sthumb.field b {
+    color: var(--af-ink);
+  }
+  .sthumb.field > .b {
+    background: var(--f2);
+  }
+  .sthumb.field > .b:last-of-type {
+    background: var(--f3);
+  }
+  .sthumb:is(.paper, .chart) .a {
+    justify-self: center;
+    align-self: center;
+    align-content: center;
+    justify-items: center;
+    aspect-ratio: 1;
+    padding: 0;
+    height: min(100%, 74px);
+    border-radius: 50%;
+  }
+  .sthumb:is(.paper, .chart) .a > :is(i, u) {
+    display: none;
+  }
+  .sthumb:is(.paper, .chart) b {
+    font-size: 21px;
+  }
+  .sthumb.paper .a {
+    background: var(--p3);
+    box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.4), inset 0 0 0 5px var(--p2);
+  }
+  .sthumb.chart .a {
+    border: 1px solid var(--af-accent);
+    outline: 2px dotted var(--mute);
+    outline-offset: 2px;
   }
   .sthumb.arch .a {
     border-radius: 99px 99px 4px 4px;
@@ -329,13 +383,13 @@ export const styleThumbCss = css`
   }
   .sthumb.cut .a {
     border: var(--cb);
-    border-width: 2px;
+    border-width: 1px;
     border-radius: 56% 44% 48% 52% / 50% 56% 44% 50%;
     background: var(--af-accent);
     color: var(--card);
   }
   .sthumb.frame .a {
-    border: 3px solid var(--af-ink);
+    border: 1.5px solid color-mix(in srgb, var(--af-ink) 72%, transparent);
     outline: 1px solid var(--mute);
     outline-offset: -9px;
   }
@@ -363,12 +417,12 @@ export const styleThumbCss = css`
     border-radius: 0;
   }
   .sthumb.dial .a {
-    border: 2px dotted var(--af-ink);
+    border: 1px dotted var(--af-ink);
     border-bottom: 0;
     border-radius: 60px 60px 0 0;
   }
   .sthumb.neon .b {
-    border: 2px solid var(--af-accent);
+    border: 1px solid var(--af-accent);
     border-radius: 6px;
   }
   .sthumb.lens .b {
@@ -432,7 +486,7 @@ export const styleThumbCss = css`
     order: -1;
     background: none;
     border: 0;
-    border-bottom: 3px solid var(--af-ink);
+    border-bottom: 1px solid var(--af-ink);
     border-radius: 0;
   }
   .sthumb.mast .b {
@@ -467,10 +521,10 @@ export const styleThumbCss = css`
     height: 7px;
   }
   .sthumb.term .a {
-    border-top: 7px double var(--af-ink);
+    border-top: 7px solid color-mix(in srgb, var(--af-ink) 12%, transparent);
   }
   .sthumb.device .a {
-    background: radial-gradient(circle, var(--af-ink) 0 1.1px, transparent 1.5px) 0 0 / 6px 6px, var(--card);
+    background: radial-gradient(circle, color-mix(in srgb, var(--af-ink) 50%, transparent) 0 0.7px, transparent 1.1px) 0 0 / 4px 4px, var(--card);
     background-clip: content-box, border-box;
     background-origin: content-box, border-box;
     padding: 12px 10px 12px 58%;

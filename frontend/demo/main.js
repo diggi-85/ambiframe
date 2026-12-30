@@ -50,7 +50,7 @@ await mock.hass.connection.subscribeMessage((m) => (el.config = current = m.conf
 $("stage").append(el);
 // Im Studio als verbunden melden, damit „Jetzt auf … zeigen“ auch in der Demo geht
 const me = { display_id: config.displays[0].id, client_id: "demo", name: "Demo", version: "dev" };
-await mock.hass.connection.subscribeMessage((m) => m.command === "test" && el.testEvent(m.event), { type: "ambiframe/display/connect", ...me });
+await mock.hass.connection.subscribeMessage((m) => (m.command === "test" ? el.testEvent(m.event) : m.command === "photo" ? el.photoHidden(m.id, m.hidden) : m.command === "show_page" && el.showPage(m.page, m.voice)), { type: "ambiframe/display/connect", ...me });
 await mock.hass.callWS({ type: "ambiframe/display/report", ...me, page: config.displays[0].playlist[0].page, hidden: false });
 
 /* ───────── Leiste ───────── */
@@ -82,7 +82,7 @@ const clear = () => {
   if (el.alarm) el.closeAlarm();
   if (el.pip) el.closePip();
   if (el.notice) el.closeNotice();
-  if (el.media) el.closeMedia();
+  if (el.media) el.music.close();
 };
 
 /* ───────── Ein Tag in 30 Sekunden ───────── */

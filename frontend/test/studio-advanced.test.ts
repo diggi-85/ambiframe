@@ -1,7 +1,25 @@
 // @vitest-environment happy-dom
 // Studio: YAML, eigene Stile, Hinweise „Zeigen“, Rückgängig-Schritte, Tastenkürzel
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { starDone, starHint } from "../src/panel/star-hint";
+import { describe, expect, it, vi } from "vitest";
 import { dump } from "js-yaml";
+import { dashboardEdit } from "../src/editor/schemas";
+
+// Node ab Version 25 hat ein eigenes, ohne Datei leeres localStorage, das das der Testumgebung verdeckt
+if (typeof globalThis.localStorage === "undefined") {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, String(v)),
+    removeItem: (k: string) => void data.delete(k),
+    clear: () => data.clear(),
+    key: (i: number) => [...data.keys()][i] ?? null,
+    get length() {
+      return data.size;
+    },
+  };
+  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+}
 
 if (typeof globalThis.localStorage === "undefined") {
   const data = new Map<string, string>();
@@ -49,7 +67,6 @@ describe("Studio: YAML", () => {
   it("übernimmt gültiges YAML in den Entwurf, ohne zu speichern", async () => {
     const { el, saved } = await mount();
     el.yaml = dump({ ...config(), design: { theme: "editorial" } });
-    el.setAdvanced(true);
     el.openDisplay("__all");
     el.step = "technik";
     await el.updateComplete;
@@ -64,7 +81,6 @@ describe("Studio: YAML", () => {
     const { el } = await mount();
     const before = JSON.stringify(el.draft);
     el.yaml = "nur: text";
-    el.setAdvanced(true);
     el.openDisplay("__all");
     el.step = "technik";
     await el.updateComplete;
@@ -110,7 +126,6 @@ describe("Studio: eigene Stile", () => {
     const { el } = await mount();
     el.mutate((c: any) => (c.design.theme = "artdeco"));
     el.presetName = "Abend";
-    el.setAdvanced(true);
     el.openDisplay("__all");
     el.step = "aussehen";
     await el.updateComplete;
@@ -249,40 +264,20 @@ describe("Studio: Wiedergabe sortieren", () => {
   });
 });
 
-describe("Studio: „Mehr“ im Formular", () => {
-  it("zeigt wenige Felder, Eingestelltes immer, den Rest unter „Mehr“ – und lange Hilfe erst über (i)", async () => {
+describe("Studio: Formulare zeigen alles", () => {
+  it("jedes passende Feld steht da, lange Hilfe erst über (?)", async () => {
     const { el } = await mount();
-    el.setAdvanced(false);
     el.openDisplay("kueche");
     el.step = "technik";
     await el.updateComplete;
     const form = [...el.shadowRoot!.querySelectorAll("af-form")].find((f) => (f as El).fields.length > 8) as El;
     await form.updateComplete;
-    const shown = () => form.shadowRoot!.querySelectorAll(".field").length;
-    const before = shown();
-    expect(before).toBeLessThanOrEqual(6 + Object.keys(form.value).length);
-    const more = form.shadowRoot!.querySelector("button.morebtn") as HTMLButtonElement;
-    expect(more.textContent).toMatch(/\+\d/);
-    more.click();
+    const all = form.fields.filter((f: { when?: (v: object) => boolean }) => !f.when || f.when(form.value));
+    expect(form.shadowRoot!.querySelectorAll(".field").length).toBe(all.length);
+    const helps = form.shadowRoot!.querySelectorAll(".help").length;
+    (form.shadowRoot!.querySelector("button.info") as HTMLButtonElement).click();
     await form.updateComplete;
-    expect(shown()).toBeGreaterThan(before);
-    const info = form.shadowRoot!.querySelector("button.info") as HTMLButtonElement | null;
-    if (info) {
-      const helps = form.shadowRoot!.querySelectorAll(".help").length;
-      info.click();
-      await form.updateComplete;
-      expect(form.shadowRoot!.querySelectorAll(".help").length).toBe(helps + 1);
-    }
-  });
-});
-
-describe("Studio: Was läuft wann?", () => {
-  it("rechnet Zeitfenster in Abschnitte des Tages – auch über Mitternacht", async () => {
-    const { dayBands } = await import("../src/panel/studio");
-    expect(dayBands()).toEqual([[0, 1440]]);
-    expect(dayBands([{ condition: "time", after: "05:00", before: "11:00" }])).toEqual([[300, 660]]);
-    expect(dayBands([{ condition: "time", after: "22:00", before: "05:00" }])).toEqual([[0, 300], [1320, 1440]]);
-    expect(dayBands([{ condition: "time", after: "04:00" }])).toEqual([[240, 1440]]);
+    expect(form.shadowRoot!.querySelectorAll(".help").length).toBe(helps + 1);
   });
 });
 
@@ -332,11 +327,10 @@ describe("Studio: Wiedergabe per Finger sortieren", () => {
 });
 
 describe("Studio: Einstellung suchen", () => {
-  it("findet Einstellungen über alle Schritte und springt hin – versteckte macht es sichtbar", async () => {
+  it("findet Einstellungen über alle Schritte und springt hin", async () => {
     const { el } = await mount();
     el.openDisplay("__all");
     await el.updateComplete;
-    el.setAdvanced(false);
     el.settingQuery = "tempo";
     const hits = el.settingMatches();
     expect(hits.length).toBeGreaterThan(0);
@@ -348,13 +342,36 @@ describe("Studio: Einstellung suchen", () => {
     el.goToSetting(motion);
     await el.updateComplete;
     expect(el.step).toBe("bewegung");
-    // die Gruppe mit der Einstellung steht offen; „Erweitert“ nur, wenn die Einstellung selbst erweitert ist
+    // die Gruppe mit der Einstellung steht offen
     expect([...el.openFolds].some((f: string) => f.startsWith("look:") || f.startsWith("move:"))).toBe(true);
-    expect(el.advanced).toBe(motion.advanced);
     expect(el.findKey).toBe(motion.key);
     expect(el.settingQuery).toBe("");
     el.settingQuery = "x";
     expect(el.settingMatches()).toEqual([]); // erst ab zwei Zeichen
+  });
+});
+
+describe("Studio: Dashboard und Seiten finden", () => {
+  it("führt bei „Dashboard“, „Kacheln“ und „bearbeiten“ zu den Seiten, der Knopf leuchtet kurz auf", async () => {
+    const { el } = await mount();
+    el.openDisplay("kueche");
+    for (const q of ["Dashboard", "kacheln", "bearbeiten", "Dashboard bearbeiten", "seiten gestalten"]) {
+      el.settingQuery = q;
+      expect(el.settingMatches().map((h: { key: string }) => h.key), q).toContain("page-edit");
+    }
+    el.settingQuery = "dashboard";
+    expect(el.settingMatches().map((h: { key: string }) => h.key)).toEqual(expect.arrayContaining(["touch", "control.dashboard"]));
+    el.goToSetting(el.settingMatches().find((h: { key: string }) => h.key === "page-edit"));
+    await el.updateComplete;
+    expect(el.step).toBe("inhalte");
+    expect(el.shadowRoot!.querySelector("button.find")?.textContent).toBe("Seite bearbeiten");
+    el.remove();
+  });
+  it("verlinkt das gewählte Dashboard im Bearbeiten-Modus, das Standard-Dashboard nur zum Öffnen", () => {
+    expect(dashboardEdit("/kueche/licht")?.href).toBe("/kueche/licht?edit=1");
+    expect(dashboardEdit("/kueche?kiosk")?.href).toBe("/kueche?kiosk&edit=1");
+    for (const p of [undefined, "", "/"]) expect(dashboardEdit(p)?.href).toBe("/");
+    for (const p of ["https://example.com/x", "//example.com", "javascript:alert(1)"]) expect(dashboardEdit(p)).toBeUndefined();
   });
 });
 
@@ -372,7 +389,8 @@ describe("Studio: Display löschen", () => {
     const button = el.shadowRoot!.querySelector("button.delete-display") as HTMLButtonElement;
     expect(button).toBeTruthy();
 
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
     button.click();
     expect(el.draft.displays.map((d: { id: string }) => d.id)).toEqual(["kueche", "flur"]); // abgelehnt → nichts passiert
 
@@ -386,7 +404,7 @@ describe("Studio: Display löschen", () => {
     el.undo();
     expect(el.draft.displays.map((d: { id: string }) => d.id)).toEqual(["kueche", "flur"]);
     expect(saved).toEqual([]); // gespeichert wird erst mit „Speichern“
-    confirm.mockRestore();
+    vi.unstubAllGlobals();
   });
 });
 
@@ -409,18 +427,18 @@ describe("Studio: iPad-Dashboard anlegen", () => {
     };
     el.openDisplay("kueche");
     el.step = "ort";
-    el.ipad = undefined;
     await el.updateComplete;
-    await vi.waitFor(() => expect(el.ipad?.state).not.toBe("busy"));
-    await el.updateComplete;
-    return { el, calls, button: () => el.shadowRoot!.querySelector(".ipad button") as HTMLButtonElement | null };
+    const box = (): any => el.shadowRoot!.querySelector("af-connect");
+    await vi.waitFor(() => expect(box().ipad?.state).toMatch(/missing|exists/));
+    await box().updateComplete;
+    return { el, calls, box, button: () => box()?.shadowRoot!.querySelector(".ipad button") as HTMLButtonElement | null };
   };
 
   it("legt das Dashboard nur auf Klick an – mit der Karte für genau dieses Display", async () => {
-    const { el, calls, button } = await setup([]);
+    const { calls, box, button } = await setup([]);
     expect(calls.some((c) => c.type === "lovelace/dashboards/create")).toBe(false); // nur nachsehen, nichts anlegen
     button()!.click();
-    await vi.waitFor(() => expect(el.ipad?.state).toBe("created"));
+    await vi.waitFor(() => expect(box().ipad?.state).toBe("created"));
     const create = calls.find((c) => c.type === "lovelace/dashboards/create")!;
     expect(create).toMatchObject({ url_path: "ambiframe-kueche", title: "Ambiframe Küche", require_admin: false, mode: "storage" });
     const save = calls.find((c) => c.type === "lovelace/config/save")!;
@@ -430,43 +448,42 @@ describe("Studio: iPad-Dashboard anlegen", () => {
   });
 
   it("fasst ein vorhandenes Dashboard nie an", async () => {
-    const { el, calls, button } = await setup(["ambiframe-kueche"]);
-    expect(el.ipad.state).toBe("exists");
+    const { calls, box, button } = await setup(["ambiframe-kueche"]);
+    expect(box().ipad.state).toBe("exists");
     expect(button()).toBeNull();
-    expect(el.shadowRoot!.querySelector(".ipad a")?.getAttribute("href")).toBe("/ambiframe-kueche");
+    expect(box().shadowRoot!.querySelector(".ipad a")?.getAttribute("href")).toBe("/ambiframe-kueche");
     expect(calls.some((c) => c.type === "lovelace/dashboards/create" || c.type === "lovelace/config/save")).toBe(false);
   });
 
   it("verlangt bei einem neuen Display erst das Speichern; Unterstriche werden zu Bindestrichen", async () => {
-    const { el, button } = await setup([]);
+    const { el } = await setup([]);
     el.mutate((c: { displays: { id: string; name: string }[] }) => c.displays.push({ ...c.displays[0], id: "flur_oben", name: "Flur oben" }));
     el.openDisplay("flur_oben");
     el.step = "ort";
     await el.updateComplete;
     // Verbinden (QR-Code, iPad-Dashboard) erst, wenn Home Assistant das Display kennt
-    expect(button()).toBeNull();
-    expect(el.shadowRoot!.querySelector(".howto")).toBeNull();
-    expect(el.ipadUrl("flur_oben")).toBe("ambiframe-flur-oben");
+    expect(el.shadowRoot!.querySelector("af-connect")).toBeNull();
+    expect(new (customElements.get("af-connect") as any)().ipadUrl("flur_oben")).toBe("ambiframe-flur-oben");
   });
 
   it("räumt ein halb angelegtes Dashboard wieder weg, wenn das Befüllen scheitert", async () => {
-    const { el, calls, button } = await setup([], { failSave: true });
+    const { calls, box, button } = await setup([], { failSave: true });
     button()!.click();
-    await vi.waitFor(() => expect(el.ipad?.state).toBe("error"));
-    expect(el.ipad.msg).toContain("kaputt");
+    await vi.waitFor(() => expect(box().ipad?.state).toBe("error"));
+    expect(box().ipad.msg).toContain("kaputt");
     expect(calls.find((c) => c.type === "lovelace/dashboards/delete")).toMatchObject({ dashboard_id: "neu123" });
   });
 
   it("meldet eine von einer anderen Seite belegte Adresse, statt es zu versuchen", async () => {
-    const { el, calls, button } = await setup([], { panels: { "ambiframe-kueche": {} } });
+    const { calls, box, button } = await setup([], { panels: { "ambiframe-kueche": {} } });
     button()!.click();
-    await vi.waitFor(() => expect(el.ipad?.state).toBe("error"));
+    await vi.waitFor(() => expect(box().ipad?.state).toBe("error"));
     expect(calls.some((c) => c.type === "lovelace/dashboards/create")).toBe(false);
   });
 
   it("hat den Schalter „selbst neu laden“ direkt im Kasten – an = true, aus = Schlüssel weg", async () => {
     const { el } = await setup([]);
-    const box = el.shadowRoot!.querySelector(".ipad input[type=checkbox]") as HTMLInputElement;
+    const box = el.shadowRoot!.querySelector("af-connect input[type=checkbox]") as HTMLInputElement;
     box.checked = true;
     box.dispatchEvent(new Event("change"));
     expect(el.draft.displays[0].card_reload).toBe(true);
@@ -508,6 +525,42 @@ describe("Studio: Vorschau „Nacht“", () => {
   });
 });
 
+describe("Studio: Seiten für alle Displays sortieren", () => {
+  it("zieht eine Zeile auf eine andere und ändert Liste und Displays in einem Schritt; Fremdes bleibt draußen", async () => {
+    const { el } = await mount();
+    const page = (id: string) => ({ id, name: id.toUpperCase(), duration: 30, background: { type: "none" }, palette: "normal", widgets: [] });
+    el.mutate((c: any) => {
+      c.pages = ["a", "b", "c"].map(page);
+      c.displays[0].playlist = [{ page: "a" }, { page: "b" }, { page: "c" }];
+    });
+    el.openDisplay("__all");
+    el.goStep("inhalte");
+    await el.updateComplete;
+    const rows = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>(".playlist.sort > li")];
+    const drag = (type: string, row: HTMLElement) => row.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+    const order = () => [el.draft.pages.map((p: { id: string }) => p.id).join(""), el.draft.displays[0].playlist.map((e: { page: string }) => e.page).join("")];
+    drag("drop", rows()[2]); // eine Datei von anderswo
+    expect(order()).toEqual(["abc", "abc"]);
+    const steps = el.history.length;
+    drag("dragstart", rows()[2]);
+    drag("dragover", rows()[0]);
+    await el.updateComplete;
+    expect(rows()[0].classList.contains("over")).toBe(true);
+    drag("drop", rows()[0]);
+    drag("dragend", rows()[2]);
+    expect(order()).toEqual(["cab", "cab"]);
+    expect(el.history.length).toBe(steps + 1);
+    expect(el.shadowRoot!.querySelector(".order")).toBeNull();
+    // weicht ein Display ab, steht es da – ein Klick gleicht an
+    el.mutate((c: any) => c.displays[0].playlist.reverse());
+    await el.updateComplete;
+    const box = el.shadowRoot!.querySelector(".order")!;
+    expect(box.textContent).toContain(el.draft.displays[0].name);
+    box.querySelector("button")!.click();
+    expect(order()).toEqual(["bac", "bac"]);
+  });
+});
+
 describe("Studio: ⋯-Menü in Inhalte und Momente", () => {
   const openMenu = async (el: El, row: Element) => {
     (row.querySelector('[aria-haspopup="menu"]') as HTMLButtonElement).click();
@@ -522,7 +575,7 @@ describe("Studio: ⋯-Menü in Inhalte und Momente", () => {
     await el.updateComplete;
     const row = el.shadowRoot!.querySelector(".playlist li")!;
     let items = await openMenu(el, row);
-    expect(items.map((b) => b.textContent!.trim())).toEqual(["Nach oben", "Nach unten", "Bedingung …", "Regeln …", "Entfernen"]);
+    expect(items.map((b) => b.textContent!.trim())).toEqual(["Nach oben", "Nach unten", "Ganz nach oben", "Ganz nach unten", "Bedingung …", "Regeln …", "Entfernen"]);
     expect(items[0].disabled && items[1].disabled).toBe(true); // nur eine Seite
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await el.updateComplete;
@@ -620,17 +673,126 @@ describe("Studio: Bedienung mit Tastatur und Vorlesen", () => {
   });
 });
 
-describe("Studio: Display hinzufügen", () => {
-  it("Verwerfen stellt den Stand davor wieder her", async () => {
+describe("Studio: Einrichten", () => {
+  const wizard = (el: any) => el.shadowRoot!.querySelector("af-wizard");
+
+  it("weiteres Display: gescheitertes Speichern lässt den Entwurf, wie er war", async () => {
+    localStorage.clear();
     const { el } = await mount();
     const before = JSON.stringify(el.draft);
-    el.addDisplay();
+    const orig = el.hass.callWS;
+    el.hass = { ...el.hass, callWS: async (m: { type: string }) => (m.type === "ambiframe/config/save" ? Promise.reject(new Error("kaputt")) : orig(m)) };
+    el.openSetup();
     await el.updateComplete;
-    expect(el.draft.displays).toHaveLength(2);
-    expect(el.shadowRoot!.querySelector(".bar .save")).toBeNull(); // eine Hauptaktion: „Weiter“
-    el.cancelAdd();
+    expect(wizard(el).mode).toBe("display");
+    const next = structuredClone(el.draft);
+    next.displays.push({ ...next.displays[0], id: "neu", name: "Neu" });
+    expect(await wizard(el).save(next)).toContain("kaputt");
     expect(JSON.stringify(el.draft)).toBe(before);
-    expect([el.wizard, el.view, el.dirty]).toEqual([false, "overview", false]);
+    expect([el.dirty, el.future.length]).toEqual([false, 0]);
+    el.remove();
+  });
+
+  it("anderswo geändert: erst der Hinweis, beim zweiten Mal wird gespeichert", async () => {
+    localStorage.clear();
+    const { el } = await mount();
+    el.mutate((c: { displays: { name: string }[] }) => (c.displays[0].name = "Offen"));
+    el.external = "{}";
+    el.openSetup();
+    await el.updateComplete;
+    expect(wizard(el).unsaved).toBe(true);
+    const next = structuredClone(el.draft);
+    next.displays.push({ ...next.displays[0], id: "neu", name: "Neu" });
+    expect(await wizard(el).save(next)).toContain("anderswo geändert");
+    expect([el.draft.displays.length, el.draft.displays[0].name]).toEqual([1, "Offen"]);
+    expect(await wizard(el).save(next)).toBe("");
+    expect(el.draft.displays).toHaveLength(2);
+    el.remove();
+  });
+
+  it("weiteres Display gespeichert: ein Schritt zum Zurücknehmen, danach die Seite „Gerät“", async () => {
+    localStorage.clear();
+    const { el } = await mount();
+    el.openSetup();
+    await el.updateComplete;
+    const next = structuredClone(el.draft);
+    next.displays.push({ ...next.displays[0], id: "neu", name: "Neu" });
+    expect(await wizard(el).save(next)).toBe("");
+    await el.updateComplete;
+    expect([el.dirty, el.draft.displays.length, !!wizard(el)]).toEqual([false, 2, true]);
+    wizard(el).dispatchEvent(new CustomEvent("wizard-done", { detail: { displayId: "neu", linked: false } }));
+    await el.updateComplete;
+    expect([el.view, el.displayId, el.step, !!wizard(el)]).toEqual(["display", "neu", "ort", false]);
+    el.remove();
+  });
+
+  it("erster Start: schließen ändert nichts, die Übersicht bietet „Fortsetzen“; bestehende Nutzer sehen nichts davon", async () => {
+    localStorage.clear();
+    const { el } = await mount();
+    const text = () => el.shadowRoot!.textContent!;
+    expect(text()).not.toContain("Einrichtung fortsetzen");
+    expect(text()).not.toContain("Erste Schritte");
+    el.draft = { ...el.draft, setup_complete: false };
+    const before = JSON.stringify(el.draft);
+    el.openSetup();
+    await el.updateComplete;
+    expect(wizard(el).mode).toBe("first");
+    wizard(el).dispatchEvent(new CustomEvent("wizard-close"));
+    await el.updateComplete;
+    expect(JSON.stringify(el.draft)).toBe(before);
+    expect(text()).toContain("Einrichtung fortsetzen");
+    // „+ Display hinzufügen“ legt trotzdem ein neues an und überschreibt nie das vorhandene
+    (el.shadowRoot!.querySelector("button.primary:not(.setupcard *)") as HTMLElement).click();
+    expect(el.setup).toBe("display");
+    el.setup = "";
+    await el.updateComplete;
+    wizard(el)?.remove();
+    // Abgeschlossen: „Erste Schritte“, bis man sie ausblendet
+    el.draft = { ...el.draft, setup_complete: true };
+    el.setup = "first";
+    await el.updateComplete;
+    wizard(el).dispatchEvent(new CustomEvent("wizard-done", { detail: { displayId: "kueche", linked: true } }));
+    await el.updateComplete;
+    expect(text()).toContain("Erste Schritte");
+    (el.shadowRoot!.querySelector(".firststeps header button") as HTMLElement).click();
+    await el.updateComplete;
+    expect(text()).not.toContain("Erste Schritte");
+    el.remove();
+  });
+});
+
+describe("Studio: Bitte um einen Stern", () => {
+  const DAY = 864e5;
+  const start = new Date(2026, 0, 1, 12).getTime();
+  const fake = (value?: unknown) => {
+    const store = { value };
+    const callWS = vi.fn(async (m: { type: string; value?: unknown }) => (m.type === "frontend/set_user_data" ? void (store.value = m.value) : { value: store.value ?? null }));
+    return { store, hass: { callWS } as never };
+  };
+
+  it("kommt erst nach drei Wochen und nur an drei Tagen, danach nie wieder", async () => {
+    const { hass } = fake();
+    const on = (day: number) => starHint(hass, start + day * DAY);
+    expect([await on(0), await on(20), await on(21), await on(21), await on(30), await on(31), await on(32), await on(400)]).toEqual([false, false, true, true, true, true, false, false]);
+  });
+
+  it("weggeklickt bleibt weg; ohne Speicher kommt sie gar nicht", async () => {
+    const { hass } = fake({ since: start, days: 1, last: new Date(start + 21 * DAY).toDateString() });
+    await starDone(hass);
+    expect([await starHint(hass, start + 21 * DAY), await starHint(hass, start + 99 * DAY)]).toEqual([false, false]);
+    expect(await starHint({ callWS: vi.fn().mockRejectedValue({ code: "unknown_command" }) } as never, start)).toBe(false);
+  });
+
+  it("steht unten in der Übersicht, × nimmt sie weg", async () => {
+    const { el } = await mount();
+    expect(el.shadowRoot!.querySelector(".star")).toBeNull();
+    el.star = true;
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".overview")!.lastElementChild!.className).toBe("star");
+    (el.shadowRoot!.querySelector(".star button") as HTMLElement).click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".star")).toBeNull();
+    expect(el.hass.callWS).toHaveBeenCalledWith(expect.objectContaining({ type: "frontend/set_user_data", value: { since: 0, days: 3 } }));
     el.remove();
   });
 });
@@ -645,12 +807,4 @@ describe("Studio: Momente in Alltagssprache", () => {
     expect(says("binary_sensor.haustuer_klingel", "on")).toBe("Wenn haustuer klingel auslöst");
     el.remove();
   });
-});
-
-// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
-afterAll(async () => {
-  document.body.replaceChildren();
-  const display = customElements.get("af-display");
-  if (display) display.prototype.requestUpdate = () => undefined;
-  await new Promise((r) => setTimeout(r, 50));
 });

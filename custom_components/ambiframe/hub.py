@@ -12,7 +12,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
@@ -74,6 +74,8 @@ class DisplayRuntime:
     kick_pause: float = KICK_PAUSE_MIN
     # Zuletzt mit ausgeschaltetem Bildschirm getrennt → schläft, kein Neustart-Versuch bis zur nächsten Meldung
     asleep: bool = False
+    # Karte verlassen, die HA-App läuft weiter (jemand ist auf einem anderen Dashboard) → die App nicht neu laden
+    left: bool = False
     # Notfallmodus aus HA erzwungen (Schalter)
     safe: bool = False
     # Benachrichtigung „Display offline“ steht gerade in HA
@@ -90,6 +92,7 @@ class DisplayHub:
         self.displays: dict[str, DisplayRuntime] = {}
         self._unsub_watchdog: CALLBACK_TYPE | None = None
         self._version: tuple[float, str] = (0.0, "")
+        self._running_version = ""
         # Gäste-Modus gilt für alle Displays: private Seiten werden übersprungen
         self.guest = False
         self.kids = False
@@ -134,12 +137,21 @@ class DisplayHub:
         self._version = await self.hass.async_add_executor_job(self._read_version)
         return self._version[1]
 
+    async def async_display_version(self) -> str:
+        """Fassung, auf die Displays wechseln sollen – leer, solange neue Dateien noch auf den Neustart von HA warten.
+
+        Sonst lädt ein iPad genau dann neu, wenn HA herunterfährt, und bleibt auf der halb geladenen Seite stehen.
+        """
+        version = await self.async_frontend_version()
+        self._running_version = self._running_version or version
+        return version if version == self._running_version else ""
+
     # ───────── Geräte ─────────
 
     @callback
     def connect(
         self, display_id: str, client_id: str, name: str, version: str | None, send: Callable[[dict[str, Any]], None]
-    ) -> CALLBACK_TYPE:
+    ) -> Callable[..., None]:
         rt = self.runtime(display_id)
         now = dt_util.utcnow()
         client = Client(client_id, name or "Gerät", send, now, now, version=version)
@@ -147,15 +159,19 @@ class DisplayHub:
         rt.last_seen = now
         rt.kick_pause = KICK_PAUSE_MIN
         rt.asleep = False
+        rt.left = False
         self._notify(display_id)
 
         @callback
-        def disconnect() -> None:
+        def disconnect(left: bool = False) -> None:
             # Nur entfernen, wenn nicht schon eine neuere Verbindung desselben Geräts besteht
             if rt.clients.get(client_id) is client:
                 del rt.clients[client_id]
+                self.store.stats.gone(display_id, client_id)
                 if client.hidden and not rt.clients:
                     rt.asleep = True
+                # Beim Start von HA baut die App die Karte selbst um – das zählt nicht als Verlassen
+                rt.left = left and not rt.clients and self.hass.state is CoreState.running
                 self._notify(display_id)
 
         return disconnect
@@ -169,6 +185,7 @@ class DisplayHub:
         now = dt_util.utcnow()
         if (client := rt.clients.get(client_id)) is not None:
             client.last_seen = now
+            self.store.stats.seen(display_id, client_id, page, hidden)
             client.page = page
             client.hidden = hidden
             client.version = version
@@ -200,6 +217,7 @@ class DisplayHub:
             "safe": rt.safe,
             "guest": self.guest,
             "kids": self.kids,
+            "pin": self.store.pin.length,
         }
 
     def safe_reason(self, display_id: str) -> str | None:
@@ -261,8 +279,23 @@ class DisplayHub:
         return msg_id
 
     @callback
-    def show_page(self, display_id: str, page_id: str) -> None:
-        self.command(display_id, "show_page", page=page_id)
+    def done(self, ids: list[str], client_id: str) -> None:
+        """Auf einem Gerät erledigt → alle anderen räumen diese Momente auch weg."""
+        for rt in self.displays.values():
+            for client in list(rt.clients.values()):
+                if client.client_id != client_id:
+                    client.send({"command": "done", "ids": ids})
+
+    def page_allowed(self, page: dict[str, Any]) -> bool:
+        """Gäste- und Kinder-Modus wie am Display: private Seiten nie; im Kinder-Modus nur Seiten „Für Kinder“, falls es welche gibt."""
+        if (self.guest or self.kids) and page.get("private"):
+            return False
+        return not self.kids or bool(page.get("kids")) or not any(p.get("kids") for p in self.store.config.get("pages", []))
+
+    @callback
+    def show_page(self, display_id: str, page_id: str, voice: bool = False) -> None:
+        # voice: per Sprache geholt – das Display weckt dafür den Bildschirm und schließt „Sprechen“
+        self.command(display_id, "show_page", page=page_id, **({"voice": True} if voice else {}))
         self.runtime(display_id).page = page_id
         self._notify(display_id)
 
@@ -304,6 +337,18 @@ class DisplayHub:
         async_dispatcher_send(self.hass, SIGNAL_KIDS)
 
     @callback
+    def pin_changed(self) -> None:
+        """PIN gesetzt, geändert oder entfernt – die Displays erfahren nur, wie viele Stellen sie hat."""
+        for display_id in list(self.displays):
+            self.command(display_id, "pin", length=self.store.pin.length)
+
+    @callback
+    def photo_hidden(self, photo_id: str, on: bool) -> None:
+        """„Nie wieder zeigen“ gilt auf allen Displays – sofort, nicht erst beim nächsten Laden des Albums."""
+        for display_id in list(self.displays):
+            self.command(display_id, "photo", id=photo_id, hidden=on)
+
+    @callback
     def set_safe(self, display_id: str, on: bool) -> None:
         """Notfallmodus erzwingen (nur Uhr, Datum, Wetter) – oder wieder normal anzeigen."""
         rt = self.runtime(display_id)
@@ -325,7 +370,7 @@ class DisplayHub:
     # ───────── Watchdog ─────────
 
     async def _async_watchdog(self, now: datetime) -> None:
-        """Hängende oder getrennte Displays über eine Taste (z. B. Fully „Start-URL laden“) neu starten."""
+        """Hängende oder getrennte Displays neu starten: über eine Taste (Fully „Start-URL laden“) oder die HA-App (iPad im Kiosk-Modus)."""
         for display in self.store.config.get("displays", []):
             display_id = display["id"]
             rt = self.runtime(display_id)
@@ -334,7 +379,10 @@ class DisplayHub:
             self._check_offline(display, rt, now)
             watchdog = display.get("watchdog") or {}
             button = watchdog.get("button")
-            if not button:
+            app = watchdog.get("app")
+            if app and (rt.left or not self.hass.services.has_service("notify", app)):
+                app = None  # gerade ein anderes Dashboard offen, App noch nicht geladen oder Gerät umbenannt (das meldet die Prüfung im Studio)
+            if not button and not app:
                 continue
             if (rt.clients and all(c.hidden for c in rt.clients.values())) or (not rt.clients and rt.asleep):
                 continue  # Bildschirm aus – kein Fehler
@@ -350,12 +398,15 @@ class DisplayHub:
                 rt.kick_pause = min(rt.kick_pause * 2, KICK_PAUSE_MAX)
             rt.kicked_at = mono
             _LOGGER.warning(
-                "Ambiframe: Display „%s“ meldet sich seit %d s nicht – starte es über %s neu",
+                "Ambiframe: display “%s” has been silent for %d s – restarting it via %s",
                 display.get("name", display_id),
                 (now - last).total_seconds(),
-                button,
+                " and ".join(filter(None, (button, app))),
             )
-            await self.hass.services.async_call(button.split(".")[0], "press", {"entity_id": button}, blocking=False)
+            if button:
+                await self.hass.services.async_call(button.split(".")[0], "press", {"entity_id": button}, blocking=False)
+            if app:
+                await self.hass.services.async_call("notify", app, {"message": "kiosk_reload"}, blocking=False)
 
     # ───────── Benachrichtigung, wenn ein Display offline ist ─────────
 
@@ -392,4 +443,4 @@ class DisplayHub:
             title=f"Ambiframe: {name} offline",
             notification_id=notification_id,
         )
-        _LOGGER.info("Ambiframe: Display „%s“ offline seit %s – Benachrichtigung erstellt", name, since)
+        _LOGGER.info("Ambiframe: display “%s” offline since %s – notification created", name, since)

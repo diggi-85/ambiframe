@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   hassfest:
     name: Home Assistant (hassfest)
@@ -21,17 +24,38 @@ jobs:
           category: integration
 
   python:
-    name: Python-Tests
+    name: Python-Tests (Home Assistant ${{ matrix.ha }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ha: "2026.2", python: "3.13", requirements: requirements_test.txt }
+          - { ha: "2026.10", python: "3.14", requirements: requirements_test_new.txt }
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: requirements_test.txt
-      - run: pip install -r requirements_test.txt
+          cache-dependency-path: ${{ matrix.requirements }}
+      - run: pip install -r ${{ matrix.requirements }}
       - run: python -m pytest -q
+      - name: In ein leeres Home Assistant einrichten
+        run: python scripts/fresh_install.py --shots bilder
+      # HEAD^: am Release-Tag selbst soll es die Fassung davor sein
+      - name: Update von der zuletzt veröffentlichten Fassung
+        run: |
+          git worktree add ../alt "$(git describe --tags --abbrev=0 HEAD^)"
+          python scripts/fresh_install.py --old ../alt/custom_components/ambiframe --shots bilder
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installation-${{ matrix.ha }}
+          path: bilder
+          if-no-files-found: ignore
 
   frontend:
     name: Frontend (Typen, Tests, Build)

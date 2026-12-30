@@ -8,14 +8,16 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util.yaml import parse_yaml
 
 from .const import DOMAIN
 from .airplay import async_cast_display
+from .lang import fail, resolve_lang
 from .store import AmbiframeStore
+from .validation import MOMENT_LOOKS
 
 SERVICE_IMPORT_CONFIG = "import_config"
 SERVICE_GET_CONFIG = "get_config"
@@ -35,7 +37,7 @@ NOTIFY_SCHEMA = vol.Schema(
         vol.Optional("icon"): cv.icon,
         vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(min=5, max=3600)),
         vol.Optional("sound"): cv.string,
-        vol.Optional("layout"): vol.In(["card", "headline"]),
+        vol.Optional("layout"): vol.In(MOMENT_LOOKS),
         vol.Optional("target"): vol.In(["all", "present", "wave"]),
         vol.Optional("at_night"): cv.boolean,
     }
@@ -72,7 +74,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     def _store() -> AmbiframeStore:
         store: AmbiframeStore | None = hass.data.get(DOMAIN)
         if store is None:
-            raise ServiceValidationError("Ambiframe ist nicht eingerichtet")
+            raise fail("not_loaded")
         return store
 
     async def import_config(call: ServiceCall) -> None:
@@ -83,7 +85,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             try:
                 raw = parse_yaml(call.data["yaml"])
             except HomeAssistantError as err:
-                raise ServiceValidationError(f"YAML ist nicht lesbar: {err}") from err
+                raise fail("yaml_unreadable", error=err) from err
         elif "config" in call.data:
             raw = call.data["config"]
         elif "file" in call.data:
@@ -91,18 +93,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
             base = Path(hass.config.config_dir).resolve()
             path = Path(hass.config.path(call.data["file"])).resolve()
             if base not in path.parents:
-                raise ServiceValidationError("Die Datei muss im Konfigurationsordner liegen")
+                raise fail("file_outside")
             try:
                 text = await hass.async_add_executor_job(path.read_text, "utf-8")
                 raw = parse_yaml(text)
-            except (OSError, HomeAssistantError) as err:
-                raise ServiceValidationError(f"Datei nicht lesbar: {err}") from err
+            except (OSError, UnicodeDecodeError, HomeAssistantError) as err:
+                raise fail("file_unreadable", error=err) from err
         else:
-            raise ServiceValidationError("Bitte „config“, „yaml“ oder „file“ angeben")
+            raise fail("nothing_to_import")
         try:
-            await store.async_save(raw)
+            await store.async_save(raw, resolve_lang(hass, store.config))
         except vol.Invalid as err:
-            raise ServiceValidationError(f"Konfiguration ungültig: {err}") from err
+            raise fail("invalid_config", error=err) from err
 
     async def get_config(call: ServiceCall) -> ServiceResponse:
         await _require_admin(call)
@@ -112,7 +114,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await _require_admin(call)
         result = await _store().summarizer.async_generate()
         if result is None:
-            raise HomeAssistantError("Zusammenfassung konnte nicht erstellt werden – Details im Log")
+            raise fail("summary_failed", HomeAssistantError)
         return result if call.return_response else None
 
     async def show_on_tv(call: ServiceCall) -> None:
@@ -122,14 +124,14 @@ def async_setup_services(hass: HomeAssistant) -> None:
         display_id = call.data["display"]
         display = next((d for d in store.config.get("displays", []) if d["id"] == display_id), None)
         if display is None:
-            raise ServiceValidationError(f"Display „{display_id}“ gibt es nicht")
+            raise fail("unknown_display", display=display_id)
         entry = er.async_get(hass).async_get(call.data["entity_id"])
         if entry is None:
-            raise ServiceValidationError(f"{call.data['entity_id']} gibt es nicht")
+            raise fail("unknown_entity", entity=call.data["entity_id"])
         try:
             base = get_url(hass, allow_external=False, allow_ip=True)
         except NoURLAvailableError as err:
-            raise ServiceValidationError("Interne Adresse von HA unbekannt (Einstellungen → Netzwerk)") from err
+            raise fail("no_internal_url") from err
         if entry.platform != "webostv":
             await async_cast_display(hass, store.airplay, display, entry.entity_id, call.data.get("resolution"))
             return
@@ -154,7 +156,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         displays = data.pop("displays", None)
         known = {d["id"] for d in store.config.get("displays", [])}
         if unknown := [d for d in displays or [] if d not in known]:
-            raise ServiceValidationError(f"Display gibt es nicht: {', '.join(unknown)}")
+            raise fail("unknown_display", display=", ".join(unknown))
         msg_id = store.hub.message(displays, data.pop("message"), data.pop("title", None), **data)
         return {"id": msg_id}
 

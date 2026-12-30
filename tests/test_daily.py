@@ -33,3 +33,19 @@ async def test_quote_source_by_language_and_choice(hass) -> None:
         await service.async_get("quote", "en")
         await service.async_get("quote", "en", "wikiquote")
     assert [c.args[0] for c in quote.call_args_list] == ["wikiquote", "zenquotes"]
+
+
+async def test_wikiquote_week_without_quote(hass) -> None:
+    """KW 53 fehlt in der Vorlage: Statt einer leeren Seite kommt das erste Zitat des Jahres."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.ambiframe.daily import DailyService
+
+    entry = "{{Zitat des Tages/Zitat|Text=Erstes & bestes|Autor=A}}"
+    source = f"* So geht es: <code>| 1 = {{{{Zitat des Tages/Zitat|Text=Beispiel}}}}</code>\n| 1={entry}\n| 2={{{{Zitat des Tages/Zitat|Text=Zweites}}}}\n}}}}"
+    answers = [{"parse": {"text": "<p>Anleitung</p>"}}, {"parse": {"wikitext": source}}, {"parse": {"text": SAMPLE}}]
+    service = DailyService(hass)
+    with patch.object(service, "_json", AsyncMock(side_effect=answers)) as fetch:
+        result = await service.async_get("quote", "de")
+    assert result and result["author"] == "Hermann Hesse"
+    assert "Erstes%20%26%20bestes" in fetch.call_args.args[0]

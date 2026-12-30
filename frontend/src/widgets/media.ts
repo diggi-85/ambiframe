@@ -7,6 +7,7 @@ import { keyed } from "lit/directives/keyed.js";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
 import { stateOf, videoRatio } from "../util";
+import { YOUTUBE_REFERRER } from "./youtube";
 import { AfWidget, define } from "./base";
 
 declare global {
@@ -354,7 +355,7 @@ export class AfCameraView extends LitElement {
         const live = w.id!.startsWith("live_stream");
         const params = "autoplay=1&mute=1&controls=0&playsinline=1&modestbranding=1&rel=0&iv_load_policy=3";
         const src = live ? `https://www.youtube-nocookie.com/embed/${w.id}&${params}` : `https://www.youtube-nocookie.com/embed/${w.id}?${params}&loop=1&playlist=${w.id}`;
-        return html`<iframe src=${src} allow="autoplay; encrypted-media" title="Webcam"></iframe>`;
+        return html`<iframe src=${src} referrerpolicy=${YOUTUBE_REFERRER} allow="autoplay; encrypted-media" title="Webcam"></iframe>`;
       }
       case "hls":
         return html`<video src=${url} autoplay muted playsinline loop @loadedmetadata=${videoRatio}></video>`;
@@ -518,7 +519,7 @@ class AfCamera extends AfWidget {
     // Übersetzt wie im HA-Dashboard, z. B. „printing“ → „Druckt“
     const text = textState && raw && raw !== "unknown" && raw !== "unavailable" ? (this.hass?.formatEntityState?.(textState) ?? raw) : undefined;
     return html`<af-camera-view style="--af-radius:${radius}px" .hass=${this.hass} .entity=${o.url ? undefined : o.entity} .url=${o.url}
-        .mode=${o.mode ?? "live"} .refresh=${Number(o.refresh ?? 0)} .osd=${o.url ? "WEBCAM" : "KAMERA"}></af-camera-view>
+        .mode=${o.mode ?? "live"} .refresh=${Number(o.refresh ?? 0)} .osd=${t(o.url ? "Webcam" : "Kamera").toUpperCase()}></af-camera-view>
       ${o.title || text ? html`<div class="cap">${o.title ? html`<b>${o.title}</b>` : ""}${text ? html`<span>${text}</span>` : ""}</div>` : ""}`;
   }
 }

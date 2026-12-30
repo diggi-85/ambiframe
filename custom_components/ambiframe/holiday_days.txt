@@ -1,0 +1,222 @@
+# Aktionstage („Heute ist Tag des …“). Je Tag zwei Zeilen: Termin|Motiv|Name de|en|fr|nl und darunter die Erklärung de|en|fr|nl.
+# Termin: MM-TT oder MM-Wochentag-n (0 = Montag, n-ter im Monat, -1 = letzter). Lustige Tage sind ausdrücklich erwünscht.
+01-04|book|Welt-Braille-Tag|World Braille Day|Journée mondiale du braille|Wereldbrailledag
+Geburtstag von Louis Braille, dem Erfinder der Blindenschrift.|Birthday of Louis Braille, who invented the raised-dot script.|Anniversaire de Louis Braille, inventeur de l'écriture en relief.|Verjaardag van Louis Braille, bedenker van het blindenschrift.
+01-21|heart|Weltknuddeltag|National Hugging Day|Journée mondiale des câlins|Wereldknuffeldag
+Heute darf ausgiebig umarmt werden – wer gefragt wurde und möchte.|A day for hugs – for everyone who would like one.|Une journée pour les câlins, si l'autre est d'accord.|Een dag om te knuffelen – met wie dat wil.
+01-24|school|Internationaler Tag der Bildung|International Day of Education|Journée internationale de l'éducation|Internationale Dag van het Onderwijs
+Die UNESCO erinnert daran, dass Bildung ein Menschenrecht ist.|UNESCO reminds us that education is a human right.|L'UNESCO rappelle que l'éducation est un droit humain.|UNESCO herinnert eraan dat onderwijs een mensenrecht is.
+01-27|candle|Gedenktag für die Opfer des Holocaust|International Holocaust Remembrance Day|Journée de la mémoire des victimes de l'Holocauste|Internationale Herdenkingsdag voor de Holocaust
+Am 27. Januar 1945 wurde das Lager Auschwitz befreit.|Auschwitz was liberated on 27 January 1945.|Le camp d'Auschwitz est libéré le 27 janvier 1945.|Op 27 januari 1945 werd Auschwitz bevrijd.
+01-28|home|Europäischer Datenschutztag|Data Privacy Day|Journée de la protection des données|Europese Dag van de Privacy
+Guter Anlass für ein neues Passwort – und Daten, die zu Hause bleiben.|A good moment for a new password and data that stays at home.|L'occasion de changer un mot de passe et de garder ses données chez soi.|Een goed moment voor een nieuw wachtwoord en gegevens die thuis blijven.
+02-02|leaf|Welttag der Feuchtgebiete|World Wetlands Day|Journée mondiale des zones humides|Wereld Wetlands Dag
+Moore, Auen und Watt speichern Wasser und Kohlenstoff und sind voller Leben.|Marshes, floodplains and mudflats store water and carbon and teem with life.|Marais et vasières stockent l'eau et le carbone et regorgent de vie.|Moerassen en wadden slaan water en koolstof op en zitten vol leven.
+02-04|heart|Weltkrebstag|World Cancer Day|Journée mondiale contre le cancer|Wereldkankerdag
+Vorsorge, Forschung und Unterstützung stehen im Mittelpunkt.|Prevention, research and support take centre stage.|Prévention, recherche et soutien sont au cœur de la journée.|Preventie, onderzoek en steun staan centraal.
+02-11|flask|Tag der Frauen und Mädchen in der Wissenschaft|International Day of Women and Girls in Science|Journée des femmes et des filles de science|Dag van vrouwen en meisjes in de wetenschap
+Für mehr Forscherinnen in Labor, Technik und Mathematik.|For more women in labs, engineering and maths.|Pour plus de femmes dans les laboratoires, la technique et les maths.|Voor meer vrouwen in het lab, de techniek en de wiskunde.
+02-13|music|Welttag des Radios|World Radio Day|Journée mondiale de la radio|Wereldradiodag
+Über hundert Jahre alt und immer noch in fast jeder Küche.|Over a hundred years old and still in almost every kitchen.|Plus de cent ans et toujours présente dans presque chaque cuisine.|Meer dan honderd jaar oud en nog steeds in bijna elke keuken.
+02-20|dove|Welttag der sozialen Gerechtigkeit|World Day of Social Justice|Journée mondiale de la justice sociale|Werelddag voor Sociale Rechtvaardigheid
+Für faire Chancen, egal woher jemand kommt.|For fair chances, wherever someone comes from.|Pour des chances équitables, quelle que soit l'origine.|Voor eerlijke kansen, waar iemand ook vandaan komt.
+02-21|book|Internationaler Tag der Muttersprache|International Mother Language Day|Journée internationale de la langue maternelle|Internationale Moedertaaldag
+Weltweit werden rund 7000 Sprachen gesprochen, viele sind bedroht.|Around 7,000 languages are spoken worldwide, many of them endangered.|Environ 7 000 langues sont parlées dans le monde, beaucoup sont menacées.|Wereldwijd worden zo'n 7000 talen gesproken, veel daarvan zijn bedreigd.
+02-27|paw|Internationaler Eisbärentag|International Polar Bear Day|Journée internationale de l'ours polaire|Internationale IJsbeerdag
+Unter dem hellen Fell haben Eisbären schwarze Haut.|Beneath their pale fur, polar bears have black skin.|Sous leur fourrure claire, les ours polaires ont la peau noire.|Onder hun lichte vacht hebben ijsberen een zwarte huid.
+03-03|paw|Welttag des Artenschutzes|World Wildlife Day|Journée mondiale de la vie sauvage|Wereld Wildlife Dag
+Für alle wilden Tiere und Pflanzen – auch die unscheinbaren.|For all wild animals and plants, including the inconspicuous ones.|Pour tous les animaux et plantes sauvages, même les plus discrets.|Voor alle wilde dieren en planten, ook de onopvallende.
+03-08|bouquet|Internationaler Frauentag|International Women's Day|Journée internationale des droits des femmes|Internationale Vrouwendag
+Seit 1911 ein Tag für die Rechte der Frauen und die Gleichstellung.|Since 1911 a day for women's rights and equality.|Depuis 1911, une journée pour les droits des femmes et l'égalité.|Sinds 1911 een dag voor vrouwenrechten en gelijkheid.
+03-14|cake|Pi-Tag|Pi Day|Journée de pi|Pi-dag
+3/14 – so schreibt man das Datum in den USA. Passt perfekt zu einem runden Kuchen.|3/14 in US notation – and a perfect excuse for pie.|3/14 dans la notation américaine : le prétexte idéal pour une tarte bien ronde.|3/14 in Amerikaanse notatie – en een mooi excuus voor taart.
+03-20|sun|Weltglückstag|International Day of Happiness|Journée internationale du bonheur|Internationale Dag van het Geluk
+Die Idee kam aus Bhutan, das sein „Bruttonationalglück“ misst.|The idea came from Bhutan, which measures gross national happiness.|L'idée vient du Bhoutan, qui mesure son bonheur national brut.|Het idee komt uit Bhutan, dat zijn bruto nationaal geluk meet.
+03-21|leaf|Internationaler Tag des Waldes|International Day of Forests|Journée internationale des forêts|Internationale Dag van het Bos
+Wälder bedecken knapp ein Drittel der Landfläche der Erde.|Forests cover just under a third of the Earth's land.|Les forêts couvrent un peu moins d'un tiers des terres émergées.|Bossen bedekken bijna een derde van het land op aarde.
+03-22|drop|Weltwassertag|World Water Day|Journée mondiale de l'eau|Wereldwaterdag
+Nur rund drei Prozent des Wassers auf der Erde sind Süßwasser.|Only about three per cent of the water on Earth is fresh.|Environ 3 % seulement de l'eau sur Terre est douce.|Slechts zo'n drie procent van het water op aarde is zoet.
+03-23|sun|Welttag der Meteorologie|World Meteorological Day|Journée météorologique mondiale|Wereld Meteorologische Dag
+Ein Dank an alle, die das Wetter von morgen berechnen.|Thanks to everyone who works out tomorrow's weather.|Merci à tous ceux qui calculent le temps de demain.|Dank aan iedereen die het weer van morgen berekent.
+03-27|mask|Welttheatertag|World Theatre Day|Journée mondiale du théâtre|Wereldtheaterdag
+Vorhang auf! Seit 1962 feiern Bühnen rund um die Welt.|Curtain up! Stages around the world have celebrated since 1962.|Lever de rideau ! Les scènes du monde entier le fêtent depuis 1962.|Doek op! Podia over de hele wereld vieren dit sinds 1962.
+04-02|heart|Welt-Autismus-Tag|World Autism Awareness Day|Journée mondiale de la sensibilisation à l'autisme|Wereld Autisme Dag
+Für mehr Verständnis dafür, dass Menschen die Welt verschieden wahrnehmen.|For understanding that people perceive the world differently.|Pour mieux comprendre que chacun perçoit le monde à sa façon.|Voor meer begrip dat mensen de wereld verschillend ervaren.
+04-06|medal|Internationaler Tag des Sports|International Day of Sport|Journée internationale du sport|Internationale Dag van de Sport
+1896 begannen an diesem Tag in Athen die ersten Olympischen Spiele der Neuzeit.|The first modern Olympic Games opened in Athens on this day in 1896.|Les premiers Jeux olympiques modernes s'ouvrent ce jour-là à Athènes en 1896.|Op deze dag begonnen in 1896 in Athene de eerste moderne Olympische Spelen.
+04-07|doctor|Weltgesundheitstag|World Health Day|Journée mondiale de la santé|Wereldgezondheidsdag
+Am 7. April 1948 trat die Verfassung der Weltgesundheitsorganisation in Kraft.|The World Health Organization's constitution took effect on 7 April 1948.|La constitution de l'OMS est entrée en vigueur le 7 avril 1948.|Op 7 april 1948 trad het statuut van de Wereldgezondheidsorganisatie in werking.
+04-12|rocket|Tag der bemannten Raumfahrt|International Day of Human Space Flight|Journée du vol spatial habité|Dag van de Bemande Ruimtevaart
+Am 12. April 1961 umrundete Juri Gagarin als erster Mensch die Erde.|Yuri Gagarin became the first human to orbit the Earth on 12 April 1961.|Le 12 avril 1961, Youri Gagarine est le premier humain en orbite.|Op 12 april 1961 cirkelde Joeri Gagarin als eerste mens om de aarde.
+04-15|star|Weltkunsttag|World Art Day|Journée mondiale de l'art|Wereldkunstdag
+Gefeiert am Geburtstag von Leonardo da Vinci.|Celebrated on Leonardo da Vinci's birthday.|Fêtée le jour de la naissance de Léonard de Vinci.|Gevierd op de verjaardag van Leonardo da Vinci.
+04-22|globe|Tag der Erde|Earth Day|Jour de la Terre|Dag van de Aarde
+Seit 1970 ein Tag für den Planeten, auf dem wir alle wohnen.|Since 1970 a day for the planet we all live on.|Depuis 1970, une journée pour la planète que nous partageons.|Sinds 1970 een dag voor de planeet waar we allemaal wonen.
+04-23|book|Welttag des Buches|World Book Day|Journée mondiale du livre|Wereldboekendag
+In Katalonien schenkt man sich heute Bücher und Rosen.|In Catalonia people give each other books and roses today.|En Catalogne, on s'offre aujourd'hui des livres et des roses.|In Catalonië geeft men elkaar vandaag boeken en rozen.
+04-25|paw|Weltpinguintag|World Penguin Day|Journée mondiale des manchots|Wereldpinguïndag
+Im Wasser sind Pinguine Raketen, an Land watscheln sie.|In water penguins are rockets, on land they waddle.|Dans l'eau, les manchots filent ; sur terre, ils se dandinent.|In het water zijn pinguïns raketten, op het land waggelen ze.
+04-29|music|Welttanztag|International Dance Day|Journée internationale de la danse|Internationale Dag van de Dans
+Musik an und los – auch in der Küche zählt es.|Music on and go – the kitchen counts too.|Musique ! Danser dans la cuisine compte aussi.|Muziek aan en gaan – in de keuken telt ook.
+04-30|music|Internationaler Tag des Jazz|International Jazz Day|Journée internationale du jazz|Internationale Jazzdag
+Heute darf improvisiert werden.|Improvising is encouraged today.|Aujourd'hui, on improvise.|Vandaag mag er geïmproviseerd worden.
+05-6-1|sun|Weltlachtag|World Laughter Day|Journée mondiale du rire|Wereldlachdag
+Die Idee stammt aus der Lachyoga-Bewegung in Indien.|The idea comes from India's laughter yoga movement.|L'idée vient du yoga du rire, né en Inde.|Het idee komt uit de lachyogabeweging in India.
+05-03|book|Tag der Pressefreiheit|World Press Freedom Day|Journée mondiale de la liberté de la presse|Internationale Dag van de Persvrijheid
+Freie Berichterstattung ist vielerorts nicht selbstverständlich.|In many places free reporting cannot be taken for granted.|Dans bien des pays, informer librement ne va pas de soi.|Vrije berichtgeving is op veel plaatsen niet vanzelfsprekend.
+05-04|star|Star-Wars-Tag|Star Wars Day|Journée Star Wars|Star Wars-dag
+„May the Fourth“ klingt wie „May the Force“ – ein Wortspiel macht Karriere.|May the Fourth be with you.|« May the Fourth » sonne comme « May the Force » : un jeu de mots devenu fête.|“May the Fourth” klinkt als “May the Force” – een woordgrap werd een feestdag.
+05-08|doctor|Weltrotkreuztag|World Red Cross Day|Journée mondiale de la Croix-Rouge|Wereld Rode Kruisdag
+Geburtstag von Henry Dunant, dem Gründer des Roten Kreuzes.|Birthday of Henry Dunant, founder of the Red Cross.|Anniversaire d'Henry Dunant, fondateur de la Croix-Rouge.|Verjaardag van Henry Dunant, oprichter van het Rode Kruis.
+05-09|globe|Europatag|Europe Day|Journée de l'Europe|Europadag
+Am 9. Mai 1950 schlug Robert Schuman die Gemeinschaft vor, aus der die EU entstand.|On 9 May 1950 Robert Schuman proposed the community that grew into the EU.|Le 9 mai 1950, Robert Schuman propose la communauté qui deviendra l'UE.|Op 9 mei 1950 stelde Robert Schuman de gemeenschap voor waaruit de EU ontstond.
+05-12|doctor|Internationaler Tag der Pflege|International Nurses Day|Journée internationale des infirmières|Internationale Dag van de Verpleging
+Geburtstag von Florence Nightingale – ein Danke an alle Pflegenden.|Florence Nightingale's birthday – thank you to all nurses.|Anniversaire de Florence Nightingale : merci à tous les soignants.|Verjaardag van Florence Nightingale – dank aan alle verpleegkundigen.
+05-15|home|Internationaler Tag der Familie|International Day of Families|Journée internationale des familles|Internationale Dag van het Gezin
+Für Familien in jeder Form und Größe.|For families of every shape and size.|Pour les familles de toutes formes et de toutes tailles.|Voor gezinnen in elke vorm en maat.
+05-17|heart|Tag gegen Homophobie und Transphobie|Day Against Homophobia, Biphobia and Transphobia|Journée contre l'homophobie et la transphobie|Dag tegen homofobie en transfobie
+Am 17. Mai 1990 strich die WHO Homosexualität von der Liste der Krankheiten.|On 17 May 1990 the WHO stopped classing homosexuality as an illness.|Le 17 mai 1990, l'OMS retire l'homosexualité de la liste des maladies.|Op 17 mei 1990 schrapte de WHO homoseksualiteit van de ziektelijst.
+05-18|ticket|Internationaler Museumstag|International Museum Day|Journée internationale des musées|Internationale Museumdag
+Viele Museen öffnen rund um diesen Tag besondere Türen.|Many museums put on something special around this day.|Beaucoup de musées proposent des animations autour de cette date.|Veel musea organiseren rond deze dag iets bijzonders.
+05-20|bee|Weltbienentag|World Bee Day|Journée mondiale des abeilles|Wereldbijendag
+Drei von vier Nahrungspflanzen hängen zumindest teilweise von Bestäubern ab.|Three out of four food crops depend at least partly on pollinators.|Trois cultures vivrières sur quatre dépendent au moins en partie des pollinisateurs.|Drie van de vier voedselgewassen zijn deels afhankelijk van bestuivers.
+05-21|globe|Welttag der kulturellen Vielfalt|World Day for Cultural Diversity|Journée mondiale de la diversité culturelle|Werelddag voor Culturele Diversiteit
+Ein guter Tag für ein Gericht, das man noch nie gekocht hat.|A good day to cook a dish you have never made before.|Le bon jour pour cuisiner un plat jamais essayé.|Een mooie dag om een gerecht te koken dat je nog nooit maakte.
+05-22|leaf|Tag der biologischen Vielfalt|International Day for Biological Diversity|Journée internationale de la biodiversité|Internationale Dag van de Biodiversiteit
+Ein Stück wilder Garten hilft mehr, als man denkt.|A wild corner in the garden helps more than you think.|Un coin de jardin sauvage aide plus qu'on ne le croit.|Een wild hoekje in de tuin helpt meer dan je denkt.
+05-23|turtle|Weltschildkrötentag|World Turtle Day|Journée mondiale des tortues|Wereldschildpaddag
+Schildkröten gibt es seit über 200 Millionen Jahren. Sie haben es nicht eilig.|Turtles have been around for over 200 million years. They are in no hurry.|Les tortues existent depuis plus de 200 millions d'années. Rien ne presse.|Schildpadden bestaan al meer dan 200 miljoen jaar. Ze hebben geen haast.
+05-25|star|Handtuchtag|Towel Day|Jour de la serviette|Handdoekdag
+Fans von Douglas Adams tragen heute ein Handtuch bei sich. Keine Panik!|Fans of Douglas Adams carry a towel today. Don't panic!|Les fans de Douglas Adams portent une serviette. Pas de panique !|Fans van Douglas Adams dragen vandaag een handdoek bij zich. Geen paniek!
+05-31|leaf|Weltnichtrauchertag|World No Tobacco Day|Journée mondiale sans tabac|Wereld Niet Roken Dag
+Ein guter Tag, um aufzuhören – oder stolz darauf zu sein.|A good day to quit, or to be proud you did.|Un bon jour pour arrêter, ou pour en être fier.|Een goede dag om te stoppen – of er trots op te zijn.
+06-01|drop|Weltmilchtag|World Milk Day|Journée mondiale du lait|Wereldmelkdag
+Eine Erfindung der Welternährungsorganisation von 2001.|Launched by the UN's food agency in 2001.|Créée par l'Organisation pour l'alimentation en 2001.|Bedacht door de Voedsel- en Landbouworganisatie in 2001.
+06-03|bike|Weltfahrradtag|World Bicycle Day|Journée mondiale de la bicyclette|Wereldfietsdag
+Luft prüfen, Kette ölen, losfahren.|Check the tyres, oil the chain, off you go.|On gonfle, on graisse la chaîne, et en route.|Banden oppompen, ketting smeren, gaan.
+06-05|globe|Weltumwelttag|World Environment Day|Journée mondiale de l'environnement|Wereldmilieudag
+1972 begann an diesem Tag in Stockholm die erste UN-Umweltkonferenz.|The first UN environment conference opened in Stockholm on this day in 1972.|La première conférence de l'ONU sur l'environnement s'ouvre ce jour-là à Stockholm en 1972.|Op deze dag begon in 1972 in Stockholm de eerste VN-milieuconferentie.
+06-08|drop|Welttag der Ozeane|World Oceans Day|Journée mondiale de l'océan|Wereldoceanendag
+Etwa die Hälfte unseres Sauerstoffs entsteht im Meer.|About half of our oxygen is produced in the ocean.|Environ la moitié de notre oxygène est produite dans l'océan.|Ongeveer de helft van onze zuurstof ontstaat in zee.
+06-12|baby|Welttag gegen Kinderarbeit|World Day Against Child Labour|Journée mondiale contre le travail des enfants|Werelddag tegen Kinderarbeid
+Kinder gehören in die Schule und auf den Spielplatz.|Children belong in school and on the playground.|La place des enfants est à l'école et dans les aires de jeux.|Kinderen horen op school en in de speeltuin.
+06-14|drop|Weltblutspendetag|World Blood Donor Day|Journée mondiale du don de sang|Wereldbloeddonordag
+Geburtstag von Karl Landsteiner, dem Entdecker der Blutgruppen.|Birthday of Karl Landsteiner, who discovered blood groups.|Anniversaire de Karl Landsteiner, qui découvrit les groupes sanguins.|Verjaardag van Karl Landsteiner, ontdekker van de bloedgroepen.
+06-18|fish|Internationaler Sushi-Tag|International Sushi Day|Journée internationale du sushi|Internationale Sushidag
+Sushi heißt nicht roher Fisch: Gemeint ist der gesäuerte Reis.|Sushi does not mean raw fish – it refers to the vinegared rice.|Sushi ne veut pas dire poisson cru : le mot désigne le riz vinaigré.|Sushi betekent niet rauwe vis: het gaat om de aangezuurde rijst.
+06-20|dove|Weltflüchtlingstag|World Refugee Day|Journée mondiale des réfugiés|Wereldvluchtelingendag
+Erinnert an Menschen, die ihr Zuhause verlassen mussten.|Remembers people who were forced to leave their homes.|Pour celles et ceux qui ont dû quitter leur maison.|Voor mensen die hun huis moesten verlaten.
+06-21|sun|Internationaler Yoga-Tag|International Day of Yoga|Journée internationale du yoga|Internationale Yogadag
+Einmal strecken, tief atmen, weitermachen.|Stretch, breathe deeply, carry on.|On s'étire, on respire, on reprend.|Even strekken, diep ademen en weer verder.
+06-30|star|Asteroidentag|Asteroid Day|Journée internationale des astéroïdes|Asteroïdendag
+1908 explodierte über der sibirischen Tunguska ein Brocken aus dem All.|In 1908 a chunk of space rock exploded over Tunguska in Siberia.|En 1908, un bloc venu de l'espace explose au-dessus de la Toungouska.|In 1908 ontplofte boven het Siberische Toengoeska een brok uit de ruimte.
+07-02|star|Welt-UFO-Tag|World UFO Day|Journée mondiale des ovnis|Wereld-ufo-dag
+Augen nach oben. Meistens ist es ein Flugzeug.|Look up. It is usually a plane.|Les yeux au ciel. En général, c'est un avion.|Ogen omhoog. Meestal is het een vliegtuig.
+07-07|cake|Weltschokoladentag|World Chocolate Day|Journée mondiale du chocolat|Wereldchocoladedag
+Ein Stück geht immer.|There is always room for one piece.|Un carré, ça ne se refuse pas.|Eén stukje kan altijd.
+07-11|globe|Weltbevölkerungstag|World Population Day|Journée mondiale de la population|Wereldbevolkingsdag
+Seit 2022 leben mehr als acht Milliarden Menschen auf der Erde.|More than eight billion people have lived on Earth since 2022.|Depuis 2022, nous sommes plus de huit milliards sur Terre.|Sinds 2022 leven er meer dan acht miljard mensen op aarde.
+07-17|sun|Welt-Emoji-Tag|World Emoji Day|Journée mondiale des émojis|Wereld-emoji-dag
+Das Kalender-Emoji zeigt auf vielen Handys genau dieses Datum.|On many phones the calendar emoji shows this very date.|Sur bien des téléphones, l'émoji calendrier affiche cette date.|Op veel telefoons toont de kalender-emoji precies deze datum.
+07-18|dove|Nelson-Mandela-Tag|Nelson Mandela Day|Journée Nelson Mandela|Nelson Mandela-dag
+Wer mag, tut 67 Minuten lang etwas Gutes – eine Minute für jedes Jahr seines Einsatzes.|People give 67 minutes to a good cause, one for each year of his public service.|On offre 67 minutes aux autres, une pour chaque année de son engagement.|Mensen doen 67 minuten iets goeds, één voor elk jaar dat hij zich inzette.
+07-20|rocket|Internationaler Tag des Mondes|International Moon Day|Journée internationale de la Lune|Internationale Dag van de Maan
+Am 20. Juli 1969 landeten die ersten Menschen auf dem Mond.|The first humans landed on the Moon on 20 July 1969.|Le 20 juillet 1969, les premiers humains se posent sur la Lune.|Op 20 juli 1969 landden de eerste mensen op de maan.
+07-4--1|home|Tag des Systemadministrators|System Administrator Appreciation Day|Journée de l'administrateur système|Dag van de systeembeheerder
+Heute darf man der Person danken, bei der das WLAN immer läuft.|Thank the person who keeps the Wi-Fi running.|Remerciez la personne grâce à qui le Wi-Fi fonctionne.|Bedank degene die de wifi draaiende houdt.
+07-29|paw|Internationaler Tag des Tigers|International Tiger Day|Journée internationale du tigre|Internationale Tijgerdag
+Kein Tiger gleicht dem anderen: Das Streifenmuster ist einmalig.|No two tigers share the same stripes.|Deux tigres n'ont jamais les mêmes rayures.|Geen twee tijgers hebben dezelfde strepen.
+07-30|heart|Internationaler Tag der Freundschaft|International Day of Friendship|Journée internationale de l'amitié|Internationale Dag van de Vriendschap
+Wen hast du lange nicht angerufen?|Who have you not called for a while?|Qui n'avez-vous pas appelé depuis longtemps ?|Wie heb je al lang niet gebeld?
+08-4-1|beer|Internationaler Tag des Bieres|International Beer Day|Journée internationale de la bière|Internationale Bierdag
+Prost – alkoholfrei zählt genauso.|Cheers – alcohol-free counts too.|Santé ! La version sans alcool compte aussi.|Proost – alcoholvrij telt ook mee.
+08-08|cat|Weltkatzentag|International Cat Day|Journée internationale du chat|Wereldkattendag
+Katzen verschlafen den größten Teil des Tages. Auch diesen.|Cats sleep through most of the day. This one too.|Les chats dorment presque toute la journée. Celle-ci aussi.|Katten slapen het grootste deel van de dag. Deze ook.
+08-10|paw|Weltlöwentag|World Lion Day|Journée mondiale du lion|Wereldleeuwendag
+Das Brüllen eines Löwen ist bis zu acht Kilometer weit zu hören.|A lion's roar can be heard up to eight kilometres away.|Le rugissement d'un lion s'entend jusqu'à huit kilomètres.|Het gebrul van een leeuw is tot acht kilometer ver te horen.
+08-12|paw|Weltelefantentag|World Elephant Day|Journée mondiale de l'éléphant|Wereldolifantendag
+Im Rüssel eines Elefanten stecken Zehntausende Muskelbündel.|An elephant's trunk holds tens of thousands of muscle bundles.|La trompe d'un éléphant compte des dizaines de milliers de faisceaux musculaires.|In de slurf van een olifant zitten tienduizenden spierbundels.
+08-13|hand|Tag der Linkshänder|International Left-Handers Day|Journée internationale des gauchers|Internationale Dag van de Linkshandigen
+Etwa jeder zehnte Mensch schreibt mit links. Heute bekommen alle anderen die falsche Schere.|About one person in ten is left-handed. Today everyone else gets the wrong scissors.|Environ une personne sur dix est gauchère. Aujourd'hui, aux autres les mauvais ciseaux.|Ongeveer één op de tien mensen is linkshandig. Vandaag krijgt de rest de verkeerde schaar.
+08-19|camera|Welttag der Fotografie|World Photography Day|Journée mondiale de la photographie|Wereldfotografiedag
+1839 machte Frankreich das Verfahren von Louis Daguerre öffentlich.|In 1839 France made Louis Daguerre's process public.|En 1839, la France rend public le procédé de Louis Daguerre.|In 1839 maakte Frankrijk het procedé van Louis Daguerre openbaar.
+08-26|paw|Internationaler Tag des Hundes|International Dog Day|Journée internationale du chien|Internationale Hondendag
+Eine Extrarunde ist heute Pflicht.|An extra walk is compulsory today.|Une balade supplémentaire s'impose aujourd'hui.|Een extra rondje is vandaag verplicht.
+09-05|heart|Internationaler Tag der Wohltätigkeit|International Day of Charity|Journée internationale de la charité|Internationale Dag van de Liefdadigheid
+Schon eine kleine Hilfe kann viel ändern.|Even a small kindness can change a lot.|Même un petit geste peut beaucoup changer.|Ook een klein gebaar kan veel veranderen.
+09-08|book|Weltalphabetisierungstag|International Literacy Day|Journée internationale de l'alphabétisation|Internationale Alfabetiseringsdag
+Hunderte Millionen Erwachsene können nicht richtig lesen und schreiben.|Hundreds of millions of adults cannot read and write properly.|Des centaines de millions d'adultes ne savent pas bien lire ni écrire.|Honderden miljoenen volwassenen kunnen niet goed lezen en schrijven.
+09-15|flag|Internationaler Tag der Demokratie|International Day of Democracy|Journée internationale de la démocratie|Internationale Dag van de Democratie
+Mitreden, zuhören, wählen gehen.|Speak up, listen, vote.|Participer, écouter, voter.|Meepraten, luisteren, stemmen.
+09-16|globe|Tag für die Ozonschicht|Day for the Preservation of the Ozone Layer|Journée de la protection de la couche d'ozone|Dag voor het Behoud van de Ozonlaag
+Ein Umweltabkommen, das wirkt: Die Ozonschicht erholt sich.|An environmental treaty that works: the ozone layer is recovering.|Un accord qui fonctionne : la couche d'ozone se reconstitue.|Een milieuverdrag dat werkt: de ozonlaag herstelt zich.
+09-19|pirate|Sprich-wie-ein-Pirat-Tag|Talk Like a Pirate Day|Journée du parler pirate|Praat-als-een-piraat-dag
+Arrr! Zwei Freunde aus Oregon haben den Tag beim Sport erfunden.|Arrr! Two friends from Oregon came up with it during a game.|Arrr ! Deux amis de l'Oregon ont eu l'idée pendant un match.|Arrr! Twee vrienden uit Oregon bedachten het tijdens een potje sport.
+09-21|dove|Internationaler Tag des Friedens|International Day of Peace|Journée internationale de la paix|Internationale Dag van de Vrede
+Die Vereinten Nationen rufen dazu auf, heute alle Waffen ruhen zu lassen.|The United Nations calls for a day without fighting.|Les Nations unies appellent à un jour sans combats.|De Verenigde Naties roepen op tot een dag zonder strijd.
+09-22|bike|Autofreier Tag|World Car-Free Day|Journée sans voiture|Autovrije dag
+Heute mal zu Fuß, mit dem Rad oder der Bahn.|On foot, by bike or by train today.|Aujourd'hui, à pied, à vélo ou en train.|Vandaag te voet, met de fiets of de trein.
+09-26|book|Europäischer Tag der Sprachen|European Day of Languages|Journée européenne des langues|Europese Dag van de Talen
+Ein Wort in einer neuen Sprache lernt sich beim Frühstück.|You can learn a word in a new language over breakfast.|Un mot dans une nouvelle langue s'apprend au petit-déjeuner.|Eén woord in een nieuwe taal leer je bij het ontbijt.
+09-27|suitcase|Welttourismustag|World Tourism Day|Journée mondiale du tourisme|Wereldtoerismedag
+Wohin geht die nächste Reise?|Where are you going next?|Où partez-vous la prochaine fois ?|Waar gaat de volgende reis heen?
+10-01|coffee|Internationaler Tag des Kaffees|International Coffee Day|Journée internationale du café|Internationale Koffiedag
+Kaffeebohnen sind eigentlich die Samen einer Kirsche.|Coffee beans are actually the seeds of a cherry.|Les grains de café sont en fait les graines d'une cerise.|Koffiebonen zijn eigenlijk de zaden van een bes.
+10-02|dove|Internationaler Tag der Gewaltlosigkeit|International Day of Non-Violence|Journée internationale de la non-violence|Internationale Dag van de Geweldloosheid
+Geburtstag von Mahatma Gandhi.|Mahatma Gandhi's birthday.|Anniversaire du Mahatma Gandhi.|Verjaardag van Mahatma Gandhi.
+10-04|paw|Welttierschutztag|World Animal Day|Journée mondiale des animaux|Werelddierendag
+Gedenktag des heiligen Franz von Assisi, der mit den Vögeln gesprochen haben soll.|The feast of Saint Francis of Assisi, said to have preached to the birds.|Fête de saint François d'Assise, qui aurait parlé aux oiseaux.|Feestdag van Franciscus van Assisi, die met de vogels zou hebben gesproken.
+10-05|school|Weltlehrertag|World Teachers' Day|Journée mondiale des enseignants|Dag van de Leraar
+An wen erinnerst du dich gern zurück?|Which teacher do you remember fondly?|De quel professeur gardez-vous un bon souvenir ?|Aan welke leraar denk je met plezier terug?
+10-09|letter|Weltposttag|World Post Day|Journée mondiale de la poste|Wereldpostdag
+1874 wurde in Bern der Weltpostverein gegründet. Wie wäre es mit einer Karte?|The Universal Postal Union was founded in Bern in 1874. Why not send a card?|L'Union postale universelle est fondée à Berne en 1874. Et si vous envoyiez une carte ?|In 1874 werd in Bern de Wereldpostunie opgericht. Stuur eens een kaart!
+10-10|heart|Welttag der seelischen Gesundheit|World Mental Health Day|Journée mondiale de la santé mentale|Wereld Geestelijke Gezondheidsdag
+Fragen, wie es geht – und wirklich zuhören.|Ask how someone is, and really listen.|Demander comment ça va, et vraiment écouter.|Vraag hoe het gaat – en luister echt.
+10-11|star|Internationaler Mädchentag|International Day of the Girl|Journée internationale des filles|Internationale Meisjesdag
+Für gleiche Chancen von Anfang an.|For equal chances from the start.|Pour l'égalité des chances dès le départ.|Voor gelijke kansen vanaf het begin.
+10-15|drop|Welttag des Händewaschens|Global Handwashing Day|Journée mondiale du lavage des mains|Wereldhandenwasdag
+Zweimal „Happy Birthday“ singen – so lange sollte es dauern.|Sing Happy Birthday twice – that is long enough.|Le temps de chanter deux fois « Joyeux anniversaire ».|Zo lang als twee keer “Lang zal ze leven” zingen.
+10-16|wheat|Welternährungstag|World Food Day|Journée mondiale de l'alimentation|Wereldvoedseldag
+1945 wurde an diesem Tag die Welternährungsorganisation gegründet.|The UN's food agency was founded on this day in 1945.|La FAO est fondée ce jour-là en 1945.|Op deze dag werd in 1945 de Voedsel- en Landbouworganisatie opgericht.
+10-24|globe|Tag der Vereinten Nationen|United Nations Day|Journée des Nations unies|Dag van de Verenigde Naties
+1945 trat an diesem Tag die Charta der Vereinten Nationen in Kraft.|The UN Charter came into force on this day in 1945.|La Charte des Nations unies entre en vigueur ce jour-là en 1945.|Op deze dag trad in 1945 het Handvest van de Verenigde Naties in werking.
+10-25|pasta|Weltnudeltag|World Pasta Day|Journée mondiale des pâtes|Wereldpastadag
+Das Abendessen ist damit entschieden.|That settles dinner, then.|Le dîner est tout trouvé.|Het avondeten is daarmee geregeld.
+10-29|globe|Internationaler Tag des Internets|International Internet Day|Journée internationale d'Internet|Internationale Internetdag
+Die erste Nachricht 1969 sollte „login“ heißen. Nach „lo“ stürzte das System ab.|The first message in 1969 was meant to be "login". The system crashed after "lo".|En 1969, le premier message devait être « login ». Le système planta après « lo ».|Het eerste bericht in 1969 moest “login” zijn. Na “lo” crashte het systeem.
+11-01|leaf|Weltvegantag|World Vegan Day|Journée mondiale du véganisme|Wereldvegandag
+1994 zum 50. Geburtstag der Vegan Society ins Leben gerufen.|Created in 1994 for the Vegan Society's 50th anniversary.|Créée en 1994 pour les 50 ans de la Vegan Society.|In 1994 bedacht bij het vijftigjarig bestaan van de Vegan Society.
+11-10|flask|Welttag der Wissenschaft|World Science Day|Journée mondiale de la science|Wereldwetenschapsdag
+Neugier ist der Anfang von allem.|It all starts with curiosity.|Tout commence par la curiosité.|Alles begint met nieuwsgierigheid.
+11-13|heart|Weltnettigkeitstag|World Kindness Day|Journée mondiale de la gentillesse|Wereldvriendelijkheidsdag
+Ein Lob, ein Lächeln, eine offene Tür – kostet nichts.|A compliment, a smile, a door held open – all free.|Un compliment, un sourire, une porte tenue : c'est gratuit.|Een compliment, een glimlach, een deur openhouden – kost niets.
+11-14|drop|Weltdiabetestag|World Diabetes Day|Journée mondiale du diabète|Wereld Diabetes Dag
+Geburtstag von Frederick Banting, der das Insulin mitentdeckte.|Birthday of Frederick Banting, co-discoverer of insulin.|Anniversaire de Frederick Banting, codécouvreur de l'insuline.|Verjaardag van Frederick Banting, medeontdekker van insuline.
+11-16|dove|Internationaler Tag der Toleranz|International Day for Tolerance|Journée internationale de la tolérance|Internationale Dag van de Tolerantie
+Verschieden sein und trotzdem gut miteinander auskommen.|Being different and still getting along.|Être différents et bien s'entendre quand même.|Verschillend zijn en het toch goed met elkaar vinden.
+11-3-3|book|Welttag der Philosophie|World Philosophy Day|Journée mondiale de la philosophie|Werelddag van de Filosofie
+Heute darf jede Antwort eine neue Frage sein.|Today every answer may be another question.|Aujourd'hui, chaque réponse peut être une question.|Vandaag mag elk antwoord een nieuwe vraag zijn.
+11-19|home|Welttoilettentag|World Toilet Day|Journée mondiale des toilettes|Wereldtoiletdag
+Klingt komisch, ist aber ernst: Milliarden Menschen fehlt eine sichere Toilette.|Sounds funny, but is serious: billions of people lack a safe toilet.|Drôle de nom, vrai sujet : des milliards de personnes n'ont pas de toilettes sûres.|Klinkt grappig, maar is serieus: miljarden mensen hebben geen veilig toilet.
+11-20|balloons|Internationaler Tag der Kinderrechte|World Children's Day|Journée internationale des droits de l'enfant|Internationale Dag van de Rechten van het Kind
+1989 beschlossen die Vereinten Nationen an diesem Tag die Kinderrechtskonvention.|The UN adopted the Convention on the Rights of the Child on this day in 1989.|L'ONU adopte la Convention des droits de l'enfant ce jour-là en 1989.|Op deze dag namen de Verenigde Naties in 1989 het Kinderrechtenverdrag aan.
+11-21|hand|Welt-Hallo-Tag|World Hello Day|Journée mondiale du bonjour|Wereld-hallo-dag
+Zehn Menschen freundlich grüßen – mehr braucht es nicht.|Greet ten people. That is all it takes.|Saluez dix personnes, c'est tout.|Groet tien mensen, meer is het niet.
+11-25|candle|Tag gegen Gewalt an Frauen|Day for the Elimination of Violence against Women|Journée contre les violences faites aux femmes|Dag tegen geweld tegen vrouwen
+Viele Gebäude leuchten heute orange.|Many buildings are lit in orange today.|De nombreux bâtiments s'illuminent en orange.|Veel gebouwen zijn vandaag oranje verlicht.
+12-01|heart|Welt-AIDS-Tag|World AIDS Day|Journée mondiale de lutte contre le sida|Wereldaidsdag
+Die rote Schleife steht für Solidarität mit HIV-positiven Menschen.|The red ribbon stands for solidarity with people living with HIV.|Le ruban rouge symbolise la solidarité avec les personnes séropositives.|Het rode lintje staat voor solidariteit met mensen met hiv.
+12-03|heart|Tag der Menschen mit Behinderungen|International Day of Persons with Disabilities|Journée internationale des personnes handicapées|Dag van Mensen met een Beperking
+Barrieren abbauen – auch die im Kopf.|Breaking down barriers, including those in our heads.|Lever les barrières, y compris dans les têtes.|Drempels weghalen – ook die in ons hoofd.
+12-05|heart|Internationaler Tag des Ehrenamts|International Volunteer Day|Journée internationale des bénévoles|Internationale Vrijwilligersdag
+Danke an alle, die einfach mit anpacken.|Thank you to everyone who simply pitches in.|Merci à toutes celles et ceux qui donnent un coup de main.|Dank aan iedereen die gewoon meehelpt.
+12-10|dove|Tag der Menschenrechte|Human Rights Day|Journée des droits de l'homme|Dag van de Mensenrechten
+1948 verabschiedeten die Vereinten Nationen die Allgemeine Erklärung der Menschenrechte.|The UN adopted the Universal Declaration of Human Rights in 1948.|L'ONU adopte la Déclaration universelle des droits de l'homme en 1948.|In 1948 namen de Verenigde Naties de Universele Verklaring van de Rechten van de Mens aan.
+12-11|mountain|Internationaler Tag der Berge|International Mountain Day|Journée internationale de la montagne|Internationale Dag van de Bergen
+Rund die Hälfte der Menschheit trinkt Wasser, das aus Bergen kommt.|About half of humanity relies on water from the mountains.|Environ la moitié de l'humanité dépend de l'eau des montagnes.|Ongeveer de helft van de mensheid is afhankelijk van water uit de bergen.
+12-14|paw|Welttag des Affen|Monkey Day|Journée du singe|Wereldapendag
+Ein Scherz zweier Kunststudenten aus Michigan, inzwischen weltweit beliebt.|A joke by two art students from Michigan that went around the world.|La blague de deux étudiants en art du Michigan a fait le tour du monde.|Een grap van twee kunststudenten uit Michigan die de wereld rondging.
+12-18|globe|Internationaler Tag der Migranten|International Migrants Day|Journée internationale des migrants|Internationale Dag van de Migrant
+Fast jede Familie hat irgendwo eine Geschichte vom Weggehen und Ankommen.|Almost every family has a story of leaving and arriving somewhere.|Presque chaque famille a une histoire de départ et d'arrivée.|Bijna elke familie heeft ergens een verhaal van weggaan en aankomen.
+12-20|heart|Tag der menschlichen Solidarität|International Human Solidarity Day|Journée internationale de la solidarité humaine|Internationale Dag van de Menselijke Solidariteit
+Zusammen geht es besser.|Things go better together.|Ensemble, on va plus loin.|Samen gaat het beter.

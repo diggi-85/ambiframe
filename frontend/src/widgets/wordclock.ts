@@ -234,7 +234,7 @@ class AfWordclock extends AfTickingWidget {
   render() {
     const o = this.options;
     const l = CLOCKS[o.language as Lang] ? (o.language as Lang) : lang();
-    const now = new Date();
+    const now = this.now;
     // „ES IST“ auf Wunsch weglassen: die ersten beiden Wörter leuchten dann nicht
     const lit = litCells(l, now.getHours(), now.getMinutes(), o.prefix === false ? 2 : 0) ?? new Set();
     const color = o.color as string | undefined;

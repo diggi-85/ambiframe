@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import type { Hass } from "../types";
 import { define } from "../widgets/base";
 
-type Check = { ok: boolean; name?: string; count?: number; latest?: string; error?: string; status?: number };
+type Check = { ok: boolean; name?: string; count?: number; latest?: string; error?: string; status?: number; /** Video-Adresse: was dort läuft */ kind?: "file" | "live" | "youtube" };
 
 const ERRORS: Record<string, string> = {
   address: "Bitte eine Adresse mit https:// eintragen oder einen Vorschlag wählen.",
@@ -12,12 +12,16 @@ const ERRORS: Record<string, string> = {
   http: "Der Server antwortet mit Fehler {status}.",
   not_feed: "Das ist eine Webseite, kein RSS-/Atom-Feed. Oft heißt die Adresse …/feed oder …/rss.",
   empty: "Feed gefunden, aber ohne Meldungen.",
+  no_video: "Hier ist kein Video zu finden. Es gehen: Video-Podcast (RSS), .mp4, Livestream (.m3u8) und YouTube.",
+  not_live: "Dieser Kanal sendet gerade nicht live.",
 };
 
 export class AfFeedCheck extends LitElement {
-  static properties = { hass: { attribute: false }, feed: {}, result: { state: true } };
+  static properties = { hass: { attribute: false }, feed: {}, video: { type: Boolean }, result: { state: true } };
   hass?: Hass;
   feed = "";
+  /** Adresse eines Videos statt eines Nachrichten-Feeds */
+  video = false;
   result?: Check | "busy";
   private timer?: number;
   private asked = "";
@@ -39,7 +43,7 @@ export class AfFeedCheck extends LitElement {
   private async check(feed: string) {
     this.asked = feed;
     this.result = "busy";
-    const res = await this.hass!.callWS<Check>({ type: "ambiframe/news_check", feed }).catch(() => undefined);
+    const res = await this.hass!.callWS<Check>({ type: "ambiframe/news_check", feed, ...(this.video ? { video: true } : {}) }).catch(() => undefined);
     if (feed === this.feed) this.result = res ?? { ok: false, error: "unreachable" };
   }
 
@@ -47,6 +51,9 @@ export class AfFeedCheck extends LitElement {
     const r = this.result;
     if (!r) return nothing;
     if (r === "busy") return html`<span class="busy">${t("Prüfe Quelle …")}</span>`;
+    if (r.kind)
+      return html`<span class="ok">✓ ${r.kind === "live" ? t("Livestream") : r.kind === "youtube" ? t("YouTube: {name}", { name: r.name ?? "" }) : t("Video von {name}", { name: r.name ?? "" })}</span>
+        ${r.latest ? html`<span class="latest">${r.latest}</span>` : nothing}`;
     if (r.ok)
       return html`<span class="ok">✓ ${t("{n} Meldungen von {name}", { n: r.count ?? 0, name: r.name ?? "" })}</span>
         <span class="latest">${t("Neueste:")} ${r.latest}</span>`;

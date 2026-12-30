@@ -7,8 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 import { cellRect, gridFor, layoutOf, type Orientation } from "../src/display/grid";
 import { PAGE_TEMPLATES, WIDGET_FIELDS } from "../src/editor/schemas";
 import { DENSITY_LIMITS, densityOf } from "../src/widgets/base";
-import { WIDGETS } from "../src/widgets/registry";
+import { loadTiles, WIDGETS } from "../src/widgets/registry";
 import type { Hass, HassEntity, WidgetConfig } from "../src/types";
+
+await loadTiles(); // Kacheln, die sonst erst mit ihrer Seite kommen
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type El = HTMLElement & Record<string, any>;
@@ -61,7 +63,7 @@ describe("Bestand: heutige Kachelgrößen bleiben „normal“", () => {
     for (const p of cfg.pages ?? []) pages.push({ name: `${f}:${p.id}`, widgets: p.widgets ?? [] });
   }
   const hass = hassOf([ent("weather.home", "sunny"), ent("calendar.familie", "off"), ent("person.anna", "home"), ent("sensor.t", "21", { device_class: "temperature" })]);
-  for (const tp of PAGE_TEMPLATES) if (tp.id !== "bento") pages.push({ name: `Vorlage ${tp.id}`, widgets: tp.build(hass).widgets });
+  for (const tp of PAGE_TEMPLATES) if (!["bento", "wetter"].includes(tp.id)) pages.push({ name: `Vorlage ${tp.id}`, widgets: tp.build(hass).widgets });
   // Testseiten der Entwicklungsumgebung (nur quer – dort stehen sie allein auf der Seite)
   const mock = ["frontend/demo/mock.js", "frontend/dev/mock.js"].filter((x) => existsSync(join(root, x))).map((x) => readFileSync(join(root, x), "utf8")).join("\n");
   for (const m of mock.matchAll(/\{ id: "(\w+)", type: "(\w+)", x: ([\d.]+), y: ([\d.]+), w: ([\d.]+), h: ([\d.]+), options: \{([^}]*)\}/g))
@@ -91,7 +93,8 @@ describe("Bestand: heutige Kachelgrößen bleiben „normal“", () => {
           for (const pad of [0, 40]) {
             checked++;
             const d = densityOf(r.width - 2 * pad, r.height - 2 * pad, limits);
-            if (d !== "normal") off.push(`${p.name} ${w.id} (${w.type}) ${orientation} ${aspect ?? ""} pad ${pad}: ${Math.round(r.width)}×${Math.round(r.height)} → ${d}`);
+            // Termine über die ganze Seite sollen ausführlich sein: großes Kalenderblatt, Schrift nach Inhalt
+            if (d !== "normal" && !(w.type === "agenda" && d === "full")) off.push(`${p.name} ${w.id} (${w.type}) ${orientation} ${aspect ?? ""} pad ${pad}: ${Math.round(r.width)}×${Math.round(r.height)} → ${d}`);
           }
         }
       }

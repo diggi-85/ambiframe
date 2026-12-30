@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ambiframe · Bildvergleich</title>
+<!-- Seite für tools/visual.mjs: eine Seite der Demo in einem Stil, ohne Leiste – ?page=wetter&theme=papier&mode=dark&near -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0b0b; }
+  af-display { position: fixed; inset: 0; display: block; }
+</style>
+</head>
+<body>
+<script type="module">
+  import "../../custom_components/ambiframe/frontend/ambiframe.js";
+  import { load } from "../node_modules/js-yaml/dist/js-yaml.mjs";
+  import { createMock, demoConfig, demoStates, fakeCameraPlayer, withoutRadar } from "./mock.js";
+
+  const params = new URLSearchParams(location.search);
+  fakeCameraPlayer();
+  const config = demoConfig(load(await (await fetch("../../examples/beispiel.yaml")).text()));
+  const el = document.createElement("af-display");
+  const mock = createMock((hass) => (el.hass = hass), { config, states: demoStates(), photos: "../../custom_components/ambiframe/frontend/photos" });
+  el.setAttribute("display-id", config.displays[0].id);
+  el.fixedPage = params.get("page");
+  // near = Kacheln statt Fernansicht, far = Textgröße „aus der Ferne“; Karten und Radar kämen von fremden Servern
+  mock.hass.connection.subscribeMessage((m) => {
+    const c = params.has("near") ? withoutRadar(structuredClone(m.config)) : m.config;
+    el.config = { ...c, displays: c.displays.map((d) => ({ ...d, ...(params.has("near") && { far_view: false }), ...(params.has("far") && { text_size: "far" }) })) };
+  }, { type: "ambiframe/config/subscribe" });
+  el.hass = mock.hass;
+  window.ambiframeDev = { mock, el };
+  document.body.append(el);
+</script>
+</body>
+</html>

@@ -99,7 +99,7 @@
         },
         "layout": {
           "name": "Optik",
-          "description": "Karte oder große Schlagzeile."
+          "description": "Leise am Rand, groß mit Zeichnung, dringend, Schlagzeile oder Karte."
         },
         "target": {
           "name": "Wo?",
@@ -140,6 +140,9 @@
       },
       "summary": {
         "name": "Zusammenfassung"
+      },
+      "unusual": {
+        "name": "Auffälligkeiten"
       }
     },
     "switch": {
@@ -215,8 +218,11 @@
   "selector": {
     "notify_layout": {
       "options": {
-        "card": "Karte",
-        "headline": "Schlagzeile"
+        "edge": "Leise am Rand",
+        "stage": "Groß mit Zeichnung",
+        "urgent": "Dringend",
+        "headline": "Schlagzeile",
+        "card": "Karte"
       }
     },
     "notify_target": {
@@ -225,6 +231,65 @@
         "present": "Nur wo jemand ist",
         "wave": "Nacheinander"
       }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Ambiframe ist nicht eingerichtet."
+    },
+    "yaml_unreadable": {
+      "message": "Das YAML ist nicht lesbar: {error}"
+    },
+    "file_outside": {
+      "message": "Die Datei muss im Konfigurationsordner von Home Assistant liegen."
+    },
+    "file_unreadable": {
+      "message": "Die Datei ist nicht lesbar: {error}"
+    },
+    "nothing_to_import": {
+      "message": "Gib „config“, „yaml“ oder „file“ an."
+    },
+    "invalid_config": {
+      "message": "Die Konfiguration ist ungültig: {error}"
+    },
+    "summary_failed": {
+      "message": "Die Zusammenfassung konnte nicht erstellt werden. Einzelheiten stehen im Protokoll."
+    },
+    "unknown_display": {
+      "message": "Dieses Display gibt es nicht: {display}"
+    },
+    "unknown_entity": {
+      "message": "{entity} gibt es nicht."
+    },
+    "no_internal_url": {
+      "message": "Home Assistant kennt seine Adresse im Heimnetz nicht. Trage sie unter Einstellungen → System → Netzwerk ein."
+    },
+    "not_apple_tv": {
+      "message": "{entity} ist kein Apple TV."
+    },
+    "not_paired": {
+      "message": "Das Apple TV ist noch nicht mit Ambiframe gekoppelt. Das geht unter Einstellungen → Geräte & Dienste → Ambiframe → Konfigurieren, mit der PIN vom Fernseher."
+    },
+    "airplay_no_channel": {
+      "message": "Das Apple TV hat keinen Steuerkanal angeboten."
+    },
+    "airplay_refused": {
+      "message": "Das Apple TV lehnt die Wiedergabe ab (Status {status})."
+    },
+    "airplay_failed": {
+      "message": "AirPlay ist fehlgeschlagen: {error}"
+    },
+    "airplay_ended": {
+      "message": "AirPlay wurde beendet, bevor das Bild kam."
+    },
+    "stream_off": {
+      "message": "Schalte beim Display „{display}“ zuerst den Videostream ein."
+    },
+    "stream_camera_missing": {
+      "message": "Die Kamera für den Videostream fehlt. Lade Ambiframe neu."
+    },
+    "no_video_player": {
+      "message": "{entity} kann keine Videos abspielen."
     }
   }
 }

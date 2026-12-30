@@ -1,16 +1,19 @@
-// Übersicht-Widgets: Termine, Läuft gerade, Geräte, Rollläden
+// Übersicht-Widgets: Termine, Geräte, Rollläden
 import { locale, t } from "../i18n";
 import { css, html, nothing } from "lit";
-import { keyed } from "lit/directives/keyed.js";
 import { anyIcon } from "../icons";
 import { applianceOf, deviceIcon, hasDevice } from "./devices";
-import { batteryIcon, calendarIcon, checkIcon, coverIcon, musicBars, vinyl } from "./scenes";
+import { batteryIcon, calendarIcon, checkIcon, coverIcon } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { HassEntity } from "../types";
-import { batteryOverview, dayDiff, duration, fmt, fmtTime, numberOf, parseDate, relDay, stateOf, valueOf, type BatteryItem } from "../util";
-import { AfTickingWidget, DENSITY_LIMITS, define } from "./base";
-import { SOON } from "../statement";
-import { isDryer, machine, machineStyles } from "./machine";
+import { BATTERY_URGENT_DAYS, batteryOverview, dayDiff, daysUntil, duration, fmt, fmtTime, nameOf, numberOf, parseDate, relDay, SOON, startOfDay, stateOf, untilText, valueOf, type BatteryItem } from "../util";
+import { AfTickingWidget, DENSITY_LIMITS, define, type BigView } from "./base";
+import { addDays, colorOf, eventsOn, firstWeekday, legendOf, loadSpan, monthDays, startOf, endOf, watchEvents, weekStart, withRecent } from "../calendar";
+import { isAllDay, type CalEvent } from "../data";
+import { calendarStyles, HEAD, LANE, legend, monthView, trimDays, weekView } from "./calendar-grid";
+import { holidayNames, watchHolidays } from "../holidays";
+import { insight, type BatteryForecasts } from "../insights";
+import { isDryer, porthole, portholeStyles } from "./machine";
 
 const rowStyles = css`
   .label {
@@ -79,15 +82,14 @@ const rowStyles = css`
 
 /* ───────── Termine ───────── */
 
-interface CalEvent {
-  start: string;
-  end: string;
-  summary: string;
-  location?: string;
-  calendar: string;
-}
+/** „Dezember – Januar 2027“ über einer Ansicht, die in den nächsten Monat reicht */
+const monthSpan = (days: Date[]): string => {
+  const [a, b] = [days[0], days.at(-1)!];
+  const name = (d: Date, year?: boolean) => d.toLocaleDateString(locale(), { month: "long", ...(year && { year: "numeric" }) });
+  return a.getMonth() === b.getMonth() ? name(b, true) : `${name(a)} – ${name(b, true)}`;
+};
 
-/** Termine der nächsten Tage. Optionen: calendars [ids], days, max, location (bool), label. */
+/** Termine der nächsten Tage. Optionen: calendars [ids], days, max, location (bool), label; view (week | month), week_from, week_days, month_from, week_numbers, people, add. */
 class AfAgenda extends AfTickingWidget {
   static styles = [
     widgetStyles,
@@ -95,8 +97,8 @@ class AfAgenda extends AfTickingWidget {
     css`
       .day {
         font-size: calc(16px * var(--af-fs, 1));
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
+        letter-spacing: var(--af-label-track, 0.14em);
+        text-transform: var(--af-label-case, uppercase);
         color: var(--af-accent-text);
         margin: 18px 0 2px;
         display: flex;
@@ -121,16 +123,198 @@ class AfAgenda extends AfTickingWidget {
       .time.allday {
         font-size: calc(16px * var(--af-fs, 1));
         letter-spacing: 0.02em;
+        /* „toute la journée“ steht zweizeilig, statt in den Termin zu laufen */
+        white-space: normal;
+        line-height: 1.15;
+      }
+      /* Viel Platz: links das Kalenderblatt, rechts die Termine – je weniger, desto größer (--g) */
+      :host([density="full"]) {
+        display: flex;
+        flex-direction: column;
+      }
+      .wide {
+        flex: 1 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 48px;
+      }
+      .sheet {
+        flex: none;
+        color: var(--af-accent-text);
+        font-size: var(--sheet);
+        line-height: 1;
+      }
+      .sheet .sc {
+        stroke-width: 0.55;
+      }
+      .sheet .sc-fold {
+        --curl: 0.3;
+        stroke-width: 0.55;
+      }
+      /* deckend, damit beim Durchblättern nicht alle Tage übereinander durchscheinen */
+      .sheet .sc-leaf path {
+        fill: color-mix(in srgb, var(--af-accent) 14%, var(--af-bg));
+      }
+      .wide section {
+        break-inside: avoid;
+        padding: 9px 0;
+      }
+      .wide .two {
+        columns: 2;
+        column-gap: 40px;
+      }
+      .wide .day {
+        margin: 0 0 2px;
+        font-size: calc(16px * var(--af-fs, 1) * min(var(--g), 1.5));
+      }
+      .wide .row {
+        gap: calc(16px * var(--g));
+        padding: calc(14px * var(--af-dense, 1) * min(var(--g), 1.6)) 0;
+      }
+      .wide .day + .row {
+        border-top: 0;
+      }
+      .wide .time {
+        width: calc(var(--time) * var(--af-fs, 1) * var(--g));
+        font-size: calc(19px * var(--af-fs, 1) * var(--g));
+      }
+      .wide .time.allday {
+        font-size: calc(16px * var(--af-fs, 1) * var(--g));
+      }
+      .wide .a {
+        font-size: calc(21px * var(--af-fs, 1) * var(--g));
+        line-height: 1.3;
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      .wide .b {
+        font-size: calc(16px * var(--af-fs, 1) * min(var(--g), 1.8));
+      }
+      .wide .none {
+        font-size: calc(38px * var(--af-fs, 1));
+        line-height: 1.25;
+        color: var(--af-ink-2);
+      }
+      /* Woche und Monat: Kopfzeile, darunter füllt das Raster die Kachel */
+      :host([view]) {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .calhead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 24px;
+      }
+      .calhead h2 {
+        margin: 0;
+        font-size: calc(30px * var(--af-fs, 1));
+        font-weight: var(--af-display-weight, 400);
+        line-height: 1.15;
       }
     `,
+    calendarStyles,
   ];
+
+  /** Wie stark die Schrift wächst: füllt die Höhe, aber der längste Titel soll in zwei Zeilen passen. Wird es zu voll: zwei Spalten */
+  private growth(list: CalEvent[], time: number): { g: number; two: boolean } {
+    const days = new Set(list.map((e) => startOf(e).toDateString())).size;
+    const places = this.options.location === false ? 0 : list.filter((e) => e.location).length;
+    const free = this.offsetHeight - 40;
+    const need = days * 46 + list.length * 55 + places * 22;
+    const two = days > 1 && need > free && this.offsetWidth >= 900;
+    const width = this.offsetWidth * 0.66 * (two ? 0.47 : 1);
+    const byHeight = (free * 0.95) / (two ? need * 0.6 : need);
+    const byWidth = (width * 2) / (Math.max(...list.map((e) => e.summary.length)) * 11 + time * 2 + 32);
+    // und das längste Wort in eine
+    const word = Math.max(...list.flatMap((e) => e.summary.split(/\s+/)).map((w) => w.length));
+    const byWord = (width - 20) / (word * 13 + time + 16);
+    return { g: Math.round(Math.max(1, Math.min(2.8, byHeight, byWidth, byWord)) * 100) / 100, two };
+  }
 
   private events: CalEvent[] = [];
   private loadedAt = 0;
+  /** Mindestens einmal gelungen – vorher hieße „Keine Termine“ nur, dass der Kalender nicht antwortet */
+  private loaded = false;
   private loading = false;
+  private unwatch: (() => void)[] = [];
+  private box?: ResizeObserver;
+  private boxed = "";
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.unwatch = [watchEvents(() => ((this.loadedAt = 0), this.requestUpdate())), watchHolidays(() => this.view && this.requestUpdate())];
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.unwatch.forEach((fn) => fn());
+    this.box?.disconnect();
+    this.box = undefined;
+  }
 
   protected shouldUpdate(): boolean {
     return true;
+  }
+
+  private get view(): "week" | "month" | undefined {
+    return ["week", "month"].includes(this.options.view) ? this.options.view : undefined;
+  }
+
+  /** Antippen: der große Kalender zum Blättern (und Eintragen, wenn erlaubt) */
+  bigView(): BigView | undefined {
+    return (this.options.calendars ?? []).length ? { type: "calendar", items: [{}], index: 0 } : undefined;
+  }
+
+  protected updated(changed: Parameters<AfTickingWidget["updated"]>[0]): void {
+    super.updated(changed);
+    if (this.view === "week") trimDays(this.renderRoot);
+  }
+
+  /** Woche oder Monat: Wie viele Zeilen je Tag passen, hängt von der Größe der Kachel ab */
+  private renderGrid(view: "week" | "month") {
+    const o = this.options;
+    const ids = (o.calendars ?? []) as string[];
+    if (!this.box && typeof ResizeObserver !== "undefined") {
+      this.box = new ResizeObserver(() => `${this.offsetWidth}x${this.offsetHeight}` !== this.boxed && this.requestUpdate());
+      this.box.observe(this);
+    }
+    const [w, h] = [this.offsetWidth, this.offsetHeight];
+    this.boxed = `${w}x${h}`;
+    const fs = parseFloat(getComputedStyle(this).getPropertyValue("--af-fs")) || 1;
+    const now = this.now;
+    const today = startOfDay(now);
+    const first = firstWeekday(this.hass, locale());
+    const whole = o.week_from === "start";
+    const n = whole ? 7 : Math.min(14, Math.max(2, Math.round(Number(o.week_days ?? 7))));
+    // „ab dieser Woche“: am Monatsende stünde sonst fast nur Vergangenes da
+    const rolling = o.month_from === "week";
+    const days = view === "month" ? (rolling ? Array.from({ length: 35 }, (_, i) => addDays(weekStart(today, first), i)) : monthDays(today, first)) : Array.from({ length: n }, (_, i) => addDays(whole ? weekStart(today, first) : today, i));
+    if (this.hass && ids.length)
+      void loadSpan(this.hass, ids, days[0], addDays(days.at(-1)!, 1)).then((events) => {
+        if (JSON.stringify(events) === JSON.stringify(this.events)) return;
+        this.events = events;
+        this.requestUpdate();
+      });
+    const people = (o.people ?? []) as Parameters<typeof colorOf>[1];
+    const common = { events: this.events, now, color: (e: CalEvent) => colorOf(e, people, ids), holidays: o.holidays === false ? undefined : holidayNames(this.hass) };
+    const names = legend(legendOf(people, ids, (id) => nameOf(this.hass, id)));
+    if (view === "week") {
+      const stacked = !!w && w / n < 118 * fs;
+      const most = Math.max(1, ...days.map((d) => eventsOn(this.events, d).length));
+      const scale = h ? Math.max(1, Math.min(1.4, stacked ? (h / n - 20) / 82 : Math.min((h - 100) / (most * 84 * fs), w / n / (128 * fs)))) : 1;
+      return html`${o.label === false ? names : html`<div class="calhead"><div class="label">${o.label ?? t("Termine")}</div>${names}</div>`}
+        ${weekView({ ...common, from: days[0], days: n, stacked, scale: Math.round(scale * 100) / 100, location: o.location })}`;
+    }
+    const head = o.label === false ? 0 : 46 * fs;
+    const line = ((h - head - 30 * fs) / (days.length / 7) - 5 - HEAD * fs) / (LANE * fs);
+    const rows = !h ? 3 : w / 7 < 92 * fs ? 0 : Math.max(0, Math.min(12, Math.floor(line)));
+    return html`${o.label === false ? nothing : html`<div class="calhead"><h2 class="display">${o.label ?? rolling ? monthSpan(days) : today.toLocaleDateString(locale(), { month: "long", year: "numeric" })}</h2>${rows ? names : nothing}</div>`}
+      ${monthView({ ...common, days, month: rolling ? undefined : today.getMonth(), rows, narrow: w / 7 < 124 * fs, weekNumbers: !!o.week_numbers && rows > 0 })}`;
   }
 
   private async load(): Promise<void> {
@@ -146,343 +330,67 @@ class AfAgenda extends AfTickingWidget {
         service_data: { duration: { days: Number(this.options.days ?? 7) } },
         return_response: true,
       });
-      this.events = Object.entries(res.response ?? {})
-        .flatMap(([calendar, r]) => r.events.map((e) => ({ ...e, calendar })))
-        .sort((a, b) => (parseDate(a.start)?.getTime() ?? 0) - (parseDate(b.start)?.getTime() ?? 0));
-    } catch {
-      this.events = [];
-    } finally {
+      this.events = withRecent(Object.entries(res.response ?? {}).flatMap(([calendar, r]) => r.events.map((e) => ({ ...e, calendar }))), ids).sort(
+        (a, b) => startOf(a).getTime() - startOf(b).getTime(),
+      );
       this.loadedAt = Date.now();
+      this.loaded = true;
+    } catch {
+      this.loadedAt = Date.now() - 9 * 60e3; // letzter Stand bleibt stehen, in einer Minute wieder
+    } finally {
       this.loading = false;
       this.requestUpdate();
     }
   }
 
   render() {
+    const view = this.view;
+    view ? this.setAttribute("view", view) : this.removeAttribute("view");
+    if (view) return this.renderGrid(view);
     if (Date.now() - this.loadedAt > 10 * 60e3) void this.load();
     const o = this.options;
     const now = Date.now();
     // kompakt: nur der nächste Termin
-    const max = this.density(DENSITY_LIMITS.agenda) === "compact" ? 1 : Number(o.max ?? 6);
+    const stage = this.density(DENSITY_LIMITS.agenda);
+    const wide = stage === "full";
+    const max = stage === "compact" ? 1 : Number(o.max ?? 6);
     const list = this.events
-      .filter((e) => (parseDate(e.end)?.getTime() ?? 0) > now)
+      .filter((e) => endOf(e).getTime() > now)
       .slice(0, max);
     const label = o.label === false ? nothing : html`<div class="label">${o.label ?? t("Termine")}</div>`;
-    if (!list.length) return html`${label}<div class="calm">${anyIcon("check")}${this.loadedAt ? o.empty_text ?? t("Keine Termine in den nächsten Tagen") : t("Lädt …")}</div>`;
+    const sheet = (date: Date) => html`<div class="sheet" style="--sheet:${Math.round(Math.min(this.offsetHeight * 0.66, this.offsetWidth * 0.29))}px">${calendarIcon(date, true, Math.max(1, Math.min(6, dayDiff(date))))}</div>`;
+    if (!list.length && wide && this.loaded) return html`${label}<div class="wide">${sheet(new Date())}<div class="none">${o.empty_text ?? t("Keine Termine in den nächsten Tagen")}</div></div>`;
+    if (!list.length) return html`${label}<div class="calm">${anyIcon("check")}${this.loaded ? o.empty_text ?? t("Keine Termine in den nächsten Tagen") : t("Lädt …")}</div>`;
+    // „ganztags“ braucht eine breitere Spalte als eine Uhrzeit
+    const time = list.some((e) => !e.start.includes("T")) ? 84 : 60;
+    const { g, two } = this.growth(list, time);
     let lastDay = "";
+    const rows = list.map((e, i) => {
+      const start = startOf(e);
+      const allDay = isAllDay(e);
+      const dayKey = start.toDateString();
+      const near = dayDiff(start) <= 2;
+      const full = start.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
+      // groß steht das Datum des ersten Tages schon auf dem Kalenderblatt daneben
+      const pic = wide && !i ? nothing : calendarIcon(start, start.getTime() > now && start.getTime() - now < SOON && !allDay);
+      const head = dayKey !== lastDay ? html`<div class="day">${pic}${near ? relDay(start) : full}${near && wide && !two && this.offsetWidth >= 900 ? ` · ${full}` : ""}</div>` : nothing;
+      lastDay = dayKey;
+      return html`${head}
+        <div class="row">
+          <div class="time num ${allDay ? "allday" : ""}">${allDay ? t("ganztags") : fmtTime(start)}</div>
+          <div class="grow">
+            <div class="a">${e.summary}</div>
+            ${o.location !== false && e.location ? html`<div class="b">${e.location.split(",")[0]}</div>` : nothing}
+          </div>
+        </div>`;
+    });
+    if (!wide) return html`${label}${rows}`;
+    const byDay: unknown[][] = [];
+    list.forEach((e, i) => (i && startOf(e).toDateString() === startOf(list[i - 1]).toDateString() ? byDay.at(-1)!.push(rows[i]) : byDay.push([rows[i]])));
     return html`${label}
-      ${list.map((e) => {
-        const start = parseDate(e.start)!;
-        const allDay = !e.start.includes("T");
-        const dayKey = start.toDateString();
-        const head = dayKey !== lastDay ? html`<div class="day">${calendarIcon(start, start.getTime() > now && start.getTime() - now < SOON && !allDay)}${dayDiff(start) <= 2 ? relDay(start) : start.toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}</div>` : nothing;
-        lastDay = dayKey;
-        return html`${head}
-          <div class="row">
-            <div class="time num ${allDay ? "allday" : ""}">${allDay ? t("ganztags") : fmtTime(start)}</div>
-            <div class="grow">
-              <div class="a">${e.summary}</div>
-              ${o.location !== false && e.location ? html`<div class="b">${e.location.split(",")[0]}</div>` : nothing}
-            </div>
-          </div>`;
-      })}`;
-  }
-}
-
-/* ───────── Läuft gerade ───────── */
-
-/** Abgelaufene Wiedergabezeit eines Players in Sekunden (läuft zwischen den Meldungen von HA selbst weiter) */
-const mediaPosition = (s: HassEntity): number | undefined => {
-  let pos = Number(s.attributes.media_position);
-  if (!Number.isFinite(pos)) return undefined;
-  const at = s.attributes.media_position_updated_at as string | undefined;
-  if (s.state === "playing" && at) pos += (Date.now() - new Date(at).getTime()) / 1000;
-  return pos;
-};
-
-const mmss = (secs: number): string => {
-  const v = Math.max(0, Math.round(secs));
-  const h = Math.floor(v / 3600);
-  const m = Math.floor((v % 3600) / 60);
-  const sec = String(v % 60).padStart(2, "0");
-  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-};
-
-/**
- * Medien. Optionen: entities [media_player], label, show_paused (bool), variant (full = ganze Seite mit großem Cover
- * und Wiedergabefortschritt). Zeigt den ersten, der spielt.
- */
-class AfMedia extends AfTickingWidget {
-  static styles = [
-    widgetStyles,
-    rowStyles,
-    css`
-      .wrap {
-        display: flex;
-        gap: 22px;
-        align-items: center;
-      }
-      .cover {
-        width: 120px;
-        height: 120px;
-        border-radius: 18px;
-        flex: none;
-        background: var(--af-surface) center / cover;
-        border: 1px solid var(--af-line);
-        display: grid;
-        place-items: center;
-        font-size: 44px;
-        color: var(--af-accent-text);
-      }
-      .title {
-        font-size: 30px;
-        line-height: 1.15;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-      }
-      .artist {
-        font-size: calc(19px * var(--af-fs, 1));
-        color: var(--af-ink-2);
-        margin-top: 6px;
-      }
-      .where {
-        font-size: calc(16px * var(--af-fs, 1));
-        color: var(--af-ink-3);
-        margin-top: 10px;
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-      .sc-bars {
-        color: var(--af-accent);
-        flex: none;
-      }
-      .label .sc-bars {
-        font-size: 1.25em;
-        margin-right: 0.5em;
-        vertical-align: -0.18em;
-      }
-
-      /* Ganze Seite: großes Cover in der Mitte, darunter Titel und Fortschritt – alles zentriert */
-      .full {
-        height: 100%;
-        container-type: size;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        gap: 36px;
-      }
-      .full .art {
-        position: relative;
-        /* so groß wie möglich und immer quadratisch – im Querformat nach Höhe, im Hochformat nach Breite */
-        width: min(56cqh, 80cqw);
-        aspect-ratio: 1;
-        flex: none;
-      }
-      .full .glow,
-      :is(.full, .side) .pic {
-        position: absolute;
-        inset: 0;
-        border-radius: 26px;
-        background: var(--af-surface) center / cover;
-      }
-      .full .glow {
-        filter: blur(70px) saturate(1.3);
-        opacity: 0.35;
-        transform: scale(1.02) translateY(10px);
-      }
-      :is(.full, .side) .pic {
-        border: 1px solid var(--af-line);
-        box-shadow: 0 14px 40px rgba(0, 0, 0, 0.2);
-        display: grid;
-        place-items: center;
-        font-size: 120px;
-        color: var(--af-accent-text);
-        animation: cover-in 1.2s var(--af-ease, ease) backwards;
-      }
-      @keyframes cover-in {
-        from {
-          opacity: 0;
-          transform: scale(0.97);
-        }
-      }
-      /* Wie das Vollbild beim Liedwechsel: Cover links, Text rechts (hochkant: untereinander) – Hintergrund „Musik-Cover“ der Seite */
-      .side {
-        height: 100%;
-        container-type: size;
-        display: flex;
-        align-items: center;
-        gap: 6cqw;
-        padding: 0 4cqw;
-        box-sizing: border-box;
-      }
-      .side .pic {
-        position: relative;
-        width: min(72cqh, 40cqw);
-        aspect-ratio: 1;
-        flex: none;
-        border-radius: 30px;
-        border: 0;
-        box-shadow: 0 40px 110px rgba(0, 0, 0, 0.55);
-        background: var(--af-surface) center / cover;
-      }
-      .side .text {
-        flex: 1;
-        min-width: 0;
-      }
-      .side .title {
-        font-size: clamp(32px, 9cqh, 72px);
-        line-height: 1.04;
-        margin-top: 18px;
-        -webkit-line-clamp: 3;
-      }
-      .side .artist {
-        font-size: clamp(20px, 4.5cqh, 32px);
-        margin-top: 14px;
-      }
-      .side .prog {
-        margin-top: 44px;
-        max-width: 620px;
-      }
-      @container (aspect-ratio < 1) {
-        .side {
-          flex-direction: column;
-          justify-content: center;
-          align-items: flex-start;
-          gap: 6cqh;
-        }
-        .side .pic {
-          width: min(80cqw, 50cqh);
-          align-self: center;
-        }
-        .side .text {
-          width: 100%;
-          flex: none;
-        }
-      }
-      .full .text {
-        width: min(100%, 900px);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-      }
-      :is(.full, .side) .title {
-        font-size: calc(60px * var(--af-fs, 1));
-        line-height: 1.1;
-        margin-top: 10px;
-        -webkit-line-clamp: 2;
-        text-wrap: balance;
-      }
-      :is(.full, .side) .artist {
-        font-size: calc(34px * var(--af-fs, 1));
-        margin-top: 8px;
-      }
-      :is(.full, .side) .album {
-        font-size: calc(22px * var(--af-fs, 1));
-        color: var(--af-ink-3);
-        margin-top: 4px;
-      }
-      :is(.full, .side) .prog {
-        margin-top: 24px;
-        width: min(100%, 560px);
-      }
-      :is(.full, .side) .bar {
-        height: 4px;
-        border-radius: 2px;
-        background: var(--af-line);
-        overflow: hidden;
-      }
-      :is(.full, .side) .bar i {
-        display: block;
-        height: 100%;
-        background: var(--af-accent);
-        transform-origin: left;
-        transition: transform 1s linear;
-      }
-      :is(.full, .side) .times {
-        display: flex;
-        justify-content: space-between;
-        margin-top: 10px;
-        font-size: calc(20px * var(--af-fs, 1));
-        color: var(--af-ink-2);
-      }
-    `,
-  ];
-
-  private secTimer?: number;
-
-  disconnectedCallback(): void {
-    super.disconnectedCallback();
-    clearInterval(this.secTimer);
-  }
-
-  protected shouldUpdate(): boolean {
-    return true;
-  }
-
-  /** Ganze Seite: Fortschritt jede Sekunde weiterzählen, solange etwas spielt */
-  private tickEverySecond(on: boolean): void {
-    if (on && !this.secTimer) this.secTimer = window.setInterval(() => this.requestUpdate(), 1000);
-    if (!on && this.secTimer) {
-      clearInterval(this.secTimer);
-      this.secTimer = undefined;
-    }
-  }
-
-  private renderFull(s: HassEntity, side = false) {
-    const a = s.attributes;
-    const pic = a.entity_picture as string | undefined;
-    const dur = Number(a.media_duration);
-    const pos = mediaPosition(s);
-    const known = dur > 0 && pos != null;
-    const share = known ? Math.min(1, Math.max(0, pos / dur)) : 0;
-    const where = [a.friendly_name, s.state === "paused" ? t("pausiert") : ""].filter(Boolean).join(" · ");
-    const art = html`<div class="pic" style=${pic ? `background-image:url('${pic}')` : ""}>${pic ? "" : vinyl(s.state === "playing")}</div>`;
-    return html`<div class=${side ? "side" : "full"}>
-      ${side
-        ? keyed(pic ?? a.media_title, art)
-        : html`<div class="art">
-            ${pic ? html`<div class="glow" style="background-image:url('${pic}')"></div>` : nothing}
-            ${art}
-          </div>`}
-      <div class="text">
-        ${this.options.label === false ? nothing : html`<div class="label">${musicBars(s.state === "playing")}${this.options.label ?? t("Läuft gerade")}${where ? ` · ${where}` : ""}</div>`}
-        <div class="title display">${a.media_title ?? a.app_name ?? t("Musik")}</div>
-        ${a.media_artist ? html`<div class="artist">${a.media_artist}</div>` : nothing}
-        ${a.media_album_name && a.media_album_name !== a.media_title ? html`<div class="album">${a.media_album_name}</div>` : nothing}
-        ${known
-          ? html`<div class="prog">
-              <div class="bar"><i style="transform:scaleX(${share})"></i></div>
-              <div class="times num tick"><span>${mmss(pos)}</span><span>−${mmss(dur - pos)}</span></div>
-            </div>`
-          : nothing}
-      </div>
-    </div>`;
-  }
-
-  render() {
-    const o = this.options;
-    const players = ((o.entities ?? []) as string[]).map((id) => stateOf(this.hass, id)).filter((s): s is HassEntity => !!s);
-    const playing = players.find((s) => s.state === "playing") ?? (o.show_paused ? players.find((s) => s.state === "paused") : undefined);
-    const big = o.variant === "full" || o.variant === "side";
-    this.tickEverySecond(big && playing?.state === "playing");
-    if (playing && big) return this.renderFull(playing, o.variant === "side");
-    const label = o.label === false ? nothing : html`<div class="label">${o.label ?? t("Läuft gerade")}</div>`;
-    if (!playing) return html`${label}<div class="calm">${anyIcon("check")}${o.empty_text ?? t("Gerade läuft nichts")}</div>`;
-    const a = playing.attributes;
-    const pic = a.entity_picture as string | undefined;
-    return html`${label}
-      <div class="wrap">
-        <div class="cover" style=${pic ? `background-image:url('${pic}')` : ""}>${pic ? "" : vinyl(playing.state === "playing")}</div>
-        <div class="grow">
-          <div class="title display">${a.media_title ?? a.app_name ?? t("Musik")}</div>
-          ${a.media_artist ? html`<div class="artist">${a.media_artist}</div>` : nothing}
-          <div class="where">${musicBars(playing.state === "playing")}${a.friendly_name}${playing.state === "paused" ? ` · ${t("pausiert")}` : ""}${a.source ? ` · ${a.source}` : ""}</div>
-        </div>
+      <div class="wide" style="--g:${g};--time:${time}px">
+        ${sheet(startOf(list[0]))}
+        <div class="grow"><div class=${two ? "two" : ""}>${byDay.map((d) => html`<section>${d}</section>`)}</div></div>
       </div>`;
   }
 }
@@ -542,7 +450,7 @@ class AfAppliances extends AfTickingWidget {
   static styles = [
     widgetStyles,
     rowStyles,
-    machineStyles,
+    portholeStyles,
     css`
       /* Karten: je laufendem Gerät eine, nebeneinander (hochkant untereinander) – füllen die Kachel unter der Überschrift */
       :host([variant="cards"]) {
@@ -559,6 +467,8 @@ class AfAppliances extends AfTickingWidget {
         gap: 18px;
       }
       .unit {
+        /* Durchmesser des Bullauges */
+        --d: min(46cqh, 78cqw);
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -573,28 +483,9 @@ class AfAppliances extends AfTickingWidget {
         border: 1px solid var(--af-line);
         min-width: 0;
       }
-      .mach.dev svg {
-        display: block;
-        width: 100%;
-        height: 100%;
-        color: var(--af-ink-2);
-      }
-      .mach {
-        flex: none;
-        height: min(38cqh, 260px);
-        width: auto;
-        aspect-ratio: 100 / 120;
-        overflow: visible;
-        margin-top: 24px; /* Platz für die aufsteigende Wärme */
-      }
       .info {
         min-width: 0;
         width: 100%;
-      }
-      .info .meter {
-        max-width: 320px;
-        margin-left: auto;
-        margin-right: auto;
       }
       .info .name {
         font-size: calc(26px * var(--af-fs, 1));
@@ -609,12 +500,12 @@ class AfAppliances extends AfTickingWidget {
         color: var(--af-accent-text);
         background: color-mix(in srgb, var(--af-accent) 14%, transparent);
       }
-      .info .watt {
+      .info .ready {
         font-size: min(clamp(48px, 13cqh, 96px), calc(24cqw * var(--af-wide, 1)));
         line-height: 1;
         margin-top: 12px;
       }
-      .info .watt small {
+      .info .ready small {
         font-size: 0.4em;
         color: var(--af-ink-3);
         margin-left: 4px;
@@ -630,9 +521,6 @@ class AfAppliances extends AfTickingWidget {
         display: grid;
         gap: 4px;
       }
-      .info .meter {
-        margin-top: 12px;
-      }
       /* hochkant: Karten untereinander, Maschine links, Zahlen rechts */
       @container geraete (aspect-ratio < 1) {
         .cards {
@@ -641,24 +529,19 @@ class AfAppliances extends AfTickingWidget {
           grid-auto-rows: minmax(0, 1fr);
         }
         .unit {
+          --d: min(78cqh, 40cqw);
           flex-direction: row;
           justify-content: center;
           gap: 40px;
           padding: 16px 36px;
           text-align: left;
         }
-        .mach {
-          height: min(62cqh, 240px);
-        }
         .info {
           width: auto;
           flex: 0 1 320px;
         }
-        .info .watt {
+        .info .ready {
           font-size: min(clamp(44px, 22cqh, 96px), calc(18cqw * var(--af-wide, 1)));
-        }
-        .info .meter {
-          margin-left: 0;
         }
       }
     `,
@@ -688,22 +571,19 @@ class AfAppliances extends AfTickingWidget {
             const program = programOf(h, i.program);
             const art = applianceOf(i);
             return html`<div class="unit">
-              ${art && !["washer", "dryer"].includes(art) ? html`<div class="mach dev">${deviceIcon(art, true)}</div>` : machine(isDryer(i))}
+              ${porthole(art && !["washer", "dryer"].includes(art) ? undefined : isDryer(i) ? "dryer" : "washer", { progress: progress ?? undefined, art: art && deviceIcon(art, true) })}
               <div class="info">
                 <div class="name">${i.name}</div>
                 ${program ? html`<div class="prog">${program}</div>` : nothing}
                 ${end
-                  ? html`<div class="watt display num">${fmtTime(end)}</div><div class="done">${t("fertig")}</div>`
+                  ? html`<div class="ready display num">${fmtTime(end)}</div><div class="done">${t("fertig")}</div>`
                   : progress != null
-                    ? html`<div class="watt display num">${fmt(progress, 0)}<small>%</small></div>`
-                    : watts != null
-                      ? html`<div class="watt display num">${fmt(watts, 0)}<small>W</small></div>`
-                      : nothing}
+                    ? html`<div class="ready display num">${fmt(progress, 0)}<small>%</small></div>`
+                    : nothing}
                 <div class="facts num">
                   ${since ? html`<span>${t("läuft seit {time}", { time: duration(Date.now() - since.getTime()) })}</span>` : nothing}
-                  <span>${[watts != null && (end || progress != null) ? `${fmt(watts, 0)} W` : "", cost != null && cost > 0 ? t("bisher {cost}", { cost: `${fmt(cost, 2)} €` }) : ""].filter(Boolean).join(" · ")}</span>
+                  <span>${[watts != null ? `${fmt(watts, 0)} W` : "", cost != null && cost > 0 ? t("bisher {cost}", { cost: `${fmt(cost, 2)} €` }) : ""].filter(Boolean).join(" · ")}</span>
                 </div>
-                ${progress != null ? html`<div class="meter"><i style="width:${progress}%"></i></div>` : nothing}
               </div>
             </div>`;
           })}
@@ -746,6 +626,7 @@ interface CoverConfig {
 
 /** Rollläden mit Position. Optionen: covers [{entity, name}], label, only_open (bool). */
 class AfCovers extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     rowStyles,
@@ -798,6 +679,10 @@ class AfCovers extends AfTickingWidget {
 
   protected watched() {
     return ((this.options.covers ?? []) as CoverConfig[]).map((c) => c.entity);
+  }
+
+  bigView(): BigView {
+    return { type: "controls", index: 0, items: [{ title: this.options.label || t("Rollläden"), entities: this.watched() }] };
   }
 
   render() {
@@ -864,6 +749,7 @@ class AfCovers extends AfTickingWidget {
  * Optionen: label, devices [{entity, name}] (leer = automatisch), threshold (21), exclude [ids], max (Zubehör-Zeilen).
  */
 class AfBatteries extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     rowStyles,
@@ -908,13 +794,76 @@ class AfBatteries extends AfTickingWidget {
       .sub {
         margin: 18px 0 4px;
         font-size: calc(15px * var(--af-fs, 1));
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
+        letter-spacing: var(--af-label-track, 0.12em);
+        text-transform: var(--af-label-case, uppercase);
         color: var(--af-ink-3);
       }
       .lowrow > .ic,
       .lowrow .pct {
         color: var(--af-alert);
+      }
+      .until {
+        font-size: calc(21px * var(--af-fs, 1));
+        color: var(--af-ink-2);
+        margin-top: 6px;
+      }
+      :host {
+        container-type: inline-size;
+      }
+      .short {
+        display: none;
+      }
+      /* schmale Kachel: „bis 8. Nov.“ statt ganzer Sätze */
+      @container (max-width: 520px) {
+        .long {
+          display: none;
+        }
+        .short {
+          display: inline;
+        }
+      }
+      .until {
+        white-space: nowrap;
+      }
+      /* sehr schmal: Name und Datum zählen mehr als die Prozentzahl */
+      @container (max-width: 340px) {
+        .pct.quiet {
+          display: none;
+        }
+        .row:has(.until),
+        .row:has(.until) .grow {
+          gap: 10px !important;
+        }
+        .row:has(.until) .a {
+          font-size: calc(23px * var(--af-fs, 1));
+        }
+      }
+      /* alle Zeilen darunter sind weggefallen */
+      .sub:has(+ .row[style*="none"]) {
+        display: none;
+      }
+      /* flache Kachel: Datum neben dem Namen statt darunter */
+      :host([bare]) .grow:has(.until) {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 18px;
+      }
+      :host([bare]) .until {
+        margin-top: 0;
+      }
+      :host([bare]) .row:has(.until) {
+        padding: calc(9px * var(--af-dense, 1)) 0;
+      }
+      :host([bare]) .row:has(.until) > .ic {
+        font-size: 27px;
+      }
+      .lowrow .until {
+        color: var(--af-alert);
+      }
+      .pct.quiet {
+        font-size: calc(21px * var(--af-fs, 1));
+        color: var(--af-ink-3);
       }
       .calm {
         margin-top: 14px;
@@ -929,13 +878,31 @@ class AfBatteries extends AfTickingWidget {
 
   // Bekannte Akkus sofort; neu schwache Batterien kommen spätestens mit dem Minutentakt dazu
   protected watched() {
-    const { devices, low } = batteryOverview(this.hass, this.options);
+    const { devices, low } = this.overview();
     return [...devices.flatMap((d) => [d.id, d.id.replace(/_level$/, "_state")]), ...low.map((l) => l.id)];
+  }
+
+  private overview() {
+    const forecasts = this.options.forecast === false ? undefined : insight<BatteryForecasts>(this.hass, "batteries", () => this.requestUpdate());
+    return batteryOverview(this.hass, this.options, forecasts);
   }
 
   private row(b: BatteryItem, warn: boolean) {
     const threshold = Number(this.options.threshold ?? 21);
     const low = b.level != null && b.level < threshold;
+    const until = b.charging ? "" : untilText(b);
+    // Mit Vorhersage steht das Datum vorn, die Prozentzahl tritt zurück; rot erst, wenn es drängt
+    if (until && b.level != null) {
+      const urgent = !!b.until && daysUntil(b.until) <= BATTERY_URGENT_DAYS;
+      return html`<div class="row ${urgent ? "lowrow" : ""}">
+        ${batteryIcon(b.level, urgent)}
+        <div class="grow">
+          <div class="a">${b.name}</div>
+          <div class="until"><span class="long">${until}</span><span class="short">${untilText(b, true)}</span></div>
+        </div>
+        <div class="end pct quiet num">${fmt(b.level, 0)} %</div>
+      </div>`;
+    }
     return html`<div class="row ${warn ? "lowrow" : ""}">
       ${(warn || b.kind === "other") && b.level != null ? batteryIcon(b.level, low || warn) : anyIcon(warn || b.kind === "other" ? "battery" : b.kind)}
       <div class="grow">
@@ -950,13 +917,15 @@ class AfBatteries extends AfTickingWidget {
 
   render() {
     const o = this.options;
-    const { devices, low } = batteryOverview(this.hass, o);
+    const { devices, low } = this.overview();
     const part: "both" | "devices" | "low" = o.part ?? "both";
     const max = Number(o.max ?? (part === "low" ? 7 : 5));
-    const title = part === "low" ? t("Batterie wechseln") : t("Akkus");
+    this.dropRows = part !== "devices"; // nach Dringlichkeit sortiert: lieber die letzte Zeile weglassen als halb zeigen
+    const lowTitle = low.some((l) => l.until) ? t("Als Nächstes leer") : t("Batterie wechseln");
+    const title = part === "low" ? lowTitle : t("Akkus");
     const label = o.label === false ? nothing : html`<div class="label">${o.label ?? title}</div>`;
     const lows = low.length
-      ? html`${part === "both" ? html`<div class="sub">${t("Batterie wechseln")}</div>` : nothing}
+      ? html`${part === "both" ? html`<div class="sub">${lowTitle}</div>` : nothing}
           ${low.slice(0, max).map((l) => this.row(l, true))}
           ${low.length > max ? html`<div class="more">${t("+ {n} weitere", { n: low.length - max })}</div>` : nothing}`
       : html`<div class="calm">${anyIcon("check")}${part === "low" ? t("Alle Batterien in Ordnung") : t("Zubehör: alle Batterien in Ordnung")}</div>`;
@@ -978,6 +947,7 @@ interface ConsumerRow {
  * Optionen: label, count (3), devices [{entity, name}], exclude [ids].
  */
 class AfConsumers extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     rowStyles,
@@ -1073,6 +1043,5 @@ class AfConsumers extends AfTickingWidget {
 define("af-agenda", AfAgenda);
 define("af-consumers", AfConsumers);
 define("af-batteries", AfBatteries);
-define("af-media", AfMedia);
 define("af-appliances", AfAppliances);
 define("af-covers", AfCovers);

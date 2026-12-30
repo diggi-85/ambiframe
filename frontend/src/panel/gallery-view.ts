@@ -35,14 +35,19 @@ export class AfGalleryView extends LitElement {
       padding: 24px;
       max-width: 1100px;
       margin: 0 auto;
-      color: var(--primary-text-color);
+      color: var(--s-ink);
+    }
+    .ic {
+      flex: none;
+      width: 20px;
+      height: 20px;
     }
     h2 {
       font-size: 18px;
       margin: 0 0 6px;
     }
     .muted {
-      color: var(--secondary-text-color);
+      color: var(--s-mute);
       font-size: 14px;
     }
     .row {
@@ -53,7 +58,7 @@ export class AfGalleryView extends LitElement {
     }
     button,
     a.btn {
-      border: 1px solid var(--divider-color, #ccc);
+      border: 1px solid var(--s-line);
       background: none;
       color: var(--primary-color);
       border-radius: 8px;
@@ -79,8 +84,8 @@ export class AfGalleryView extends LitElement {
       gap: 14px;
     }
     .card {
-      background: var(--card-background-color, #fff);
-      border: 1px solid var(--divider-color, #ddd);
+      background: var(--s-card);
+      border: 1px solid var(--s-line);
       border-radius: 14px;
       padding: 14px 16px;
       display: grid;
@@ -95,7 +100,7 @@ export class AfGalleryView extends LitElement {
     }
     .card .kind {
       font-size: 12px;
-      color: var(--secondary-text-color);
+      color: var(--s-mute);
     }
   `;
 

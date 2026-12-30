@@ -119,7 +119,7 @@ class FrameSource:
         if not self._warned:
             self._warned = True
             _LOGGER.warning(
-                "Ambiframe: Videostream für „%s“ – kein Bild vom Puppet-Add-on (läuft es und hat es einen Zugriffstoken?)",
+                "Ambiframe: video stream for “%s” – no picture from the Puppet add-on (is it running, and does it have an access token?)",
                 self.display_id,
             )
         return None
@@ -184,7 +184,7 @@ class StreamView(HomeAssistantView):
         resolution = request.query.get("res", DEFAULT_RESOLUTION)
         if store is None or not store.streams.enabled(display_id, resolution):
             return web.Response(status=404)
-        if not secrets.compare_digest(request.query.get("token", ""), store.streams.token(display_id)):
+        if not secrets.compare_digest(request.query.get("token", "").encode(), store.streams.token(display_id).encode()):
             return web.Response(status=401)
         source = store.streams.source(display_id, resolution)
         try:
@@ -193,6 +193,7 @@ class StreamView(HomeAssistantView):
             binary = get_ffmpeg_manager(self.hass).binary
         except (ImportError, ValueError):
             binary = "ffmpeg"
+        placeholder = await self.hass.async_add_executor_job(_blank, RESOLUTIONS[resolution])
         proc = await asyncio.create_subprocess_exec(
             binary,
             "-loglevel", "error",
@@ -210,7 +211,6 @@ class StreamView(HomeAssistantView):
         )  # fmt: skip
         assert proc.stdin and proc.stdout and proc.stderr
 
-        placeholder = await self.hass.async_add_executor_job(_blank, RESOLUTIONS[resolution])
         refresh: asyncio.Task | None = None
 
         async def feed() -> None:
@@ -236,11 +236,12 @@ class StreamView(HomeAssistantView):
                 del err_tail[:-2000]
 
         response = web.StreamResponse(headers={"Content-Type": "video/mp2t", "Cache-Control": "no-store"})
-        await response.prepare(request)
+        # Ab hier läuft ffmpeg: Bricht der Empfänger schon beim Verbinden ab, muss es trotzdem beendet werden
         feeder = asyncio.create_task(feed())
         errors = asyncio.create_task(drain_errors())
-        _LOGGER.debug("Ambiframe: Videostream für „%s“ gestartet", display_id)
         try:
+            await response.prepare(request)
+            _LOGGER.debug("Ambiframe: video stream for “%s” started", display_id)
             while chunk := await proc.stdout.read(65536):
                 await response.write(chunk)
         except (ConnectionResetError, asyncio.CancelledError, BrokenPipeError):
@@ -256,8 +257,8 @@ class StreamView(HomeAssistantView):
                 await errors
             err = err_tail.decode(errors="replace").strip()
             if err:
-                _LOGGER.warning("Ambiframe: ffmpeg meldet für „%s“: %s", display_id, err[-500:])
-            _LOGGER.debug("Ambiframe: Videostream für „%s“ beendet", display_id)
+                _LOGGER.warning("Ambiframe: ffmpeg reports for “%s”: %s", display_id, err[-500:])
+            _LOGGER.debug("Ambiframe: video stream for “%s” ended", display_id)
         return response
 
 

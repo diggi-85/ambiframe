@@ -6,9 +6,9 @@ import { carPicture, carScene, plugSpot, livingIcon, sleeping, vacuumLane } from
 import { deviceIcon } from "./devices";
 import { widgetStyles } from "../styles";
 import type { Hass, HassEntity } from "../types";
-import { ago, areaOf, binDays, distanceKm, fmt, fmtTime, nameOf, numberOf, parseDate, placeOf, relDay, stateOf, valueOf, warningLevel, sourceLogo, warningSources, warningSpan, warningsOf, type WarningItem } from "../util";
+import { ago, areaOf, binDays, cssUrl, distanceKm, fmt, fmtTime, nameOf, numberOf, parseDate, placeOf, relDay, stateOf, valueOf, warningLevel, sourceLogo, warningSources, warningSpan, warningsOf, type WarningItem } from "../util";
 import { sheetOf } from "./turntable";
-import { AfTickingWidget, DENSITY_LIMITS, define } from "./base";
+import { AfTickingWidget, DENSITY_LIMITS, define, type BigView } from "./base";
 
 const listStyles = css`
   .label {
@@ -17,7 +17,8 @@ const listStyles = css`
   .row {
     display: flex;
     align-items: center;
-    gap: 16px;
+    /* das Symbol wächst mit der Schrift, der Name behält seinen Platz */
+    gap: max(12px, calc(16px - 26px * (var(--af-fs, 1) - 1)));
     padding: calc(16px * var(--af-dense, 1)) 0;
     border-top: 1px solid var(--af-line);
   }
@@ -26,7 +27,7 @@ const listStyles = css`
   }
   .row > .ic,
   .badge {
-    font-size: 26px;
+    font-size: calc(26px * var(--af-fs, 1));
     color: var(--af-accent);
     flex: none;
   }
@@ -369,6 +370,7 @@ interface PersonConfig {
 
 /** Personen mit Foto und Ort. Optionen: persons [{entity, name, location (geocoded sensor)}], label. */
 class AfPersons extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     listStyles,
@@ -446,10 +448,10 @@ class AfPersons extends AfTickingWidget {
           }
         }
         return html`<div class="row">
-          <div class="avatar ${s.state === "home" ? "home" : ""}" style=${pic ? `background-image:url('${pic}')` : ""}>${pic ? "" : name.slice(0, 1)}</div>
+          <div class="avatar ${s.state === "home" ? "home" : ""}" style=${pic ? `background-image:${cssUrl(pic)}` : ""}>${pic ? "" : name.slice(0, 1)}</div>
           <div class="grow">
             <div class="a">${name}</div>
-            ${compact ? nothing : html`<div class="b">${anyIcon(s.state === "home" ? "home" : "pin")}${where}<span class="since">· ${ago(s.last_changed)}</span></div>`}
+            ${compact ? nothing : html`<div class="b">${anyIcon(s.state === "home" ? "home" : "pin")}${where}<span class="since">· ${ago(s.last_changed, this.now.getTime())}</span></div>`}
           </div>
         </div>`;
       })}`;
@@ -505,13 +507,14 @@ const vacuumMap = (hass: Hass | undefined, entity: string): string | undefined =
  * kleine Karten), map (eine große Karte darunter), label.
  */
 class AfVacuum extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     listStyles,
     css`
       .badge {
-        width: 52px;
-        height: 52px;
+        width: calc(52px * var(--af-fs, 1));
+        height: calc(52px * var(--af-fs, 1));
         border-radius: 50%;
         display: grid;
         place-items: center;
@@ -570,6 +573,10 @@ class AfVacuum extends AfTickingWidget {
     }));
   }
 
+  bigView(): BigView {
+    return { type: "controls", index: 0, items: [{ title: this.options.label || t("Saugroboter"), entities: this.vacuums().map((v) => v.entity) }] };
+  }
+
   protected watched() {
     return this.vacuums().flatMap((v) => [v.entity, v.battery, v.status, v.room, v.progress, v.last_end, v.area, v.map || undefined]).concat(this.options.map);
   }
@@ -606,7 +613,7 @@ class AfVacuum extends AfTickingWidget {
             ${active ? vacuumLane(progress, mower) : nothing}
           </div>
           ${battery != null ? html`<div class="end"><div class="val num">${fmt(battery, 0)} %</div><div class="meter"><i style="width:${battery}%"></i></div></div>` : nothing}
-          ${mapPic ? html`<div class="mini" style="background-image:url('${mapPic}')"></div>` : nothing}
+          ${mapPic ? html`<div class="mini" style="background-image:${cssUrl(mapPic)}"></div>` : nothing}
         </div>`;
       })}
       ${map?.attributes.entity_picture ? html`<div class="map"><img src=${map.attributes.entity_picture} alt="Karte" @error=${(e: Event) => ((e.target as HTMLElement).style.visibility = "hidden")} /></div>` : nothing}`;
@@ -627,6 +634,7 @@ interface BinConfig {
 
 /** Mülltonnen. Optionen: bins [{name, entity, color}], max, highlight (Tage), label. */
 class AfWaste extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     listStyles,
@@ -661,6 +669,7 @@ class AfWaste extends AfTickingWidget {
       .sort((a, b) => (a.days ?? 99) - (b.days ?? 99))
       .slice(0, Number(o.max ?? 4));
     return html`${o.label === false ? nothing : html`<div class="label">${o.label ?? t("Müllabfuhr")}</div>`}
+      ${bins.length || !(o.bins as BinConfig[] | undefined)?.length ? nothing : html`<div class="row"><div class="a" style="color:var(--af-ink-2)">${t("Kein Termin bekannt")}</div></div>`}
       ${bins.map((b) => {
         const d = b.days as number;
         const date = new Date();
@@ -694,6 +703,7 @@ const NOISE = /\s*(bewegungsmelder|bewegungssensor|bewegung|anwesenheitssensor|b
  * Optionen: entities (auto | Liste), max, within (Minuten), variant (line | list), label, exclude [ids].
  */
 class AfActivity extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     listStyles,
@@ -801,6 +811,7 @@ const qualify = (row: RowConfig, v: number): [string, string] => {
 
 /** Werte-Liste mit Bewertung. Optionen: rows [{name, entity, attribute, icon, unit, decimals, format, on_text, off_text}], label. */
 class AfList extends AfTickingWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     listStyles,
@@ -925,8 +936,8 @@ class AfWarnings extends AfTickingWidget {
       .wc .k {
         display: block;
         font-size: calc(14px * var(--af-fs, 1));
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
+        letter-spacing: var(--af-label-track, 0.12em);
+        text-transform: var(--af-label-case, uppercase);
         color: var(--af-ink-3);
         margin-bottom: 2px;
       }

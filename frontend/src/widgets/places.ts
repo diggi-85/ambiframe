@@ -2,10 +2,11 @@
 import { t } from "../i18n";
 import { css, html, nothing, svg, type PropertyValues } from "lit";
 import { anyIcon } from "../icons";
-import { road, tickIcon } from "./scenes";
+import { keepLive } from "../live";
+import { checkIcon, road, tickIcon } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { HassEntity } from "../types";
-import { ago, fmtTime, mergeHistory, nameOf, readHistory, stateOf, type HistoryEntry } from "../util";
+import { ago, cssUrl, fmt, fmtTime, mergeHistory, nameOf, readHistory, stateOf, type HistoryEntry } from "../util";
 import { AfTickingWidget, AfWidget, define } from "./base";
 import { allOf, label, listOf, mapFor, tileOf } from "./plus";
 
@@ -35,17 +36,86 @@ export const fitView = (points: { lat: number; lon: number }[], w: number, h: nu
 /** Meter je Pixel bei Zoom z (Web-Mercator) */
 const metersPerPx = (lat: number, z: number) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
 
+interface Way {
+  path: [number, number][];
+  /** Straßen in Fahrtrichtung: turn = Abbiegen dorthin, at = Mitte (Breite, Länge) */
+  steps?: { road: string; turn: string; km: number; at?: [number, number] }[];
+  /** Verläufe der Alternativen */
+  others?: [number, number][][];
+}
+
+/** Kacheln mit Strecken aus Reisezeit-Sensoren: holt den Verlauf, alle 30 min und sobald der Sensor eine andere Straße nennt */
+abstract class AfRouteWidget extends AfTickingWidget {
+  static properties = { ...AfTickingWidget.properties, ways: { state: true } };
+
+  ways: Record<string, Way> = {};
+  private loadedWays = "";
+
+  protected abstract sensors(): string[];
+
+  protected updated(changed: PropertyValues): void {
+    super.updated(changed);
+    const ids = this.sensors();
+    if (!this.hass || !ids.length) return;
+    const key = [Math.floor(Date.now() / 18e5), ...ids.map((id) => `${id}=${stateOf(this.hass, id)?.attributes.route ?? ""}`)].join("|");
+    if (key === this.loadedWays) return;
+    this.loadedWays = key;
+    void this.loadWays(ids, key);
+  }
+
+  private async loadWays(ids: string[], key: string): Promise<void> {
+    const ways: Record<string, Way> = {};
+    for (const entity of ids) {
+      try {
+        const r = await this.hass!.callWS<Way | null>({ type: "ambiframe/route", entity });
+        if (r?.path?.length) ways[entity] = r;
+      } catch {
+        /* nicht eingetragen oder nicht erreichbar – ohne diese Strecke */
+      }
+    }
+    if (key === this.loadedWays) this.ways = ways;
+  }
+}
+
+/** Straßenschild: Autobahn blau, Bundesstraße gelb, sonst schlicht */
+const roadKind = (road: string): string => (/^A\s?\d/.test(road) ? "bab" : /^B\s?\d/.test(road) ? "bund" : "");
+const signStyles = css`
+  .sign {
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .sign.bab,
+  .sign.bund {
+    padding: 0.12em 0.5em;
+    border-radius: 0.32em;
+    font-size: 0.86em;
+    background: #1f57a8;
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  }
+  .sign.bund {
+    background: #f3c51b;
+    color: #17140a;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+  }
+`;
+
+/** Abbiegepfeil; links ist rechts gespiegelt */
+const turnIcon = (turn: string) => html`<svg class="turn" viewBox="0 0 24 24" aria-hidden="true" style=${turn.includes("left") ? "transform:scaleX(-1)" : ""}>
+  <path d=${turn === "uturn" ? "M7 20V9a5 5 0 0 1 10 0v8M13 13l4 4 4-4" : turn === "straight" ? "M12 20V5M6 11l6-6 6 6" : turn.startsWith("slight") ? "M8 20v-6l9-9M10 5h7v7" : "M7 20v-7a4 4 0 0 1 4-4h9M15 4l5 5-5 5"}></path>
+</svg>`;
+
 /**
  * Karte mit Personen und Fahrzeugen. Optionen: entities (person.*, device_tracker.*; leer = alle Personen mit
  * Standort), exclude (nie zeigen), away_only (nur wer nicht zu Hause ist), tags (full | name | none),
- * routes (Reisezeit-Sensoren – ihre Strecke wird eingezeichnet), zone (false = Zuhause nicht einzeichnen),
+ * routes (Reisezeit-Sensoren – ihre Strecke mit Straßenschildern und Fahrzeit am Ziel, Alternativen blass), zone (false = Zuhause nicht einzeichnen),
  * max_zoom (Standard 15), map (auto | light | dark | osm), map_url, label. Der Ausschnitt passt sich selbst an,
  * damit alle und alle Strecken zu sehen sind.
  */
-class AfMap extends AfTickingWidget {
-  static properties = { ...AfTickingWidget.properties, paths: { state: true } };
+class AfMap extends AfRouteWidget {
   static styles = [
     widgetStyles,
+    signStyles,
     css`
       :host {
         position: relative;
@@ -155,19 +225,73 @@ class AfMap extends AfTickingWidget {
         stroke-linejoin: round;
         opacity: 0.8;
       }
+      .other {
+        fill: none;
+        stroke: var(--af-ink-2);
+        stroke-width: 4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        opacity: 0.4;
+      }
       .goal {
-        fill: var(--af-accent);
-        stroke: var(--af-bg);
+        fill: var(--af-bg);
+        stroke: var(--af-accent);
+        stroke-width: 5;
+      }
+      /* Lichtpunkt fährt den Weg ab */
+      .drive {
+        fill: #fff;
+        stroke: var(--af-accent);
         stroke-width: 3;
+        opacity: 0;
+      }
+      @supports (offset-path: path("M0 0L1 1")) {
+        .drive {
+          animation: drive 9s cubic-bezier(0.45, 0, 0.55, 1) calc(var(--af-motion-wait, 0s) + 1.2s) infinite;
+        }
+      }
+      @keyframes drive {
+        from {
+          offset-distance: 0%;
+          opacity: 0;
+        }
+        8%,
+        72% {
+          opacity: 1;
+        }
+        80%,
+        to {
+          offset-distance: 100%;
+          opacity: 0;
+        }
+      }
+      .on-map {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        font-size: calc(17px * var(--af-fs, 1));
+      }
+      .on-map:not(.bab, .bund) {
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: calc(15px * var(--af-fs, 1));
+        background: var(--af-chip);
+      }
+      .on-map.eta {
+        transform: translate(-50%, 16px);
+        padding: 4px 12px;
+        font-size: calc(18px * var(--af-fs, 1));
+        background: var(--af-bg);
+        color: var(--af-ink);
+        box-shadow: 0 0 0 2px var(--af-accent);
       }
     `,
   ];
 
-  /** Strecken je Reisezeit-Sensor: [[Breite, Länge], …] */
-  paths: Record<string, [number, number][]> = {};
   private resize?: ResizeObserver;
-  private routeTimer?: number;
-  private loadedRoutes = "";
+
+  protected sensors(): string[] {
+    return listOf(this.options.routes);
+  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -179,33 +303,6 @@ class AfMap extends AfTickingWidget {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.resize?.disconnect();
-    clearInterval(this.routeTimer);
-    this.loadedRoutes = "";
-  }
-
-  protected updated(changed: PropertyValues): void {
-    super.updated(changed);
-    const routes = listOf(this.options.routes);
-    if (this.hass && routes.join() !== this.loadedRoutes) {
-      this.loadedRoutes = routes.join();
-      clearInterval(this.routeTimer);
-      void this.loadRoutes(routes);
-      // Der Verlauf ändert sich kaum – HA hält ihn ohnehin 6 h vor
-      if (routes.length) this.routeTimer = window.setInterval(() => void this.loadRoutes(routes), 30 * 60e3);
-    }
-  }
-
-  private async loadRoutes(routes: string[]): Promise<void> {
-    const paths: Record<string, [number, number][]> = {};
-    for (const entity of routes) {
-      try {
-        const r = await this.hass!.callWS<{ path: [number, number][] } | null>({ type: "ambiframe/route", entity });
-        if (r?.path?.length) paths[entity] = r.path;
-      } catch {
-        /* nicht eingetragen oder nicht erreichbar – Karte ohne diese Strecke */
-      }
-    }
-    this.paths = paths;
   }
 
   private ids(): string[] {
@@ -222,7 +319,7 @@ class AfMap extends AfTickingWidget {
   private avatar(id: string, s: HassEntity) {
     const pic = s.attributes.entity_picture as string | undefined;
     const icon = id.startsWith("person.") ? undefined : ((s.attributes.icon as string | undefined) ?? "mdi:car");
-    return html`<div class="avatar" style=${pic ? `background-image:url('${pic}')` : ""}>${pic ? "" : icon ? anyIcon(icon) : nameOf(this.hass, id).slice(0, 1)}</div>`;
+    return html`<div class="avatar" style=${pic ? `background-image:${cssUrl(pic)}` : ""}>${pic ? "" : icon ? anyIcon(icon) : nameOf(this.hass, id).slice(0, 1)}</div>`;
   }
 
   /** Wo: Zuhause, Name der Zone oder „unterwegs“ */
@@ -241,11 +338,11 @@ class AfMap extends AfTickingWidget {
       .map((id) => ({ id, s: stateOf(this.hass, id) }))
       .map((p) => ({ ...p, at: coords(p.s) }))
       .filter((p): p is { id: string; s: HassEntity; at: { lat: number; lon: number } } => !!p.at);
-    const lines = Object.values(this.paths);
+    const ways = Object.entries(this.ways);
     const all = [
       ...pts.map((p) => p.at),
       ...(this.options.zone !== false && homeAt ? [homeAt] : []),
-      ...lines.flat().map(([lat, lon]) => ({ lat, lon })),
+      ...ways.flatMap(([, way]) => way.path).map(([lat, lon]) => ({ lat, lon })),
     ];
     if (!w || !h) return nothing;
     if (!all.length) return html`<div class="calm" style="padding:20px">${t("Keine Standorte – Personen oder Geräte mit GPS wählen.")}</div>`;
@@ -270,6 +367,15 @@ class AfMap extends AfTickingWidget {
     }
     const zone =
       this.options.zone !== false && homeAt ? { ...px(homeAt.lat, homeAt.lon), r: Math.max(8, Number(home?.attributes.radius ?? 100) / metersPerPx(homeAt.lat, view.z)) } : null;
+    const drawn = ways.map(([id, way]) => ({ id, way, d: way.path.map(([lat, lon]) => px(lat, lon)).map((p) => `${Math.round(p.x)},${Math.round(p.y)}`), end: px(...way.path[way.path.length - 1]) }));
+    // Schilder nur, wo Platz ist: nicht aufeinander, nicht auf Personen oder Ziel
+    const taken = [...groups, ...drawn.flatMap((r) => [r.end, { x: r.end.x, y: r.end.y + 30 }])];
+    const signs = drawn
+      .flatMap((r) => r.way.steps ?? [])
+      .filter((s) => s.at)
+      .sort((a, b) => b.km - a.km)
+      .map((s) => ({ road: s.road, ...px(...s.at!) }))
+      .filter((s) => !taken.some((o) => Math.abs(o.x - s.x) < 40 + s.road.length * 4 && Math.abs(o.y - s.y) < 34) && !!taken.push(s));
     return html`<div class="map">
         ${tiles.map(
           (d) =>
@@ -277,13 +383,16 @@ class AfMap extends AfTickingWidget {
         )}
       </div>
       ${zone ? html`<div class="zone" style="left:${zone.x}px;top:${zone.y}px;width:${2 * zone.r}px;height:${2 * zone.r}px"></div>` : nothing}
-      ${lines.length
-        ? svg`<svg class="chart-reveal">${lines.map((line) => {
-            const xy = line.map(([lat, lon]) => px(lat, lon));
-            const d = xy.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ");
-            const end = xy[xy.length - 1];
-            return svg`<polyline class="casing" points=${d}></polyline><polyline class="route" points=${d}></polyline><circle class="goal" cx=${end.x} cy=${end.y} r="9"></circle>`;
-          })}</svg>`
+      ${drawn.length
+        ? svg`<svg class="chart-reveal">${drawn.map((r) => (r.way.others ?? []).map((o) => svg`<polyline class="other" points=${o.map(([lat, lon]) => px(lat, lon)).map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")}></polyline>`))}${drawn.map(
+            (r) => svg`<polyline class="casing" points=${r.d.join(" ")}></polyline><polyline class="route" points=${r.d.join(" ")}></polyline><circle class="goal" cx=${r.end.x} cy=${r.end.y} r="9"></circle>
+              <circle class="sc drive" r="6" style=${`offset-path:path("M${r.d.join("L")}")`}></circle>`,
+          )}</svg>
+          ${signs.map((s) => html`<div class="sign on-map ${roadKind(s.road)}" style="left:${s.x}px;top:${s.y}px">${s.road}</div>`)}
+          ${drawn.map((r) => {
+            const min = Number(stateOf(this.hass, r.id)?.state);
+            return Number.isFinite(min) ? html`<div class="sign on-map eta num" style="left:${r.end.x}px;top:${r.end.y}px">${Math.round(min)} min</div>` : nothing;
+          })}`
         : nothing}
       ${groups.map((g) => {
         const first = g.members[0].s;
@@ -319,6 +428,7 @@ const UNDO_MS = 4000;
  * check (false = nur anzeigen; sonst Antippen hakt ab, 4 s lang zurücknehmbar), size (px), empty_text, label.
  */
 class AfTodo extends AfWidget {
+  protected grows = true;
   static properties = { ...AfWidget.properties, items: { state: true }, pending: { state: true } };
 
   static styles = [
@@ -378,7 +488,7 @@ class AfTodo extends AfWidget {
 
   items: TodoItem[] = [];
   pending: Record<string, number> = {};
-  private unsub?: Promise<() => void>;
+  private stop?: () => void;
   private subscribedTo?: string;
 
   private entity(): string | undefined {
@@ -397,19 +507,28 @@ class AfTodo extends AfWidget {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    void this.unsub?.then((u) => u()).catch(() => undefined);
-    this.unsub = undefined;
+    this.stop?.();
+    this.stop = undefined;
+    const entity = this.subscribedTo;
     this.subscribedTo = undefined;
-    for (const timer of Object.values(this.pending)) clearTimeout(timer);
+    // Seite wechselt vor Ablauf der Rücknahme-Zeit: was abgehakt aussah, gilt
+    for (const [uid, timer] of Object.entries(this.pending)) {
+      clearTimeout(timer);
+      this.complete(entity, uid);
+    }
     this.pending = {};
+  }
+
+  /** Lehnt HA ab, bleibt der Eintrag offen stehen */
+  private complete(entity: string | undefined, item: string): void {
+    this.hass?.callService("todo", "update_item", { entity_id: entity, item, status: "completed" }).catch(() => undefined);
   }
 
   /** Einträge live: HA schickt die ganze Liste bei jeder Änderung (auch aus der App) */
   private subscribe(id: string): void {
-    void this.unsub?.then((u) => u()).catch(() => undefined);
+    this.stop?.();
     this.subscribedTo = id;
-    this.unsub = this.hass!.connection.subscribeMessage<{ items: TodoItem[] }>((msg) => (this.items = msg.items ?? []), { type: "todo/item/subscribe", entity_id: id });
-    this.unsub.catch(() => (this.subscribedTo = undefined));
+    this.stop = keepLive<{ items: TodoItem[] }>(this.hass!, (msg) => (this.items = msg.items ?? []), { type: "todo/item/subscribe", entity_id: id });
   }
 
   private tap(e: Event, item: TodoItem): void {
@@ -428,7 +547,7 @@ class AfTodo extends AfWidget {
       [item.uid]: window.setTimeout(() => {
         const { [item.uid]: _done, ...left } = this.pending;
         this.pending = left;
-        void this.hass?.callService("todo", "update_item", { entity_id: entity, item: item.uid, status: "completed" });
+        this.complete(entity, item.uid);
       }, UNDO_MS),
     };
   }
@@ -481,11 +600,14 @@ export const leaveAt = (arrive: string, minutes: number, now = new Date()): Date
 
 /**
  * Fahrzeit zu einem oder mehreren Zielen aus Reisezeit-Sensoren (Waze, Google, HERE). Optionen: routes
- * [{entity, name, arrive ("08:00" → „losfahren bis“), usual (Minuten ohne Verkehr)}], label.
+ * [{entity, name, arrive ("08:00" → „losfahren bis“), usual (Minuten ohne Verkehr)}], label. Ist Platz (density full),
+ * steht darunter der Weg: Straßen in Fahrtrichtung mit Abbiegepfeil und Kilometern.
  */
-class AfCommute extends AfTickingWidget {
+class AfCommute extends AfRouteWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
+    signStyles,
     css`
       .route {
         display: grid;
@@ -527,6 +649,71 @@ class AfCommute extends AfTickingWidget {
       .ok {
         color: var(--af-good-text);
       }
+      /* Viel Platz: Zeit groß oben, darunter der Weg */
+      :host([density="full"]) .route {
+        grid-template-columns: 1fr;
+      }
+      :host([density="full"]) .min {
+        order: -1;
+        text-align: left;
+        font-size: calc(104px * var(--af-fs, 1));
+      }
+      :host([density="full"]) .min small {
+        font-size: 0.26em;
+      }
+      :host([density="full"]) .min .sub {
+        display: inline-block;
+        margin-left: 14px;
+        font-size: calc(20px * var(--af-fs, 1));
+      }
+      .way {
+        grid-column: 1 / -1;
+        list-style: none;
+        margin: 14px 0 8px;
+        padding: 0;
+      }
+      .way li {
+        position: relative;
+        display: grid;
+        grid-template-columns: 34px 1fr auto;
+        gap: 12px;
+        align-items: center;
+        padding: calc(9px * var(--af-dense, 1)) 0;
+        font-size: calc(20px * var(--af-fs, 1));
+      }
+      /* die Straße selbst: eine feine Linie von Schritt zu Schritt */
+      .way li + li::before {
+        content: "";
+        position: absolute;
+        left: 16px;
+        top: calc(-50% + 19px);
+        height: calc(100% - 38px);
+        border-left: 2px solid var(--af-line);
+      }
+      .turn {
+        width: 34px;
+        height: 34px;
+        padding: 7px;
+        box-sizing: border-box;
+        border-radius: 50%;
+        background: var(--af-accent-soft);
+        fill: none;
+        stroke: var(--af-accent-text, var(--af-accent));
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .way .where {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding: 2px 0;
+      }
+      .way .km {
+        color: var(--af-ink-2);
+        font-size: calc(16px * var(--af-fs, 1));
+      }
     `,
   ];
 
@@ -538,10 +725,15 @@ class AfCommute extends AfTickingWidget {
     return this.routes().map((r) => r.entity);
   }
 
+  protected sensors(): string[] {
+    return this.routes().map((r) => r.entity!);
+  }
+
   render() {
     const routes = this.routes();
     if (!routes.length) return html`${label(this.options, t("Pendelzeit"))}<div class="calm">${t("Reisezeit-Sensor wählen (z. B. Waze Travel Time).")}</div>`;
     const now = new Date();
+    const roomy = this.density({ full: [260, 330 * routes.length] }) === "full";
     return html`${label(this.options, t("Pendelzeit"))}
       ${routes.map((r) => {
         const s = stateOf(this.hass, r.entity);
@@ -553,6 +745,7 @@ class AfCommute extends AfTickingWidget {
         const left = leave ? Math.round((leave.getTime() - now.getTime()) / 60e3) : null;
         const km = Number(s.attributes.distance);
         const via = (s.attributes.route as string | undefined)?.trim();
+        const steps = roomy ? (this.ways[r.entity!]?.steps ?? []) : [];
         return html`<div class="route">
           <div>
             <div class="name">${name}</div>
@@ -561,10 +754,17 @@ class AfCommute extends AfTickingWidget {
                 ? html`<span class=${left < 5 ? "late" : left < 15 ? "" : "ok"}
                     >${left < 0 ? t("{n} min zu spät losgefahren", { n: -left }) : t("losfahren bis {time}", { time: fmtTime(leave) })}</span
                   >`
-                : nothing}${via ? html`${leave ? " · " : ""}${t("über {route}", { route: via })}` : nothing}${Number.isFinite(km) && km > 0 ? `${leave || via ? " · " : ""}${Math.round(km)} km` : ""}
+                : t("Ankunft {time}", { time: fmtTime(new Date(now.getTime() + min * 60e3)) })}${via ? html` · ${t("über {route}", { route: via })}` : nothing}${Number.isFinite(km) && km > 0 ? ` · ${Math.round(km)} km` : ""}
             </div>
           </div>
           <div class="min display num ${extra >= 5 ? "late" : ""}">${Math.round(min)}<small>min</small>${extra >= 5 ? html`<div class="sub late">+${extra} min</div>` : nothing}</div>
+          ${steps.length
+            ? html`<ol class="way">
+                ${steps.map(
+                  (x) => html`<li>${turnIcon(x.turn)}<div class="where"><span class="sign ${roadKind(x.road)}">${x.road}</span></div><span class="km num">${fmt(x.km, 1)} km</span></li>`,
+                )}
+              </ol>`
+            : nothing}
           ${this.options.animate === false ? nothing : road(r.usual ? min / Number(r.usual) : 1, extra >= 5)}
         </div>`;
       })}`;
@@ -618,8 +818,47 @@ class AfDoorlog extends AfTickingWidget {
         font-size: calc(16px * var(--af-fs, 1));
         color: var(--af-ink-2);
       }
+      /* nichts da: ruhig in der Mitte statt klein in der Ecke */
+      :host([empty]) {
+        display: flex;
+        flex-direction: column;
+      }
+      .calm {
+        margin: auto;
+        max-width: 22em;
+        padding: 0 8px 8%;
+        text-align: center;
+        text-wrap: balance;
+        font-size: calc(22px * var(--af-fs, 1));
+        line-height: 1.45;
+        color: var(--af-ink-2);
+      }
+      .calm b {
+        display: block;
+        margin-bottom: 0.3em;
+        font-weight: 500;
+        font-size: 1.2em;
+        color: var(--af-ink);
+      }
+      .calm b:first-letter {
+        text-transform: uppercase;
+      }
+      .calm .ic {
+        display: block;
+        margin: 0 auto 0.3em;
+        font-size: calc(72px * var(--af-fs, 1));
+        stroke-width: 1;
+        color: var(--af-accent);
+      }
     `,
   ];
+
+  /** Leerer Zustand: Zeichen und ein Satz, mittig */
+  protected nothing(pic: unknown, text: string) {
+    this.toggleAttribute("empty", true);
+    const [title, ...more] = text.split(" – ");
+    return html`<div class="calm">${pic}<b>${title}</b>${more.join(" – ")}</div>`;
+  }
 
   entries: DoorEntry[] = [];
   private refresh?: number;
@@ -664,6 +903,7 @@ class AfDoorlog extends AfTickingWidget {
 
   render() {
     const shown = this.entries.slice(0, Number(this.options.max ?? 4));
+    this.removeAttribute("empty");
     return html`${label(this.options, t("Wer war an der Tür?"))}
       ${shown.length
         ? html`<ul>
@@ -677,7 +917,7 @@ class AfDoorlog extends AfTickingWidget {
               </li>`,
             )}
           </ul>`
-        : html`<div class="calm">${t("Noch niemand – Klingel und Bewegung an Kameras erscheinen hier mit Bild.")}</div>`}`;
+        : this.nothing(anyIcon("mdi:doorbell"), t("Noch niemand – Klingel und Bewegung an Kameras erscheinen hier mit Bild."))}`;
   }
 }
 
@@ -760,7 +1000,8 @@ class AfNotifications extends AfDoorlog {
       const pic = this.pictureOf(h);
       return pic ? html`<img alt="" src=${pic} loading="lazy" />` : html`<div class="ph">${anyIcon(ic(h))}</div>`;
     };
-    if (!list.length) return html`${label(this.options, t("Mitteilungen"))}<div class="calm">${t("Keine Mitteilungen")}</div>`;
+    this.removeAttribute("empty");
+    if (!list.length) return html`${label(this.options, t("Mitteilungen"))}${this.nothing(checkIcon(), t("Keine Mitteilungen"))}`;
     const [first, ...rest] = list;
     const heroPic = this.options.photo !== false ? this.pictureOf(first) : undefined;
     return html`${label(this.options, t("Mitteilungen"))}

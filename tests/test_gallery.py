@@ -33,3 +33,9 @@ async def test_new_install_shows_no_photos(hass):
     assert photo
     assert not photo & {x["page"] for d in config["displays"] for x in d["playlist"]}
     assert config["pages"][0]["id"] not in photo
+
+
+async def test_default_config_without_rooms_has_no_empty_tile(hass):
+    home = next(p for p in build_default_config(hass)["pages"] if p["id"] == "zuhause")
+    assert "rooms" not in [w["type"] for w in home["widgets"]]
+    assert next(w for w in home["widgets"] if w["type"] == "status")["w"] == 12

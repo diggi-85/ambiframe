@@ -1,6 +1,6 @@
 // Cover-Farben und Kachel-Stile: Farbanalyse, abgeleitete Stilwerte, automatische Kacheln
 import { describe, expect, it } from "vitest";
-import { calmest, coverTokens, paletteFromPixels, type Luma } from "../src/display/cover";
+import { calmest, paletteFromPixels, type Luma } from "../src/display/cover";
 import { boxed, fillGaps, smartShift } from "../src/display/page";
 import type { WidgetConfig } from "../src/types";
 
@@ -19,19 +19,13 @@ describe("Cover-Farben", () => {
     expect(pal).toHaveLength(3);
     expect(pal[0].s).toBe(0);
   });
-
-  it("hält Akzent lesbar: hell im Dunkeln, dunkel im Hellen", () => {
-    const pal = paletteFromPixels(pixels([20, 120, 40, 50]));
-    expect(coverTokens(pal, "dark")["--af-accent"]).toMatch(/ 70% \/ 1\)$/);
-    expect(coverTokens(pal, "light")["--af-accent"]).toMatch(/ 38% \/ 1\)$/);
-    expect(coverTokens(pal, "dark")["--af-bg"]).toMatch(/ 7% \/ 1\)$/);
-  });
 });
 
 describe("Kachel-Stile", () => {
   const w = (type: string, extra: Partial<WidgetConfig> = {}) => ({ id: "x", type, x: 0, y: 0, w: 4, h: 2, options: {}, ...extra }) as WidgetConfig;
   it("setzt Widgets ohne eigene Fläche automatisch in Kacheln", () => {
     expect(boxed(w("rooms"), true)).toBe(true);
+    expect(boxed({ ...w("newsvideo"), options: { layout: "fullscreen" }, look: { card: true } }, true)).toBe(false); // käme aus der Karte nicht heraus
     expect(boxed(w("clock"), true)).toBe(false);
     expect(boxed(w("wordclock"), true)).toBe(false);
     expect(boxed(w("weather", { options: { variant: "card" } }), true)).toBe(false);

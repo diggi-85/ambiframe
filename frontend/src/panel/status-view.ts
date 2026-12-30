@@ -45,15 +45,15 @@ export class AfStatusView extends LitElement {
       padding: 24px;
       max-width: 1100px;
       margin: 0 auto;
-      color: var(--primary-text-color);
+      color: var(--s-ink);
     }
     h2 {
       font-size: 18px;
       margin: 28px 0 10px;
     }
     .card {
-      background: var(--card-background-color, #fff);
-      border: 1px solid var(--divider-color, #ddd);
+      background: var(--s-card);
+      border: 1px solid var(--s-line);
       border-radius: 14px;
       padding: 16px 18px;
       margin-bottom: 14px;
@@ -77,7 +77,7 @@ export class AfStatusView extends LitElement {
       background: var(--error-color, #e53935);
     }
     .muted {
-      color: var(--secondary-text-color);
+      color: var(--s-mute);
       font-weight: 400;
       font-size: 14px;
     }
@@ -89,16 +89,16 @@ export class AfStatusView extends LitElement {
     }
     .facts div {
       font-size: 13px;
-      color: var(--secondary-text-color);
+      color: var(--s-mute);
     }
     .facts b {
       display: block;
       font-size: 15px;
-      color: var(--primary-text-color);
+      color: var(--s-ink);
       font-weight: 500;
     }
     .client + .client {
-      border-top: 1px solid var(--divider-color, #ddd);
+      border-top: 1px solid var(--s-line);
       margin-top: 12px;
       padding-top: 12px;
     }
@@ -131,12 +131,12 @@ export class AfStatusView extends LitElement {
     }
     li .when {
       margin-left: auto;
-      color: var(--secondary-text-color);
+      color: var(--s-mute);
       white-space: nowrap;
     }
     button.go {
       margin-left: auto;
-      border: 1px solid var(--divider-color, #ccc);
+      border: 1px solid var(--s-line);
       background: none;
       color: var(--primary-color);
       border-radius: 8px;
@@ -162,7 +162,7 @@ export class AfStatusView extends LitElement {
       list-style: disc;
       margin: 0;
       padding-left: 18px;
-      color: var(--secondary-text-color);
+      color: var(--s-mute);
     }
     .why ul.plain li {
       display: list-item;
@@ -187,6 +187,7 @@ export class AfStatusView extends LitElement {
       [t("Speicher"), h?.memory != null ? `${Math.round(h.memory * 100)} %` : "–"],
       [t("Bildschirm"), h?.screen ?? "–"],
       [t("Kamera-Pannen"), h ? String(h.stalls) : "–"],
+      ...(h?.fps || h?.saver ? [[t("Bilder je Sekunde"), `${h.fps ?? "–"}${h.saver ? ` · ${t("Grafik wird geschont")}` : ""}`] as [string, unknown]] : []),
     ];
     const log = [...(h?.log ?? [])].reverse();
     return html`<div class="client">
@@ -227,6 +228,7 @@ export class AfStatusView extends LitElement {
               )}
             </ul>`
           : html`<span class="ok">${anyIcon("check")} ${t("Alles in Ordnung: alle Entitäten da, Geräte verbunden, Fotos vorhanden.")}</span>`}
+        <p class="muted report">${t("Etwas klappt nicht und steht hier nicht?")} <button class="go" @click=${() => this.dispatchEvent(new CustomEvent("report"))}>${t("Fehler melden")}</button></p>
       </div>
       <h2>${t("Displays und Geräte")}</h2>
       ${c.displays.map((d) => {
@@ -235,7 +237,7 @@ export class AfStatusView extends LitElement {
         return html`<div class="card">
           <div class="head">
             <span class="dot ${s?.online ? "on" : ""}"></span>${d.name}
-            <span class="muted">· ${s?.online ? t("online") : s?.last_seen ? t("zuletzt {when}", { when: ago(s.last_seen) }) : t("noch nie verbunden")}</span>
+            <span class="muted">· ${s?.online ? t("online") : s?.last_seen ? t("zuletzt {when}", { when: ago(s.last_seen) }) : t("nicht verbunden")}</span>
           </div>
           ${clients.length ? clients.map((cl) => this.renderClient(cl)) : html`<p class="muted">${t("Gerade ist kein Gerät mit diesem Display verbunden.")}</p>`}
         </div>`;

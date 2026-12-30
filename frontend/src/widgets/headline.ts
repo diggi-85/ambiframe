@@ -1,5 +1,5 @@
 // Schlagzeile: eine Aussage riesig, eine kleine Zeile darunter – Text oder Vorlage, Größe passt sich der Kachel an
-import { css, html, nothing, type PropertyValues } from "lit";
+import { css, html, nothing } from "lit";
 import { lang } from "../i18n";
 import { anyIcon } from "../icons";
 import { alignStyles, widgetStyles } from "../styles";
@@ -61,9 +61,9 @@ class AfHeadline extends AfWidget {
   }
 
   /** Erst die Schlagzeile einpassen, dann darf die allgemeine Einpassung (fitToBox) den Rest prüfen */
-  protected updated(changed: PropertyValues): void {
+  protected fitToBox(): void {
     this.fit();
-    super.updated(changed);
+    super.fitToBox();
   }
 
   /** Größte Schrift, bei der die Schlagzeile in höchstens drei Zeilen und mit Untertitel in die Kachel passt */

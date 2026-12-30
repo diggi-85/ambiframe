@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Studio 2.0: eine bestehende Konfiguration durch jede Ansicht schicken – danach muss sie unverändert sein
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 if (typeof globalThis.localStorage === "undefined") {
   const data = new Map<string, string>();
@@ -16,6 +16,7 @@ type El = HTMLElement & Record<string, any>;
 /** Ältere Konfiguration mit möglichst vielen Formen: Text-Listen, eigene Werte je Display, Bedingungen, alle Arten von Momenten */
 const config = () => ({
   version: 1,
+  voice_pages: true,
   design: {
     theme: "ruhig",
     mode: "auto",
@@ -64,6 +65,7 @@ const config = () => ({
     { id: "weiter", kind: "control", entity: "input_button.weiter", to: "*", action: "next", enabled: false, title: "" },
   ],
   sounds: [],
+  fixed: [{ id: "fest_clock", type: "clock", x: 9, y: 0, w: 3, h: 1, options: {}, displays: ["kueche"], private: true }],
 });
 
 /** Schlüssel aller Felder, die irgendwo zu sehen waren – je Display bzw. „__all“ */
@@ -98,17 +100,16 @@ const visitAll = async (el: El): Promise<number> => {
     await settle(el.shadowRoot!);
     views++;
   };
-  el.setAdvanced(true);
   for (const id of ["__all", ...el.draft.displays.map((d: { id: string }) => d.id)]) {
     el.openDisplay(id);
     here = id;
     seen.set(id, new Set());
-    const steps = id === "__all" ? ["aussehen", "bewegung", "momente", "laufband", "inhalte", "technik"] : ["inhalte", "aussehen", "bewegung", "momente", "ort"];
+    const steps = id === "__all" ? ["aussehen", "bewegung", "momente", "laufband", "inhalte", "steuerung", "ort", "technik"] : ["inhalte", "aussehen", "bewegung", "momente", "ort"];
     for (const step of steps) {
       el.step = step;
       if (step === "aussehen") for (const g of ["color", "tiles", "type", "photos", "own", "presets"]) el.openFolds.add(`look:${g}`);
       if (step === "bewegung") {
-        for (const g of ["look:ambient", "look:motion", "look:transition", "move:photos", "move:moments", "move:pages"]) el.openFolds.add(g);
+        for (const g of ["look:ambient", "look:motion", "look:transition", "move:photos", "move:moments", "move:events", "move:pages"]) el.openFolds.add(g);
         for (const p of el.draft.pages) el.openFolds.add(`move:page:${p.id}`);
       }
       await show();
@@ -127,7 +128,7 @@ const visitAll = async (el: El): Promise<number> => {
     el.openPage(p.id);
     await show();
     const pe = el.shadowRoot!.querySelector("af-page-editor") as El;
-    for (const w of p.widgets) {
+    for (const w of [...p.widgets, ...(el.draft.fixed ?? [])]) {
       pe.widgetId = w.id;
       await pe.updateComplete;
       pe.shadowRoot!.querySelectorAll("details").forEach((d) => (d.open = true));
@@ -148,6 +149,7 @@ describe("Studio 2.0: alte Konfiguration bleibt, wie sie ist", () => {
       states: {},
       callWS: vi.fn(async (msg: { type: string; config?: unknown }) => {
         if (msg.type === "ambiframe/config") return config();
+        if (msg.type === "ambiframe/pin") return { length: 4 }; // ohne gesetzte PIN zeigt das Studio ihre Einstellungen nicht
         if (msg.type === "ambiframe/config/save") saved.push(msg.config);
         return {};
       }),
@@ -172,11 +174,23 @@ describe("Studio 2.0: alte Konfiguration bleibt, wie sie ist", () => {
       el.openDisplay(id);
       expect({ id, missing: unreachable(el, id, conditional) }).toEqual({ id, missing: [] });
     }
+    // Was ein einzelnes Display einstellen kann, gibt es auch für alle zusammen – außer es gehört zu genau einem Gerät
+    const { ONE_DEVICE } = await import("../src/panel/all-displays");
+    const keys = (id: string): string[] => (el.openDisplay(id), el.settingsIndex().map((e: { key: string }) => e.key));
+    const all = new Set(keys("__all"));
+    const cards = ["touch", "voice.enabled", "control.dashboard"]; // Auswahl, Knöpfe und Liste unter „Bedienung“
+    expect(keys("kueche").filter((k) => !all.has(k) && !all.has(`design.${k}`) && !ONE_DEVICE.has(k) && !cards.includes(k))).toEqual([]);
     expect(views).toBeGreaterThan(30);
     expect(el.dirty).toBe(false);
     expect(el.draft).toEqual(config());
     expect(saved).toEqual([]);
-    el.setAdvanced(false);
+    // Reiter „Gerät“ für alle: schreibt nur die angefasste Einstellung, und zwar auf jedes Display
+    el.openDisplay("__all");
+    el.goStep("ort");
+    await el.updateComplete;
+    const form = [...el.shadowRoot!.querySelectorAll("af-form")].find((f) => (f as El).fields.some((x: { key: string }) => x.key === "sound.volume")) as El;
+    form.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...form.value, sound: { volume: 40 } } } }));
+    expect(el.draft).toEqual({ ...config(), displays: config().displays.map((d) => ({ ...d, sound: { volume: 40 } })) });
     el.remove();
   }, 30000);
 });
@@ -210,12 +224,4 @@ describe("Vorlage Tagesrückblick", () => {
     const page = PAGE_TEMPLATES.find((p) => p.id === "abend")!.build(hass);
     expect(page.widgets.map((w) => w.type)).toEqual(["summary", "list", "weather"]);
   });
-});
-
-// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
-afterAll(async () => {
-  document.body.replaceChildren();
-  const display = customElements.get("af-display");
-  if (display) display.prototype.requestUpdate = () => undefined;
-  await new Promise((r) => setTimeout(r, 50));
 });

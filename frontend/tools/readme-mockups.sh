@@ -15,7 +15,7 @@ TIME=${DAY}T07:05 snap "$R/morning.jpg" "$(q '&page=tagesvorschau&mode=light')" 
 TIME=${DAY}T12:40 snap "$R/doorbell.jpg" "$(q '&page=foto&photo=1&mode=dark')" "const el=window.ambiframeDev.el; await el.updateComplete; el.testEvent('klingel');" 1600 1000
 TIME=${DAY}T16:10 snap "$R/later.jpg" "$(q '&page=foto&photo=2&mode=dark')" "const el=window.ambiframeDev.el; await el.updateComplete; el.testEvent('waesche');" 1600 1000
 # Für die Detail-Reihe kleiner gerendert, damit die Schrift im Mockup lesbar bleibt
-TIME=${DAY}T16:10 snap "$R/later-big.jpg" "$(q '&page=foto&photo=2&mode=dark')" "const el=window.ambiframeDev.el; await el.updateComplete; el.testEvent('waesche');" 1040 650
+TIME=${DAY}T16:10 snap "$R/later-big.jpg" "$(q '&page=foto&photo=2&mode=dark')" "const el=window.ambiframeDev.el; await el.updateComplete; el.testEvent('waesche'); await new Promise((r)=>setTimeout(r,1500)); el.renderRoot.querySelector('[data-more]').click();" 1040 650
 TIME=${DAY}T19:30 snap "$R/music.jpg" "$(q '&page=musik&cover&mode=dark')" "" 1600 1000
 TIME=${DAY}T23:20 snap "$R/night.jpg" "$(q '&page=nacht&theme=nachtwache&mode=dark')" "" 1600 1000
 # „Warum diese Seite?“: ohne feste Seite, mit ein paar Regeln in der Liste, damit es etwas zu erklären gibt
@@ -23,14 +23,14 @@ TIME=${DAY}T14:25 snap "$R/why.jpg" "$(q '&mode=dark')" "const el=window.ambifra
   const c=structuredClone(el.config); const d=c.displays.find((x)=>x.id==='wohnzimmer');
   d.playlist=[{page:'foto'},{page:'wetter',gap:45},{page:'zuhause',weekdays:['sat','sun']},{page:'muell',at:['07:30']}];
   el.config=c; await el.updateComplete; el.next(); el.next(); await el.updateComplete; el.menu=true; el.menuWhy=true;" 1040 650
-snap "$R/history.jpg" "$(q '&view=studio')" "const st=window.ambiframeDev.el; st.setAdvanced(false); st.view='versions';" 1040 650
-TIME=${DAY}T09:41 snap "$R/studio.jpg" "$(q '&view=studio&studio=wohnzimmer&step=aussehen')" "window.ambiframeDev.el.setAdvanced(false);" 1600 1000
-TIME=${DAY}T09:41 DPR=2 snap "$R/studio-phone.jpg" "$(q '&view=studio&studio=wohnzimmer&step=aussehen')" "window.ambiframeDev.el.setAdvanced(false);" 390 844
+snap "$R/history.jpg" "$(q '&view=studio')" "const st=window.ambiframeDev.el; st.view='versions';" 1040 650
+TIME=${DAY}T09:41 snap "$R/studio.jpg" "$(q '&view=studio&studio=wohnzimmer&step=aussehen')" "" 1600 1000
+TIME=${DAY}T09:41 DPR=2 snap "$R/studio-phone.jpg" "$(q '&view=studio&studio=wohnzimmer&step=aussehen')" "" 390 844
 
-# Stile: dieselbe Wetterseite – die vier neuen zuerst, dann Klassiker quer durch
-STYLES="signature:dark:Ambiframe roehre:dark:$(n Röhre Tube) japandi:light:Japandi liquid:dark:Liquid%20Glass
-nachtwache:dark:$(n Nachtwache Night%20watch) fallblatt:dark:$(n Fallblatt Split-flap) editorial:light:Editorial glass:dark:$(n Glas Glass)
-bauhaus:light:Bauhaus swiss:light:Swiss%20Grid lobby:dark:Lobby bilderbuch:light:$(n Bilderbuch Picture%20book)"
+# Stile: dieselbe Wetterseite – Hausstil, die neuen, dann Klassiker quer durch
+STYLES="signature:dark:Ambiframe papierschnitt:light:$(n Papierschnitt Paper%20cut) sternkarte:dark:$(n Sternkarte Star%20chart) farbfeld:light:$(n Farbfeld Colour%20field)
+roehre:dark:$(n Röhre Tube) japandi:light:Japandi liquid:dark:Liquid%20Glass fallblatt:dark:$(n Fallblatt Split-flap)
+bauhaus:light:Bauhaus swiss:light:Swiss%20Grid nachtwache:dark:$(n Nachtwache Night%20watch) bilderbuch:light:$(n Bilderbuch Picture%20book)"
 list=""
 for s in $STYLES; do
   IFS=: read -r id mode name <<<"$s"

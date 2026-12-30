@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -192,3 +193,28 @@ async def test_stream_survives_noisy_ffmpeg(hass: HomeAssistant, hass_ws_client:
         assert await asyncio.wait_for(resp.read(), 10) == b"TSDATA"
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_ffmpeg_ends_when_receiver_leaves_while_connecting(hass: HomeAssistant) -> None:
+    """Bricht der Fernseher schon beim Verbinden ab, darf ffmpeg nicht weiterlaufen."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.ambiframe.stream import StreamView
+
+    started: list[asyncio.subprocess.Process] = []
+    spawn = asyncio.create_subprocess_exec
+
+    async def fake_ffmpeg(*_args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+        started.append(await spawn("cat", **kwargs))
+        return started[0]
+
+    source = SimpleNamespace(frame=b"bild", async_frame=AsyncMock())
+    hass.data[DOMAIN] = SimpleNamespace(streams=SimpleNamespace(enabled=lambda *_: True, token=lambda _id: "geheim", source=lambda *_: source))
+    with (
+        patch("custom_components.ambiframe.stream.asyncio.create_subprocess_exec", fake_ffmpeg),
+        patch("aiohttp.web.StreamResponse.prepare", side_effect=asyncio.CancelledError),
+    ):
+        await StreamView(hass).get(SimpleNamespace(query={"token": "geheim"}), "kueche")  # type: ignore[arg-type]
+    assert started[0].returncode is not None
+    del hass.data[DOMAIN]

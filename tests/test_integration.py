@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import re
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import unquote
 
 import pytest
+import yaml
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from homeassistant import config_entries
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 
-from custom_components.ambiframe.const import DOMAIN
+from custom_components.ambiframe.const import DOMAIN, STORAGE_KEYS
 from custom_components.ambiframe.validation import validate_config
 from custom_components.ambiframe.websocket import _saved_templates
 
@@ -217,6 +221,96 @@ async def test_heartbeat_tells_whether_the_display_is_registered(hass: HomeAssis
     assert (await client.receive_json())["result"]["known"] is True
 
 
+async def test_reload_keeps_panels_and_updates_open_displays(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any, hass_storage: dict[str, Any]) -> None:
+    """Fehlt die Seite beim Neuladen auch nur kurz, springt HA auf den Tablets zur Übersicht."""
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": minimal_config()})
+    assert (await client.receive_json())["success"]
+    await client.send_json_auto_id({"type": "ambiframe/config/subscribe"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["config"]["displays"][0]["name"] == "Küche"
+
+    hass_storage[DOMAIN]["data"]["displays"][0]["name"] = "Bad"
+    seen: list[bool] = []
+    hass.bus.async_listen("panels_updated", lambda _: seen.append("ambiframe-display" in hass.data["frontend_panels"]))
+    assert await hass.config_entries.async_reload(setup_ambiframe.entry_id)
+    await hass.async_block_till_done()
+    assert seen and all(seen)
+    assert (await client.receive_json())["event"]["config"]["displays"][0]["name"] == "Bad"
+
+
+async def test_panels_leave_when_disabled(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, title="Ambiframe", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.config_entries.async_set_disabled_by(entry.entry_id, config_entries.ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert "ambiframe-display" not in hass.data["frontend_panels"]
+
+
+async def test_card_loader_is_added_once_and_leaves_with_the_integration(hass: HomeAssistant, hass_ws_client: Any) -> None:
+    """Nur wer Ambiframe als Dashboard-Karte zeigt, bekommt die Ressource, die nach einem HA-Neustart auf die Karte wartet."""
+    entry = MockConfigEntry(domain=DOMAIN, title="Ambiframe", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client(hass)
+
+    async def ask(**msg: Any) -> Any:
+        await client.send_json_auto_id(msg)
+        answer = await client.receive_json()
+        assert answer["success"], answer
+        return answer["result"]
+
+    await ask(type="ambiframe/config/save", config=minimal_config())
+    await ask(type="lovelace/resources/create", res_type="module", url="/local/andere.js")
+    beat = {"type": "ambiframe/display/report", "display_id": "kueche", "client_id": "ipad"}
+    await ask(**beat, health={"uptime": 1})
+    assert [r["url"] for r in await ask(type="lovelace/resources")] == ["/local/andere.js"]
+    for _ in range(2):
+        await ask(**beat, health={"uptime": 1, "card": True})
+    other, loader = await ask(type="lovelace/resources")
+    assert loader["type"] == "module" and "ambiframe-card.js" in unquote(loader["url"]) and "/ambiframe_static/version.json" in unquote(loader["url"])
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await ask(type="lovelace/resources") == [other]
+    assert "ambiframe-display" not in hass.data["frontend_panels"]
+
+
+async def test_removing_deletes_everything_stored(hass: HomeAssistant, hass_ws_client: Any, hass_storage: dict[str, Any], tmp_path: Path) -> None:
+    """Wer Ambiframe löscht, behält weder Seiten noch Standbilder von der Tür; fremde Dateien bleiben."""
+    hass.config.config_dir = str(tmp_path)
+    entry = MockConfigEntry(domain=DOMAIN, title="Ambiframe", data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    client = await hass_ws_client(hass)
+    for name in ("Küche", "Bad"):
+        config = minimal_config()
+        config["displays"][0]["name"] = name
+        await client.send_json_auto_id({"type": "ambiframe/config/save", "config": config})
+        assert (await client.receive_json())["success"]
+    await hass.async_add_executor_job(hass.data[DOMAIN].doorlog._write, "1-klingel.jpg", b"bild")
+    (tmp_path / DOMAIN / "eigenes.txt").write_text("bleibt")
+    for key in STORAGE_KEYS:
+        hass_storage.setdefault(key, {"version": 1, "key": key, "data": {}})
+    hass_storage["andere"] = {"version": 1, "key": "andere", "data": {}}
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [k for k in hass_storage if k.startswith(DOMAIN)] == []
+    assert "andere" in hass_storage
+    assert [p.name for p in (tmp_path / DOMAIN).iterdir()] == ["eigenes.txt"]
+
+
+def test_every_store_is_known() -> None:
+    """Neue Speicher-Dateien müssen in STORAGE_KEYS stehen, sonst bleiben sie beim Löschen liegen."""
+    found = set()
+    for file in Path("custom_components/ambiframe").glob("*.py"):
+        for key in re.findall(r"= Store\(hass, \w+, ([^,)]+)", file.read_text()):
+            found.add(DOMAIN + re.sub(r'f"\{\w+\}|"', "", key) if key.startswith("f") else DOMAIN)
+    assert found == set(STORAGE_KEYS)
+
+
 async def test_previous_config_is_kept(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
     client = await hass_ws_client(hass)
     first = minimal_config()
@@ -269,22 +363,6 @@ async def test_versions_keep_history_and_merge_quick_saves(hass: HomeAssistant, 
     assert (await client.receive_json())["error"]["code"] == "not_found"
 
 
-async def test_data_from_wandbild_is_taken_over(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
-    """Früherer Name „Wandbild“: Konfiguration und Geräte werden einmalig übernommen."""
-    hass_storage["wandbild"] = {"version": 1, "key": "wandbild", "data": validate_config(minimal_config())}
-    hass_storage["wandbild.devices"] = {"version": 1, "key": "wandbild.devices", "data": {"kueche": {"fully": "abc"}}}
-    entry = MockConfigEntry(domain=DOMAIN, title="Ambiframe", data={})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    store = hass.data[DOMAIN]
-    assert store.config["displays"][0]["id"] == "kueche"
-    assert store.fully.devices["kueche"]["fully"] == "abc"
-    assert hass_storage["ambiframe"]["data"]["displays"][0]["id"] == "kueche"
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
-
-
 async def test_fresh_install_starts_wizard(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
     """Frisch angelegte Konfiguration: Assistent soll starten; nach dem Speichern nicht mehr."""
     client = await hass_ws_client(hass)
@@ -328,6 +406,100 @@ async def test_offline_notification(hass: HomeAssistant, setup_ambiframe: MockCo
     hub._check_offline(display, rt, hub.started + timedelta(minutes=7))
     assert key not in notes
     assert rt.offline_notified is False
+
+
+async def test_watchdog_reloads_the_ha_app(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """Meldet sich ein iPad nach dem Neustart nicht, bekommt die HA-App den Befehl zum Neuladen – einmal, nicht alle 30 s."""
+    from datetime import timedelta
+
+    config = minimal_config()
+    config["displays"][0]["watchdog"] = {"app": "mobile_app_ipad", "after": 60}
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": config})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    hub = setup_ambiframe.runtime_data.hub
+
+    # Die App ist noch nicht geladen: nichts tun, aber beim nächsten Mal wieder versuchen
+    await hub._async_watchdog(hub.started + timedelta(seconds=70))
+    calls: list[Any] = []
+
+    async def notify(call: Any) -> None:
+        calls.append(call.data["message"])
+
+    hass.services.async_register("notify", "mobile_app_ipad", notify)
+    await hub._async_watchdog(hub.started + timedelta(seconds=50))
+    await hass.async_block_till_done()
+    assert calls == []
+    for seconds in (100, 130):
+        await hub._async_watchdog(hub.started + timedelta(seconds=seconds))
+    await hass.async_block_till_done()
+    assert calls == ["kiosk_reload"]
+
+    # Nur Geräte mit der HA-App, keine beliebige notify-Aktion
+    config["displays"][0]["watchdog"] = {"app": "persistent_notification"}
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": config})
+    assert not (await client.receive_json())["success"]
+
+
+async def test_watchdog_leaves_the_ha_app_alone_on_another_dashboard(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
+    """Karte verlassen (anderes Dashboard offen): nicht neu laden. Verbindung abgerissen: neu laden."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    config = minimal_config()
+    config["displays"][0]["watchdog"] = {"app": "mobile_app_ipad", "after": 60}
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "ambiframe/config/save", "config": config})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    hub = setup_ambiframe.runtime_data.hub
+    calls: list[Any] = []
+
+    async def notify(call: Any) -> None:
+        calls.append(call.data["message"])
+
+    hass.services.async_register("notify", "mobile_app_ipad", notify)
+    display_id = config["displays"][0]["id"]
+
+    async def connect() -> int:
+        await client.send_json_auto_id({"type": "ambiframe/display/connect", "display_id": display_id, "client_id": "ipad"})
+        answer = await client.receive_json()
+        assert answer["success"]
+        await client.receive_json()  # hello
+        return answer["id"]
+
+    async def silence() -> None:
+        await hub._async_watchdog(dt_util.utcnow() + timedelta(seconds=90))
+        await hass.async_block_till_done()
+
+    subscription = await connect()
+    await client.send_json_auto_id({"type": "unsubscribe_events", "subscription": subscription})
+    assert (await client.receive_json())["success"]
+    await silence()
+    assert calls == []
+
+    await connect()  # zurück auf der Karte, dann reißt die Verbindung ab
+    await client.close()
+    await hass.async_block_till_done()
+    assert not hub.runtime(display_id).clients
+    await silence()
+    assert calls == ["kiosk_reload"]
+
+
+async def test_displays_wait_for_the_restart_after_an_update(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Neue Dateien, aber HA läuft noch mit den alten: Displays laden erst nach dem Neustart neu."""
+    hub = setup_ambiframe.runtime_data.hub
+    disk = {"version": "alt"}
+    monkeypatch.setattr(hub, "_read_version", lambda: (1.0, disk["version"]))
+    hub._running_version = ""
+    assert await hub.async_display_version() == "alt"
+    disk["version"] = "neu"
+    assert await hub.async_display_version() == ""
+    assert await hub.async_frontend_version() == "neu"
+    hub._running_version = ""  # frischer Start
+    assert await hub.async_display_version() == "neu"
 
 
 async def test_offline_notification_off_or_sleeping(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any) -> None:
@@ -555,6 +727,31 @@ async def test_notify_reaches_display_and_history(hass: HomeAssistant, setup_amb
         await hass.services.async_call(DOMAIN, "notify", {"message": "x", "displays": ["erfunden"]}, blocking=True)
 
 
+async def test_done_reaches_every_other_device(
+    hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any, hass_read_only_access_token: str
+) -> None:
+    """„Erledigt“ auf einem Gerät geht an alle anderen – auch an ein zweites mit demselben Display, nicht an das eigene."""
+    store = setup_ambiframe.runtime_data
+    config = minimal_config()
+    config["displays"].append({**config["displays"][0], "id": "buero", "name": "Büro"})
+    config["design"] = {"moments": {"done_everywhere": False}}
+    await store.async_save(config)
+    assert store.config["design"]["moments"] == {"done_everywhere": False}
+    sent: dict[str, list[dict[str, Any]]] = {"a": [], "b": [], "c": []}
+    store.hub.connect("kueche", "a", "Tablet", None, sent["a"].append)
+    store.hub.connect("kueche", "b", "Handy", None, sent["b"].append)
+    store.hub.connect("buero", "c", "iPad", None, sent["c"].append)
+    # auch das Konto eines Displays ohne Admin-Rechte
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = {"type": "ambiframe/display/done", "display_id": "kueche", "client_id": "a", "ids": ["waesche"]}
+    await client.send_json_auto_id(msg)
+    assert (await client.receive_json())["success"]
+    assert sent == {"a": [], "b": [{"command": "done", "ids": ["waesche"]}], "c": [{"command": "done", "ids": ["waesche"]}]}
+    for bad in ({"display_id": "erfunden"}, {"ids": []}, {"ids": ["x" * 101]}):
+        await client.send_json_auto_id({**msg, **bad})
+        assert not (await client.receive_json())["success"]
+
+
 async def test_moment_on_real_display(
     hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_ws_client: Any, hass_read_only_access_token: str
 ) -> None:
@@ -572,3 +769,47 @@ async def test_moment_on_real_display(
     guest = await hass_ws_client(hass, hass_read_only_access_token)
     await guest.send_json_auto_id(msg)
     assert (await guest.receive_json())["error"]["code"] == "unauthorized"
+
+
+async def test_import_config_service(hass: HomeAssistant, setup_ambiframe: MockConfigEntry, hass_admin_user: Any, hass_read_only_user: Any, tmp_path: Any) -> None:
+    """Dienst „import_config“: nur Admins und Automationen, nur Dateien im Konfigurationsordner, nie eine kaputte Konfiguration."""
+    store = hass.data[DOMAIN]
+    names = lambda: [p["name"] for p in store.config["pages"]]  # noqa: E731
+
+    async def run(data: dict[str, Any], user: Any = None) -> None:
+        await hass.services.async_call(DOMAIN, "import_config", data, blocking=True, context=Context(user_id=user.id if user else None))
+
+    def named(name: str) -> dict[str, Any]:
+        config = minimal_config()
+        config["pages"][0]["name"] = name
+        return config
+
+    before = names()
+    with pytest.raises(Unauthorized):
+        await run({"config": named("Fremd")}, hass_read_only_user)
+    with pytest.raises(ServiceValidationError, match="configuration is invalid"):
+        await run({"config": {"pages": "kaputt"}})
+    with pytest.raises(ServiceValidationError):
+        await run({"yaml": "a: [1"})
+    with pytest.raises(ServiceValidationError):
+        await run({})
+
+    folder = tmp_path / "config"
+    folder.mkdir()
+    (tmp_path / "geheim.yaml").write_text(yaml.safe_dump(named("Geheim")), "utf-8")
+    (folder / "gut.yaml").write_text(yaml.safe_dump(named("Aus Datei")), "utf-8")
+    (folder / "umweg.yaml").symlink_to(tmp_path / "geheim.yaml")
+    with patch.object(hass.config, "config_dir", str(folder)):
+        for path in ("../geheim.yaml", str(tmp_path / "geheim.yaml"), "umweg.yaml"):
+            with pytest.raises(ServiceValidationError, match="configuration folder"):
+                await run({"file": path})
+        with pytest.raises(ServiceValidationError, match="cannot be read"):
+            await run({"file": "fehlt.yaml"})
+        assert names() == before  # bis hier hat nichts die Konfiguration verändert
+        with patch.object(store._store, "async_save"), patch.object(store._previous, "async_save"):
+            await run({"file": "gut.yaml"})
+    assert names() == ["Aus Datei"]
+    await run({"config": named("Aus Automation")})
+    assert names() == ["Aus Automation"]
+    await run({"yaml": yaml.safe_dump(named("Vom Admin"))}, hass_admin_user)
+    assert names() == ["Vom Admin"]

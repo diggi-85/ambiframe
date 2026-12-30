@@ -39,7 +39,7 @@ body:
     id: version
     attributes:
       label: Ambiframe version
-      placeholder: 1.3.0
+      placeholder: 1.4.0
     validations:
       required: true
   - type: input
@@ -54,7 +54,8 @@ body:
     attributes:
       label: Diagnostics · Diagnose
       description: |
-        From version 1.3: Settings → Devices & services → Ambiframe → ⋮ → Download diagnostics, then drag the file in here.
+        From version 1.4: Studio → ⋮ → Report a bug · Fehler melden, copy the report and paste it here. It contains no names, entities or addresses.
+        For version 1.3, or if we ask for more: Settings → Devices & services → Ambiframe → ⋮ → Download diagnostics, then drag the file in here.
         Album links, passwords, addresses and your own texts are removed; names of pages, displays and entities stay in. Please have a quick look before you upload it.
   - type: textarea
     id: log

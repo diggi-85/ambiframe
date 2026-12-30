@@ -51,7 +51,7 @@ def _handler(paired_after: list[bool]) -> MagicMock:
 
 async def test_pairing_stores_own_key_and_cast_uses_it(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
-    with pytest.raises(ServiceValidationError, match="nicht mit Ambiframe gekoppelt"):
+    with pytest.raises(ServiceValidationError, match="not paired with Ambiframe"):
         await apple_tv_target(hass, "media_player.wohnzimmer")
 
     handler = _handler([False, True])  # erst falscher PIN, dann richtig
@@ -131,7 +131,7 @@ async def test_chromecast_and_others_play_via_play_media(hass: HomeAssistant) ->
     assert stop and not caster.playing("media_player.kueche_cast")
 
     hass.states.async_set("media_player.radio", "idle", {"supported_features": 0})
-    with pytest.raises(ServiceValidationError, match="keine Videos"):
+    with pytest.raises(ServiceValidationError, match="media_player.radio cannot play videos"):
         await caster.async_start("media_player.radio", url)
     assert await hass.config_entries.async_unload(entry.entry_id)
 

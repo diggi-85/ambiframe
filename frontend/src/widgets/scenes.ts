@@ -13,10 +13,12 @@ const line = (cls: string, inner: unknown): SVGTemplateResult =>
   svg`<svg class="ic sc ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
-/** Abreißkalender mit echtem Datum; blättert beim Erscheinen und um Mitternacht um. soon: ein Termin steht an, die Ecke wippt */
-export const calendarIcon = (date = new Date(), soon = false): TemplateResult => {
-  const before = new Date(date);
-  before.setDate(date.getDate() - 1);
+/**
+ * Abreißkalender mit echtem Datum; blättert beim Erscheinen und um Mitternacht um. soon: ein Termin steht an, die Ecke wippt.
+ * leaves: so viele Tage blättert er durch (großes Blatt: von heute bis zum Termin)
+ */
+export const calendarIcon = (date = new Date(), soon = false, leaves = 1): TemplateResult => {
+  const before = (n: number) => new Date(date.getFullYear(), date.getMonth(), date.getDate() - n).getDate();
   return html`${keyed(
     date.toDateString(),
     line(
@@ -24,7 +26,7 @@ export const calendarIcon = (date = new Date(), soon = false): TemplateResult =>
       svg`<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>
         <text class="sc-day" x="12" y="18.2">${date.getDate()}</text>
         ${soon ? svg`<path class="sc-fold" d="M20.5 16v2.500a2 2 0 0 1-2 2H16z"/>` : nothing}
-        <g class="sc-leaf"><path d="M3.500 10h17v8.500a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><text x="12" y="18.2">${before.getDate()}</text></g>`,
+        ${Array.from({ length: leaves }, (_, i) => svg`<g class="sc-leaf" style="--leaf:${leaves - 1 - i}"><path d="M3.500 10h17v8.500a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><text x="12" y="18.2">${before(i + 1)}</text></g>`)}`,
     ),
   )}`;
 };

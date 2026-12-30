@@ -47,6 +47,7 @@ export const PROFILES: Profile[] = [
       orientation: "auto",
       text_size: "large",
       control: { enabled: true, mode: "embedded", dashboard: "/", idle: 60 },
+      touch: "details",
       sound: { volume: 80, quiet: { after: "22:00", before: "07:00" } },
     },
   },
@@ -60,6 +61,7 @@ export const PROFILES: Profile[] = [
       orientation: "auto",
       text_size: "large",
       control: { enabled: true, mode: "embedded", dashboard: "/", idle: 30 },
+      touch: "details",
       sound: { volume: 60, quiet: { after: "22:00", before: "07:00" } },
     },
   },
@@ -73,6 +75,7 @@ export const PROFILES: Profile[] = [
     display: {
       mode: "dark",
       control: { enabled: true, mode: "embedded", dashboard: "/", idle: 30 },
+      touch: "details",
       sound: { volume: 35, quiet: { after: "21:00", before: "08:00" } },
       design: { ambient: { type: "none" } },
     },

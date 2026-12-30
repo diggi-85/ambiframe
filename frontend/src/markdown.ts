@@ -93,8 +93,8 @@ export const markdownStyles = css`
   }
   .md h3 {
     font-size: 0.7em;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
+    letter-spacing: var(--af-label-track, 0.16em);
+    text-transform: var(--af-label-case, uppercase);
     font-weight: 500;
     color: var(--af-ink-3);
     margin: 1.2em 0 0.5em;

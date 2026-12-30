@@ -3,3 +3,10 @@ pytest-homeassistant-custom-component==0.13.316
 home-assistant-frontend==20260128.6
 PyTurboJPEG
 pyatv==0.18.0
+holidays>=0.63
+hassil==3.5.0
+# Damit in scripts/fresh_install.py die Oberfläche von Home Assistant startet (zieht die Sprachsteuerung mit)
+home-assistant-intents==2026.1.28
+mutagen
+pymicro-vad
+pyspeex-noise

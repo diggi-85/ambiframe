@@ -2,16 +2,16 @@
 // Beide holen nur Daten (Vorhersage, Termine) – was gesagt wird, entscheidet statement.ts nach festen Regeln.
 import { css, html, nothing, unsafeCSS, type PropertyValues } from "lit";
 import { loadEvents, type CalEvent } from "../data";
-import { lang } from "../i18n";
-import { anyIcon } from "../icons";
+import { lang, t } from "../i18n";
+import { anyIcon, binIcon } from "../icons";
 import { calendarIcon, checkIcon, livingIcon } from "./scenes";
-import { URGENT, calendarsOf, farOf, firstWeather, importantOf, type Important, type StatementData, type Topic } from "../statement";
+import { URGENT, calendarsOf, farOf, firstWeather, importantOf, type Important, type Run, type StatementData, type Topic } from "../statement";
 import { COMPOSITION, ENSO, alignStyles, widgetStyles } from "../styles";
 import type { WidgetConfig } from "../types";
-import { fmtTime, stateOf } from "../util";
+import { fmt, fmtTime, stateOf } from "../util";
 import { AfTickingWidget, define } from "./base";
 import { deviceIcon, hasDevice } from "./devices";
-import { machine, machineStyles } from "./machine";
+import { porthole, portholeStyles } from "./machine";
 import { seasonArt } from "./season-art";
 import { weatherArt, weatherArtStyles, windKmh } from "./weather-art";
 
@@ -82,6 +82,11 @@ class AfImportant extends SayWidget {
         font-size: calc(38px * var(--af-fs, 1));
         color: var(--af-accent-text);
       }
+      .ic .binic {
+        display: block;
+        width: 1em;
+        height: 1em;
+      }
       .bad .ic {
         color: var(--af-alert);
       }
@@ -131,7 +136,7 @@ class AfImportant extends SayWidget {
     }).slice(0, Math.max(1, Number(o.max) || 1));
     if (!all.length) return o.calm ? html`<div class="say">${anyIcon("check")}<div class="a">${o.calm}</div></div>` : nothing;
     return all.map(
-      (x, i) => html`<div class="say ${x.tone ?? ""} ${i ? "rest" : ""}">${x.topic === "done" ? checkIcon() : x.icon === "calendar" ? calendarIcon(new Date(), x.soon) : anyIcon(x.icon)}<div class="a">${x.text}</div>${x.sub ? html`<div class="s num">${x.sub}</div>` : nothing}</div>`,
+      (x, i) => html`<div class="say ${x.tone ?? ""} ${i ? "rest" : ""}">${x.topic === "done" ? checkIcon() : x.icon === "calendar" ? calendarIcon(new Date(), x.soon) : x.topic === "waste" ? html`<span class="ic">${binIcon(x.text, undefined, "sc-open-lid")}</span>` : anyIcon(x.icon)}<div class="a">${x.text}</div>${x.sub ? html`<div class="s num">${x.sub}</div>` : nothing}</div>`,
     );
   }
 }
@@ -140,7 +145,7 @@ class AfImportant extends SayWidget {
 class AfFar extends SayWidget {
   static styles = [
     weatherArtStyles,
-    machineStyles,
+    portholeStyles,
     widgetStyles,
     css`
       :host {
@@ -176,6 +181,10 @@ class AfFar extends SayWidget {
         display: grid;
         color: var(--af-accent);
         font-size: 0.62em;
+      }
+      /* Strichstärke wie die Schrift: feine Ziffern bekommen ein feines Zeichen, kräftige ein kräftiges */
+      .pic svg.ic {
+        stroke-width: calc(0.3px + var(--af-clock-weight, 300) * 0.0019px);
       }
       .solo {
         font-size: calc(var(--k, 1) * 190px);
@@ -220,39 +229,86 @@ class AfFar extends SayWidget {
         padding-bottom: 72px;
       }
 
-      /* Wäsche: die Maschine selbst statt eines Symbols, einfarbig in der Farbe des Zeichens – hält auch auf Farbflächen */
-      .mach {
-        height: 1.5em;
-        width: auto;
-        aspect-ratio: 100 / 120;
-        overflow: visible;
+      /* Wäsche: ein Bullauge je laufendem Gerät, daneben (bei mehreren darunter) der Name in einer Zeile. Ein Aufbau für alle
+         Stile – die eigenen Aufbauten sind um eine große Zahl gebaut, hier führt das Bild. Der Rahmen kommt vom Stil. */
+      .wash {
+        --gap: 56px;
+        position: relative; /* vor der Zeichnung der Jahreszeit */
+        z-index: 1;
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: var(--gap);
+        --d: calc(var(--k, 1) * min(56cqh, (100cqw - var(--gap) * (var(--n) - 1)) / var(--n) * 0.86));
       }
-      .pic .mach :is(.case, .panel, .knob, .door) {
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 3;
+      /* Farbfeld reicht bis an den Rand des Displays */
+      :host([comp="field"]) .wash {
+        padding: 0 56px;
+        --d: calc(var(--k, 1) * min(56cqh, (100cqw - 112px - var(--gap) * (var(--n) - 1)) / var(--n) * 0.86));
       }
-      .pic .mach .door {
-        stroke-width: 4;
+      :host([comp="field"][also]) .wash {
+        padding-bottom: 72px;
       }
-      .pic .mach :is(.led, .cloth, .bubble) {
-        fill: currentColor;
+      .run {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 34px;
+        text-align: center;
       }
-      .pic .mach .glass {
-        fill: color-mix(in srgb, currentColor 12%, transparent);
+      .tell {
+        min-width: 0;
+        max-width: 100%;
       }
-      .pic .mach .water {
-        fill: color-mix(in srgb, currentColor 38%, transparent);
+      /* so genau benannt, damit die Titelgrößen der Aufbauten hier nicht gelten */
+      .wash .run .tell h2 {
+        margin: 0;
+        font-size: calc(var(--nk, 1) * 64px);
+        line-height: 1.15;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        hyphens: none;
       }
-      .pic .mach .heat {
-        stroke: currentColor;
+      .when {
+        margin-top: 10px;
+        /* kleiner als der Name darüber, aber von weitem lesbar */
+        font-size: max(32px, calc(var(--k, 1) * min(38px, var(--nk, 1) * 54px)));
+        line-height: 1.2;
+        color: var(--af-ink-2);
       }
-      /* steht sie über oder unter der Zahl, ist Platz für mehr */
-      :host(:is([comp="axis"], [comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="dial"], [comp="block"], [comp="half"], [comp="low"], [comp="print"])) .mach {
-        height: 2.3em;
+      .when b {
+        font-weight: inherit;
+        color: var(--af-ink);
       }
-      :host([comp="slab"]) .mach {
-        height: calc(var(--k, 1) * min(54cqh, 58cqw));
+      .facts {
+        margin-top: 12px;
+        font-size: max(20px, min(26px, var(--nk, 1) * 42px));
+        line-height: 1.3;
+        color: var(--af-ink-2);
+      }
+      .wash.one {
+        --d: calc(var(--k, 1) * min(82cqh, 46cqw));
+      }
+      .one .run {
+        flex-direction: row;
+        gap: clamp(48px, 7cqw, 104px);
+        text-align: left;
+      }
+      .one .tell {
+        flex: 1;
+      }
+      .wash.one .run .tell h2 {
+        font-size: calc(var(--nk, 1) * 112px);
+      }
+      .one .when {
+        margin-top: 14px;
+        font-size: calc(var(--k, 1) * min(56px, var(--nk, 1) * 92px));
+      }
+      .one .facts {
+        margin-top: 26px;
+        font-size: 30px;
       }
 
       /* Klartext: Zahl so groß wie möglich, der Satz auf einem Balken über die ganze Breite */
@@ -380,9 +436,9 @@ class AfFar extends SayWidget {
       :host([comp="bento"]) .main {
         justify-content: space-between;
         padding: 0 56px;
-        background: var(--af-accent);
-        color: #fff;
-        --af-lead: #fff;
+        background: var(--af-tile-hero, var(--af-accent));
+        color: var(--af-on-accent, #fff);
+        --af-lead: var(--af-on-accent, #fff);
         font-size: calc(var(--k, 1) * min(44cqh, 84cqw / var(--n, 3)));
       }
       :host([comp="bento"]) .solo {
@@ -526,10 +582,11 @@ class AfFar extends SayWidget {
         position: absolute;
         top: 36px;
         right: 36px;
-        width: 22px;
-        height: 22px;
+        width: 16px;
+        height: 16px;
         border-radius: 50%;
         background: var(--af-accent);
+        box-shadow: 0 0 0 8px color-mix(in srgb, var(--af-accent) 14%, transparent);
       }
       :host([comp="mark"]) .main {
         font-size: calc(var(--k, 1) * min(46cqh, 104cqw / var(--n, 3)));
@@ -544,13 +601,13 @@ class AfFar extends SayWidget {
       }
 
       /* Zahl in einer Form, Satz daneben */
-      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"])) .body {
+      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"])) .body {
         display: grid;
         grid-template-columns: auto 1fr;
         align-items: center;
         gap: 64px;
       }
-      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"])) .main {
+      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"])) .main {
         --d: calc(var(--k, 1) * min(70cqh, 44cqw));
         position: relative;
         box-sizing: border-box;
@@ -561,13 +618,13 @@ class AfFar extends SayWidget {
         height: var(--d);
         font-size: min(var(--d) * 0.46, var(--d) * 1.4 / (var(--n, 3) - 1.95));
       }
-      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"])) .pic {
+      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"])) .pic {
         font-size: 0.34em;
       }
-      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"])) .solo .pic {
+      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"])) .solo .pic {
         font-size: 1em;
       }
-      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"])) h2 {
+      :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"])) h2 {
         margin: 0;
       }
       /* Japandi: Tuschekreis, mit einem Zug gemalt */
@@ -590,11 +647,18 @@ class AfFar extends SayWidget {
         width: calc(var(--d) * 0.9);
         padding-top: calc(var(--d) * 0.1);
         border-radius: 999px 999px 14px 14px;
-        background: var(--af-accent);
+        background: linear-gradient(170deg, var(--af-accent) 30%, color-mix(in srgb, var(--af-accent) 86%, #3a1c10));
         color: var(--af-bg);
         --af-lead: var(--af-bg);
         font-size: min(var(--d) * 0.42, var(--d) * 1.26 / (var(--n, 3) - 1.95));
-        box-shadow: inset 0 0 0 12px var(--af-accent), inset 0 0 0 14px color-mix(in srgb, var(--af-bg) 55%, transparent);
+        position: relative;
+      }
+      :host([comp="arch"]) .main::before {
+        content: "";
+        position: absolute;
+        inset: 14px;
+        border: 1px solid color-mix(in srgb, var(--af-bg) 55%, transparent);
+        border-radius: 999px 999px 6px 6px;
       }
       :host(:is([comp="arch"], [comp="cut"])) .pic {
         color: inherit;
@@ -638,6 +702,34 @@ class AfFar extends SayWidget {
         border-right-color: transparent;
         clip-path: polygon(0 0, 100% 100%, 0 100%);
       }
+      /* Papierschnitt: die Zahl liegt im ausgeschnittenen Rund, darunter zwei weitere Bögen */
+      :host([comp="paper"]) .main {
+        border-radius: 50%;
+        background: var(--af-paper-3);
+        box-shadow: inset 0 16px 26px rgba(0, 0, 0, calc(var(--af-paper-depth, 0.3) * 1.3)), inset 0 0 0 calc(var(--d) * 0.05) var(--af-paper-2), inset 0 20px 34px calc(var(--d) * 0.045) rgba(0, 0, 0, var(--af-paper-depth, 0.3)), 0 0 0 calc(var(--d) * 0.06) var(--af-paper-1), 0 calc(var(--d) * 0.05) calc(var(--d) * 0.09) calc(var(--d) * 0.05) rgba(0, 0, 0, var(--af-paper-depth, 0.3));
+      }
+      :host([comp="paper"]) .body {
+        gap: 96px;
+        padding-left: 28px;
+      }
+      /* Sternkarte: geteilter Kreis, haarfein, mit einem Stern auf dem Ring */
+      :host([comp="chart"]) .main::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: repeating-conic-gradient(from -0.3deg, var(--af-accent) 0 0.6deg, transparent 0.6deg 30deg), repeating-conic-gradient(from -0.2deg, var(--af-ink-3) 0 0.4deg, transparent 0.4deg 2.5deg);
+        -webkit-mask: radial-gradient(closest-side, transparent 93%, #000 93.4% 99.4%, transparent);
+        mask: radial-gradient(closest-side, transparent 93%, #000 93.4% 99.4%, transparent);
+      }
+      :host([comp="chart"]) .main::after {
+        content: "";
+        position: absolute;
+        inset: 4%;
+        border-radius: 50%;
+        border: 1px solid var(--af-ink-3);
+        box-shadow: inset 0 0 0 calc(var(--d) * 0.045) transparent;
+        background: radial-gradient(circle, var(--af-accent) 0 3.4px, color-mix(in srgb, var(--af-accent) 34%, transparent) 4px 9px, transparent 10px) calc(85.4% + 1px) 14.6% / 24px 24px no-repeat;
+      }
       /* Galerie: Bild im Passepartout, daneben das Schildchen */
       :host([comp="frame"]) .body {
         align-items: end;
@@ -646,7 +738,7 @@ class AfFar extends SayWidget {
       :host([comp="frame"]) .main {
         width: calc(var(--d) * 1.12);
         background: color-mix(in srgb, var(--af-ink) 5%, var(--af-bg));
-        border: 12px solid color-mix(in srgb, var(--af-ink) 82%, var(--af-bg));
+        border: 5px solid color-mix(in srgb, var(--af-ink) 72%, var(--af-bg));
         box-shadow: inset 0 0 0 calc(var(--d) * 0.09) color-mix(in srgb, #fff 9%, var(--af-bg)), inset 0 0 0 calc(var(--d) * 0.09 + 1px) var(--af-ink-3), 0 44px 36px -38px rgba(0, 0, 0, 0.6);
         font-size: min(var(--d) * 0.42, var(--d) * 1.26 / (var(--n, 3) - 1.95));
       }
@@ -765,7 +857,7 @@ class AfFar extends SayWidget {
       :host([comp="neon"]) .say {
         margin-top: 30px;
         padding: 26px 44px 30px;
-        border: 4px solid var(--af-accent);
+        border: 2px solid var(--af-accent);
         border-radius: 26px;
         box-shadow: 0 0 22px color-mix(in srgb, var(--af-accent) 55%, transparent), inset 0 0 22px color-mix(in srgb, var(--af-accent) 35%, transparent);
       }
@@ -795,10 +887,10 @@ class AfFar extends SayWidget {
       :host([comp="pill"]) .main {
         padding: 0.06em 0.34em 0.1em 0.4em;
         border-radius: 999px;
-        background: var(--af-accent);
+        background: linear-gradient(165deg, var(--af-accent) 30%, color-mix(in srgb, var(--af-accent) 88%, #5a1030));
         color: var(--af-pill-ink, #2a1b3d);
         --af-lead: var(--af-pill-ink, #2a1b3d);
-        box-shadow: 0 12px 0 color-mix(in srgb, var(--af-accent) 62%, #2a1b3d);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 26px 48px -22px var(--af-accent);
         font-size: calc(var(--k, 1) * min(42cqh, 80cqw / var(--n, 3)));
       }
       :host([comp="pill"]) .pic {
@@ -895,7 +987,8 @@ class AfFar extends SayWidget {
         justify-content: flex-end;
         gap: 0.24em;
         padding: 0.1em 0.16em;
-        background: #ffc400;
+        border-radius: 14px;
+        background: var(--af-f-sign, #ffc400);
         color: #141414;
         --af-lead: #141414;
         --af-photo-shadow: none;
@@ -908,7 +1001,7 @@ class AfFar extends SayWidget {
         padding: 0.16em;
         border-radius: 0.08em;
         background: #141414;
-        color: #ffc400;
+        color: var(--af-f-sign, #ffc400);
       }
       /* die Uhr stünde auf dem Schild */
       :host([comp="sign"]) .body {
@@ -938,7 +1031,7 @@ class AfFar extends SayWidget {
         justify-content: space-between;
         align-items: flex-end;
         padding-top: 26px;
-        border-top: 14px solid var(--af-ink);
+        border-top: 4px solid var(--af-ink);
         font-size: calc(var(--k, 1) * min(78cqh, 92cqw / (var(--n, 3) * 0.5)));
       }
       :host([comp="poster"]) .big {
@@ -948,6 +1041,63 @@ class AfFar extends SayWidget {
       }
       :host([comp="poster"]) .pic {
         font-size: 0.36em;
+      }
+
+      /* Farbfeld: zwei Flächen von Kante zu Kante, die Zahl unten, der Satz daneben */
+      :host([comp="field"]) {
+        width: auto;
+        height: auto;
+        padding: 0;
+        margin: var(--af-loose-bleed, 0);
+      }
+      :host([comp="field"]) .now {
+        top: 44px;
+        right: 48px;
+        z-index: 1;
+      }
+      :host([comp="field"]) .body {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 0;
+        height: 100%;
+      }
+      :host([comp="field"]) :is(.main, .say) {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: flex-start;
+        box-sizing: border-box;
+        min-width: 0;
+        padding: 56px 48px 60px;
+        background: var(--af-field-3);
+        transition: background-color var(--af-field-fade, 0s);
+      }
+      :host([comp="field"]) .main {
+        justify-content: space-between;
+        font-size: calc(var(--k, 1) * min(60cqh, 48cqw / (var(--n, 3) * 0.5)));
+      }
+      :host([comp="field"]) .say {
+        background: var(--af-field-4);
+      }
+      :host([comp="field"]) .big {
+        order: 1;
+        line-height: 0.8;
+        margin-left: -0.04em;
+      }
+      :host([comp="field"]) .pic {
+        font-size: 0.4em;
+      }
+      :host([comp="field"]) h2 {
+        margin: 0;
+      }
+      /* randlos: die Zeile unten rückt vom Rand ab, Zahl und Satz machen ihr Platz */
+      :host([comp="field"]) .also {
+        left: 48px;
+        right: 48px;
+        bottom: 48px;
+      }
+      :host([comp="field"][also]) :is(.main, .say) {
+        padding-bottom: 132px;
       }
 
       /* immer mit Platz für die Zeile darunter: Ohne ihn ragt die Unterlänge der Riesenzahl hinaus und fit() schrumpft alles */
@@ -1014,7 +1164,7 @@ class AfFar extends SayWidget {
       }
       :host([comp="mast"]) .say {
         padding: 26px 0 30px;
-        border-top: 8px double var(--af-ink);
+        border-top: 5px double var(--af-ink);
         border-bottom: 1px solid var(--af-ink);
       }
       :host([comp="mast"]) .body {
@@ -1028,8 +1178,8 @@ class AfFar extends SayWidget {
       }
       :host([comp="mast"]) .main {
         justify-content: space-between;
-        padding-top: 24px;
-        font-size: calc(var(--k, 1) * min(40cqh, 80cqw / var(--n, 3)));
+        padding-top: 48px;
+        font-size: calc(var(--k, 1) * min(38cqh, 80cqw / var(--n, 3)));
       }
 
       /* Analog: Zahl aus der Druckfarbe ausgespart */
@@ -1038,12 +1188,14 @@ class AfFar extends SayWidget {
         grid-template-columns: 1.1fr 1fr;
         gap: 56px;
         height: 100%;
+        box-sizing: border-box;
+        padding-bottom: 28px;
       }
       :host([comp="slab"]) .say {
         order: -1;
         align-self: end;
         padding-top: 24px;
-        border-top: 2px solid var(--af-ink);
+        border-top: 1px solid var(--af-ink);
       }
       :host([comp="slab"]) h2 {
         margin: 0;
@@ -1055,7 +1207,9 @@ class AfFar extends SayWidget {
         align-items: flex-start;
         box-sizing: border-box;
         min-width: 0;
-        padding: 40px;
+        padding: 48px;
+        /* gedruckte Fläche mit feinem Passerrahmen */
+        box-shadow: inset 0 0 0 14px var(--af-accent), inset 0 0 0 15px color-mix(in srgb, var(--af-slab-ink, #fbf6ea) 55%, transparent);
         background: var(--af-accent);
         color: var(--af-slab-ink, #fbf6ea);
         --af-lead: var(--af-slab-ink, #fbf6ea);
@@ -1092,7 +1246,7 @@ class AfFar extends SayWidget {
         width: min(52cqh, 32cqw);
         aspect-ratio: 1;
         border-radius: 50%;
-        background: radial-gradient(circle, color-mix(in srgb, var(--af-ink) 62%, var(--af-bg)) 0 4.4px, transparent 5.2px) 50% 50% / 21px 21px;
+        background: radial-gradient(circle, color-mix(in srgb, var(--af-ink) 46%, var(--af-bg)) 0 2.6px, transparent 3.3px) 50% 50% / 15px 15px;
       }
       :host([comp="device"]) .main {
         font-size: calc(var(--k, 1) * min(42cqh, 58cqw / var(--n, 3)));
@@ -1102,14 +1256,15 @@ class AfFar extends SayWidget {
       :host([comp="term"]) .body {
         margin-top: 60px;
         padding: 0 40px 40px;
-        border: 2px solid var(--af-ink);
+        border: 1px solid color-mix(in srgb, var(--af-ink) 60%, transparent);
       }
       :host([comp="term"]) .body::before {
         content: "";
         display: block;
-        height: 34px;
+        height: 40px;
         margin: 0 -40px 30px;
-        background: repeating-linear-gradient(0deg, var(--af-ink) 0 3px, transparent 3px 6px);
+        border-bottom: 1px solid color-mix(in srgb, var(--af-ink) 60%, transparent);
+        background: radial-gradient(circle, color-mix(in srgb, var(--af-ink) 70%, transparent) 0 4px, transparent 5px) 18px 50% / 22px 100% no-repeat, radial-gradient(circle, color-mix(in srgb, var(--af-ink) 40%, transparent) 0 4px, transparent 5px) 40px 50% / 22px 100% no-repeat, radial-gradient(circle, color-mix(in srgb, var(--af-ink) 22%, transparent) 0 4px, transparent 5px) 62px 50% / 22px 100% no-repeat;
       }
       :host([comp="term"]) .main {
         font-size: calc(var(--k, 1) * min(42cqh, 80cqw / var(--n, 3)));
@@ -1133,6 +1288,15 @@ class AfFar extends SayWidget {
         justify-content: space-between;
         font-size: calc(var(--k, 1) * min(66cqh, 92cqw / (var(--n, 3) * 0.7)));
       }
+      :host(:is([comp="led"], [comp="neon"])) .pic svg.ic {
+        --px: calc(1em / 24);
+        stroke-width: 1.9;
+        stroke-linecap: square;
+        shape-rendering: crispEdges;
+        -webkit-mask: conic-gradient(from 90deg at 18% 18%, #000 25%, transparent 0) 0 0 / var(--px) var(--px);
+        mask: linear-gradient(90deg, transparent 18%, #000 0) 0 0 / var(--px) var(--px), linear-gradient(transparent 18%, #000 0) 0 0 / var(--px) var(--px);
+        mask-composite: intersect;
+      }
       :host([comp="led"]) .big {
         line-height: 0.86;
         margin-left: -0.04em;
@@ -1150,8 +1314,12 @@ class AfFar extends SayWidget {
         width: min(72cqh, 42cqw);
         height: min(72cqh, 42cqw);
         overflow: visible;
+        stroke-width: 1.7px;
         animation: far-float 11s ease-in-out infinite;
         animation-play-state: var(--af-live, paused);
+      }
+      .season * {
+        vector-effect: non-scaling-stroke;
       }
       :host([comp="season"]) .body {
         max-width: 54cqw;
@@ -1224,6 +1392,30 @@ class AfFar extends SayWidget {
 
       /* hochkant: untereinander */
       @container (aspect-ratio < 1) {
+        /* Wäsche hochkant: ein Gerät mittig untereinander, mehrere als Zeilen */
+        .wash {
+          grid-auto-flow: row;
+          --d: calc(var(--k, 1) * min(76cqh / var(--n), 42cqw));
+        }
+        .run {
+          flex-direction: row;
+          gap: 44px;
+          text-align: left;
+        }
+        .tell {
+          flex: 1;
+        }
+        .wash.one {
+          --d: calc(var(--k, 1) * min(56cqh, 88cqw));
+        }
+        .one .run {
+          flex-direction: column;
+          gap: 44px;
+          text-align: center;
+        }
+        .one .tell {
+          flex: none;
+        }
         .main {
           font-size: calc(var(--k, 1) * min(30cqh, 165cqw / var(--n, 3)));
         }
@@ -1317,12 +1509,18 @@ class AfFar extends SayWidget {
         :host([comp="pane"]) .body {
           padding: 40px 36px 46px;
         }
-        :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="split"], [comp="low"], [comp="slab"], [comp="device"])) .body {
+        :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"], [comp="split"], [comp="low"], [comp="slab"], [comp="device"])) .body {
           grid-template-columns: 1fr;
           gap: 44px;
         }
-        :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"])) .main {
+        :host(:is([comp="enso"], [comp="arch"], [comp="well"], [comp="cut"], [comp="frame"], [comp="paper"], [comp="chart"])) .main {
           --d: calc(var(--k, 1) * min(44cqh, 74cqw));
+        }
+        :host([comp="field"]) .body {
+          grid-template: 1.2fr 1fr / 1fr;
+        }
+        :host([comp="field"]) .main {
+          font-size: calc(var(--k, 1) * min(34cqh, 84cqw / (var(--n, 3) * 0.5)));
         }
         :host([comp="cut"]) .say::before {
           left: 72px;
@@ -1398,6 +1596,13 @@ class AfFar extends SayWidget {
   }
 
   private fit(): void {
+    // erst der Name in seiner Zeile, damit ein langer nicht das Bild daneben verkleinert
+    const wash = this.renderRoot.querySelector<HTMLElement>(".wash");
+    if (wash)
+      for (let k = 1; k > 0.3; k *= 0.94) {
+        wash.style.setProperty("--nk", k.toFixed(3));
+        if ([...wash.querySelectorAll("h2")].every((h) => h.scrollWidth <= h.clientWidth)) break;
+      }
     for (let k = 1; k > 0.3; k *= 0.92) {
       this.style.setProperty("--k", k.toFixed(3));
       if (this.scrollHeight <= this.clientHeight + 2 && this.scrollWidth <= this.clientWidth + 2) break;
@@ -1418,9 +1623,15 @@ class AfFar extends SayWidget {
     // Fallblatt und Röhre: jede Ziffer steht für sich
     const big = s.big && (comp === "flap" || comp === "tube") ? [...s.big].filter((c) => c.trim()).map((c) => html`<i class=${/[\d\p{L}]/u.test(c) ? "" : "thin"}>${c}</i>`) : s.big;
     const sky = w.type === "weather" ? stateOf(this.hass, w.options?.entity) : undefined;
-    const pic = sky && !this.ctx?.still && w.options?.animate !== false ? weatherArt(sky.state, windKmh(sky.attributes)) : s.machine ? html`${machine(s.machine === "dryer")}` : hasDevice(s.device) ? deviceIcon(s.device, true) : s.icon === "calendar" ? calendarIcon(new Date(), s.soon) : livingIcon(s.icon);
-    return html`<div class="now display num">${fmtTime(new Date())}</div>
-      ${comp === "season" ? seasonArt(this.ctx?.theme) : nothing}
+    const pic = sky && !this.ctx?.still && w.options?.animate !== false ? weatherArt(sky.state, windKmh(sky.attributes)) : s.icon === "calendar" ? calendarIcon(new Date(), s.soon) : livingIcon(s.icon);
+    const now = html`<div class="now display num">${fmtTime(new Date())}</div>
+      ${comp === "season" ? seasonArt(this.ctx?.theme) : nothing}`;
+    const hint = also ? html`<div class="also ${also.tone ?? ""}">${anyIcon(also.icon)}<span>${also.text}</span></div>` : nothing;
+    if (s.runs)
+      return html`${now}
+        <div class="wash ${s.runs.length > 1 ? "" : "one"}" style="--n:${s.runs.length}">${s.runs.map((r) => this.run(r))}</div>
+        ${hint}`;
+    return html`${now}
       <div class="body">
         ${s.big ? html`<div class="main" style="--n:${s.big.length + 2}"><span class="big display num ${s.big.startsWith("1") ? "one" : ""}">${big}</span><span class="pic">${pic}</span></div>` : html`<div class="main solo"><span class="pic">${pic}</span></div>`}
         <div class="say">
@@ -1428,7 +1639,20 @@ class AfFar extends SayWidget {
           ${s.sub ? html`<div class="sub num">${s.sub}</div>` : nothing}
         </div>
       </div>
-      ${also ? html`<div class="also ${also.tone ?? ""}">${anyIcon(also.icon)}<span>${also.text}</span></div>` : nothing}`;
+      ${hint}`;
+  }
+
+  /** Ein laufendes Gerät: Bullauge, Name, was man wissen will (wann fertig), Leistung und Kosten klein */
+  private run(r: Run) {
+    const state = r.machine === "washer" ? t("wäscht") : r.machine ? t("trocknet") : t("in Betrieb");
+    return html`<div class="run">
+      ${porthole(r.machine, { progress: r.progress, art: hasDevice(r.device) ? deviceIcon(r.device, true) : anyIcon(r.icon) })}
+      <div class="tell">
+        <h2 class="display">${r.name}</h2>
+        <div class="when">${r.end ? html`${t("fertig um")} <b class="num">${fmtTime(r.end)}</b>` : r.progress != null ? html`${state} · <b class="num">${fmt(r.progress, 0)} %</b>` : state}</div>
+        ${r.facts ? html`<div class="facts num">${r.facts}</div>` : nothing}
+      </div>
+    </div>`;
   }
 }
 

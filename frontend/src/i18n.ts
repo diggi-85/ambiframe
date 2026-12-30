@@ -92,7 +92,23 @@ export const keys = (s: string, mac = IS_MAC, l: Lang = current): string => {
     .replace(/⇧/g, shift);
 };
 
+/** Auswahltext; Zusammengesetztes wie „Outfit · ohne Serife“ ohne eigenen Eintrag wird Teil für Teil übersetzt */
+export const tParts = (de: string): string => {
+  const whole = t(de);
+  return whole === de ? de.split(" · ").map((part) => t(part)).join(" · ") : whole;
+};
+
 export const t = (de: string, vars?: Record<string, string | number>): string => {
   const s = keys(current === "de" ? de : (DICTS[current]?.[de] ?? DICTS.en?.[de] ?? de));
   return vars ? s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? "")) : s;
+};
+
+/**
+ * Meldung eines fehlgeschlagenen Aufrufs in der Sprache der Oberfläche – die Texte aus websocket.py stehen in den Wörterbüchern.
+ * Reißt mittendrin die Verbindung ab, liefert HA statt eines Fehlers die Zahl 3 oder ein verschachteltes Objekt.
+ */
+export const errText = (err: unknown): string => {
+  const e = err as { message?: string; code?: unknown; error?: { message?: string; code?: unknown } } | undefined;
+  if (err === 3 || e?.error?.code === 3) return t("Verbindung zu Home Assistant verloren");
+  return t(e?.message ?? e?.error?.message ?? String(e?.code ?? err));
 };

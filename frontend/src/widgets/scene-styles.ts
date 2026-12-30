@@ -36,7 +36,7 @@ export const sceneStyles = css`
   .sc-cal .sc-leaf {
     opacity: 0;
     transform-origin: 5px 10px;
-    animation: sc-tear 1.5s cubic-bezier(0.5, 0, 0.7, 0.6) var(--sc-in) backwards;
+    animation: sc-tear 1.5s cubic-bezier(0.5, 0, 0.7, 0.6) calc(var(--sc-in) + var(--leaf, 0) * 0.55s) backwards;
   }
   .sc-cal .sc-leaf path {
     fill: color-mix(in srgb, currentColor 16%, transparent);
@@ -532,6 +532,11 @@ export const sceneStyles = css`
     transform-origin: 50% 100%;
     animation: sc-flicker calc(1.1s * var(--sc-t, 1)) ease-in-out infinite;
   }
+  :is(.sc-candle, .sc-lantern, .sc-menorah, .sc-wreath1, .sc-wreath2, .sc-wreath3, .sc-wreath4, .sc-rocket) .a {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: sc-flicker calc(1.1s * var(--sc-t, 1)) ease-in-out infinite;
+  }
   .sc-party .c {
     stroke-width: 3.2;
     animation: sc-confetti calc(2.6s * var(--sc-t, 1)) ease-in infinite;
@@ -543,7 +548,7 @@ export const sceneStyles = css`
     transform-origin: 24px 24px;
     animation: sc-turn calc(22s * var(--sc-t, 1)) linear infinite;
   }
-  .sc-plane .sc-all {
+  :is(.sc-plane, .sc-dove, .sc-bee, .sc-fish, .sc-turtle, .sc-balloons, .sc-rocket) .sc-all {
     animation: sc-fly calc(4s * var(--sc-t, 1)) ease-in-out infinite;
   }
   .sc-heart .sc-all {
@@ -552,18 +557,18 @@ export const sceneStyles = css`
   .sc-ball .sc-all {
     animation: sc-bounce calc(1.5s * var(--sc-t, 1)) cubic-bezier(0.3, 0, 0.6, 1) infinite alternate;
   }
-  :is(.sc-egg, .sc-baby, .sc-music, .sc-suitcase, .sc-gift, .sc-ticket) .sc-all {
+  :is(.sc-egg, .sc-baby, .sc-music, .sc-suitcase, .sc-gift, .sc-ticket, .sc-flower, .sc-flag, .sc-poppy, .sc-clover, .sc-leaf, .sc-mask, .sc-hand, .sc-cat, .sc-paw, .sc-bin, .sc-pirate, .sc-boot, .sc-bouquet, .sc-wheat, .sc-beer, .sc-cone, .sc-medal, .sc-letter, .sc-maypole) .sc-all {
     transform-origin: 24px 42px;
     animation: sc-rock calc(3.4s * var(--sc-t, 1)) ease-in-out infinite;
   }
-  :is(.sc-train, .sc-car) .sc-all {
+  :is(.sc-train, .sc-car, .sc-bike, .sc-wagon) .sc-all {
     animation: sc-rattle calc(1.2s * var(--sc-t, 1)) ease-in-out infinite;
   }
   .sc-school .a {
     transform-origin: 44px 19px;
     animation: sc-swing calc(2.6s * var(--sc-t, 1)) ease-in-out infinite;
   }
-  :is(.sc-pumpkin, .sc-home, .sc-tent, .sc-rings, .sc-calendar, .sc-mountain) .a {
+  :is(.sc-pumpkin, .sc-home, .sc-tent, .sc-rings, .sc-calendar, .sc-mountain, .sc-star, .sc-drop, .sc-book, .sc-globe, .sc-camera, .sc-coffee, .sc-pasta, .sc-fireworks, .sc-crown, .sc-berlin, .sc-crescent, .sc-doctor, .sc-flask) .a {
     animation: sc-twinkle calc(2.6s * var(--sc-t, 1)) ease-in-out infinite;
   }
 
@@ -605,7 +610,7 @@ export const sceneStyles = css`
     30% { opacity: 1; transform: rotate(9deg); }
     100% { opacity: 0; transform: translate(3px, 9px) rotate(34deg); }
   }
-  @keyframes sc-curl { 0%, 40%, 100% { transform: none; } 50% { transform: scale(1.7); } 60% { transform: scale(1.1); } 72% { transform: scale(1.5); } }
+  @keyframes sc-curl { 0%, 40%, 100% { transform: none; } 50% { transform: scale(calc(1 + 0.7 * var(--curl, 1))); } 60% { transform: scale(calc(1 + 0.1 * var(--curl, 1))); } 72% { transform: scale(calc(1 + 0.5 * var(--curl, 1))); } }
   @keyframes sc-lid { 0%, 14%, 100% { transform: none; } 4%, 9% { transform: rotate(30deg); } 12% { transform: rotate(-2deg); } }
   @keyframes sc-roll { from { opacity: 0; transform: translateX(-20px) rotate(-14deg); } 25% { opacity: 1; } 70% { transform: translateX(0) rotate(-12deg); } 88% { transform: rotate(3deg); } }
   @keyframes sc-rise { from { transform: scaleY(0); } }

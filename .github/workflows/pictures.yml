@@ -1,0 +1,56 @@
+# Bildvergleich: dieselben Seiten in allen Stilen mit der vorigen und der neuen Fassung, auf demselben Rechner aufgenommen.
+# Abweichungen sind kein Fehler (oft sind sie gewollt) – sie liegen als Bilder am Lauf und stehen in seiner Übersicht.
+name: Bilder
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    name: Bildvergleich (Teil ${{ matrix.part }} von 4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: frontend
+      # Vorige Fassung (gebaut liegt sie im Repository), aber mit den Seiten und Daten der neuen
+      - name: Vorige Fassung daneben legen
+        run: |
+          git worktree add ../alt HEAD^1
+          rm -rf ../alt/frontend/demo ../alt/frontend/tools ../alt/examples
+          cp -r frontend/demo frontend/tools ../alt/frontend/
+          cp -r examples ../alt/
+          # Stile und bewegte Bilder stehen in den Quellen: dieselbe Liste für beide, sonst fehlen die Gegenstücke
+          cp frontend/src/styles.ts frontend/src/scenes.ts ../alt/frontend/src/
+          ln -s "$PWD/frontend/node_modules" ../alt/frontend/node_modules
+      - name: Vorher
+        run: node ../alt/frontend/tools/visual.mjs --update --part=${{ matrix.part }}/4 --out="$RUNNER_TEMP/bilder" || true
+      - name: Nachher
+        run: |
+          node frontend/tools/visual.mjs --part=${{ matrix.part }}/4 --out="$RUNNER_TEMP/bilder" > lauf.txt 2>&1 || true
+          cat lauf.txt
+          { echo "### Teil ${{ matrix.part }}"; echo '```'; tail -n 60 lauf.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Ohne diese Zeile ist nicht verglichen worden, sondern etwas kaputt
+          grep -qE "Bildern weichen ab|Bilder unverändert" lauf.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abweichungen-${{ matrix.part }}
+          path: ${{ runner.temp }}/bilder/_diff
+          if-no-files-found: ignore

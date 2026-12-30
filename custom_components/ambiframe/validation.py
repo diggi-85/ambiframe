@@ -18,6 +18,7 @@ from .const import (
     CARD_SHADOWS,
     CARD_STYLES,
     PLACEHOLDERS,
+    SCENES,
     LANGUAGES,
     CONFIG_VERSION,
     EVENT_KINDS,
@@ -32,6 +33,8 @@ from .const import (
     THEMES,
     TRANSITIONS,
 )
+from .holiday import known_region
+from .holiday_data import REGIONS
 
 DEFAULT_PHOTO_FOLDER = "media-source://media_source/local/ambiframe"
 
@@ -130,6 +133,8 @@ CONDITION = vol.Any(
 
 _PERCENT = vol.All(vol.Coerce(int), vol.Range(min=0, max=100))
 # Momente (Ereignis-Einblendungen): wie sie erscheinen, Ein-/Ausblenden in s
+MOMENT_LOOKS = ["edge", "stage", "urgent", "card", "headline"]
+PHOTO_LAYOUTS = ["live", "gallery", "prints", "float", "journey", "story", "mat", "collage", "row"]
 MOMENT_ENTERS = ["fade", "soft", "rise", "zoom", "none", "quick"]
 _MOMENT_SECS = vol.All(vol.Coerce(float), vol.Range(min=0.2, max=8))
 # Lesbarkeit: Größe kleinerer Texte und Kontrast gedämpfter Schrift
@@ -138,7 +143,7 @@ CONTRASTS = ("normal", "high")
 _COLORS = vol.Schema(
     {
         vol.Optional(key): cv.string
-        for key in ("bg", "ink", "accent", "card", "good", "alert", "cold")
+        for key in ("bg", "ink", "accent", "card", "good", "alert", "cold", "art", "art_2")
     }
     | {vol.Optional("card_opacity"): _PERCENT},
     extra=vol.ALLOW_EXTRA,
@@ -222,6 +227,9 @@ WIDGET = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+# Feste Kachel: steht auf allen Seiten an derselben Stelle – auf allen Displays oder nur auf diesen, auf Wunsch nicht für Gäste
+FIXED = WIDGET.extend({vol.Optional("displays"): [_ID], vol.Optional("private"): cv.boolean})
+
 PAGE = vol.Schema(
     {
         vol.Required("id"): _ID,
@@ -246,11 +254,18 @@ PAGE = vol.Schema(
                         }
                     )
                 ],
-                vol.Optional("ambient"): vol.In(AMBIENTS),
+                vol.Optional("ambient"): vol.In((*AMBIENTS, *SCENES)),
                 # Abdunkeln von Foto/Kamera für lesbaren Text (fehlt = normal)
                 vol.Optional("shade"): vol.In(["none", "light", "strong"]),
                 # Uhr & Co. dorthin, wo das Foto ruhig ist (fehlt = bleibt, wo sie steht)
                 vol.Optional("smart_place"): cv.boolean,
+                # Bilderrahmen: Anordnung, Ort und Datum, Hintergrund in der Farbe des Fotos (fehlt = Einzelbild, aus, aus)
+                vol.Optional("layout"): vol.In([*PHOTO_LAYOUTS, "mix"]),
+                # was bei „mix“ vorkommt (fehlt = alles) und Tempo der Inszenierungen
+                vol.Optional("mix"): [vol.In(PHOTO_LAYOUTS)],
+                vol.Optional("pace"): vol.In(["calm", "lively"]),
+                vol.Optional("place_date"): cv.boolean,
+                vol.Optional("photo_mood"): cv.boolean,
                 # Foto nicht einfärben (Tönung, Abendfilter) und Lebendigkeit (fehlt = nichts)
                 vol.Optional("original"): cv.boolean,
                 vol.Optional("fx"): vol.In(["light", "bokeh", "breathe"]),
@@ -262,8 +277,15 @@ PAGE = vol.Schema(
         vol.Optional("palette", default="normal"): vol.In(["normal", "night"]),
         # Fernansicht: nie, immer (fehlt = wenn eine Kachel für die Seite spricht)
         vol.Optional("distance"): vol.In(["near", "far"]),
+        # Seitenauswahl am Display; fehlt = passend zum Inhalt
+        vol.Optional("topic"): vol.In(["home", "weather", "energy", "music", "cameras", "news", "calendar", "travel", "photos"]),
+        vol.Optional("icon"): cv.string,
+        # Weitere Namen für „Zeig mir …“, mit Komma getrennt
+        vol.Optional("say"): cv.string,
         # Laufbänder auf dieser Seite ausblenden (fehlt = wie eingestellt)
         vol.Optional("tickers"): vol.In(["no_news", "no_home", "none"]),
+        # Feste Kacheln auf dieser Seite weglassen
+        vol.Optional("no_fixed"): cv.boolean,
         vol.Optional("transition"): TRANSITION,
         vol.Optional("motion"): MOTION,
         vol.Optional("show_if", default=list): [CONDITION],
@@ -314,6 +336,7 @@ EVENT = vol.Schema(
         # An der Tür antworten: Schnellantworten aus einer Auswahl-Entität (z. B. Reolink) und eigene Knöpfe
         vol.Optional("reply_select"): cv.entity_id,
         vol.Optional("kids"): cv.boolean,
+        vol.Optional("guest_answers"): cv.boolean,
         vol.Optional("answers"): vol.All(cv.ensure_list, vol.Length(max=6), [ACTION]),
         vol.Optional("title", default=""): cv.string,
         vol.Optional("page"): _ID,
@@ -357,12 +380,17 @@ EVENT = vol.Schema(
         vol.Optional("mini_background"): vol.In(["none"]),
         vol.Optional("mini_layout"): vol.In(["card", "bar", "cover", "pill"]),
         vol.Optional("mini_full"): cv.boolean,
+        # Vollbild beim Liedwechsel: Darstellung und nächster Titel
+        vol.Optional("cover_style"): vol.In(["full", "blend", "vinyl", "stage", "stage_blend"]),
+        vol.Optional("cover_next"): vol.In(["end", "off"]),
         # Kamera: Bild-im-Bild (Ecke, Größe, Form, Ausblenden-Knöpfe), Antippen → Vollbild, Vollbild-Dauer (0 = bis geschlossen)
         vol.Optional("pip_position"): vol.In(["bottom-right", "bottom-left", "top-right", "top-left"]),
         vol.Optional("pip_size"): vol.In(["small", "large"]),
         vol.Optional("pip_layout"): vol.In(["card", "video"]),
-        # Hinweis als Karte oder als ganzseitige Schlagzeile
-        vol.Optional("info_layout"): vol.In(["card", "headline"]),
+        # Auftritt: leise Karte am Rand, groß mit Zeichnung, dringend, Karte wie bis 1.3 oder Schlagzeile
+        vol.Optional("info_layout"): vol.In(MOMENT_LOOKS),
+        # große Zeichnung: Motiv, „icon“ oder „none“ (fehlt = passend zum Anlass)
+        vol.Optional("art"): vol.Match(r"^[a-z0-9_]{1,32}$"),
         vol.Optional("pip_snooze"): cv.boolean,
         vol.Optional("pip_tap"): vol.In(["full", "close"]),
         vol.Optional("open_full"): cv.boolean,
@@ -397,7 +425,7 @@ _GOOGLE = vol.All(
 )
 _AMBIENT = vol.Schema(
     {
-        vol.Optional("type"): vol.In(AMBIENTS),
+        vol.Optional("type"): vol.In((*AMBIENTS, *SCENES)),
         vol.Optional("strength"): vol.All(vol.Coerce(int), vol.Range(min=1, max=3)),
         vol.Optional("speed"): vol.In(["slow", "normal"]),
         vol.Optional("color"): cv.string,
@@ -426,6 +454,9 @@ DISPLAY_DESIGN = vol.Schema(
         vol.Optional("photo_tint"): vol.In(["off", "accent", "duotone"]),
         vol.Optional("data_color"): DATA_COLOR,
         vol.Optional("palette"): vol.In(PALETTES),
+        vol.Optional("tone"): cv.string,
+        # Bild im Hintergrund des Stils (fehlt = in den gewählten Farben)
+        vol.Optional("motif"): vol.In(["dye", "style", "none"]),
         vol.Optional("ha_theme"): cv.string,
         # Bewegung abweichend auf diesem Display (Studio → Aussehen → Bewegung)
         vol.Optional("chart_motion"): vol.In(["soft", "spring", "fade", "off"]),
@@ -488,10 +519,12 @@ DISPLAY = vol.Schema(
         vol.Optional("orientation"): vol.In(["auto", "landscape", "portrait"]),
         vol.Optional("transition"): TRANSITION,
         # Watchdog: diese Taste drücken, wenn sich das Display „after“ Sekunden nicht meldet;
+        # „app“: stattdessen die HA-App neu laden lassen (iPad im Kiosk-Modus; Name der Aktion notify.<app>);
         # „notify“: nach so vielen Minuten ohne Meldung eine Benachrichtigung in HA (0 = aus)
         vol.Optional("watchdog"): vol.Schema(
             {
                 vol.Optional("button"): cv.entity_id,
+                vol.Optional("app"): vol.All(cv.slug, vol.Match(r"^mobile_app_")),
                 vol.Optional("after", default=120): vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
                 vol.Optional("notify"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
             }
@@ -500,6 +533,25 @@ DISPLAY = vol.Schema(
         vol.Optional("pause_minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
         vol.Optional("text_size"): vol.In(TEXT_SIZES),
         vol.Optional("far_view"): cv.boolean,
+        # Antippen: fehlt = nur eigene Schalter in Kacheln, view = nichts schaltet, details = Kacheln groß öffnen,
+        # control = dort und in den Räumen auch bedienen
+        vol.Optional("touch"): vol.In(["view", "details", "control"]),
+        # Raum, in dem das Display hängt (ID aus rooms)
+        vol.Optional("room"): _ID,
+        vol.Optional("touch_idle"): vol.All(vol.Coerce(int), vol.Range(min=10, max=600)),
+        # Räume bedienen: auf der ruhigen Fläche des Stils statt auf dem Hintergrund der Seite
+        vol.Optional("touch_ground"): vol.In(["plain"]),
+        vol.Optional("touch_order"): vol.In(["used"]),
+        vol.Optional("travel_hours"): vol.In([0, 24, 48, 72]),
+        # Sprechen am Display: Sprachassistent von HA (pipeline fehlt = der bevorzugte), nur wo Bedienen erlaubt ist
+        vol.Optional("voice"): vol.Schema(
+            {
+                vol.Optional("enabled"): cv.boolean,
+                vol.Optional("pipeline"): cv.string,
+                vol.Optional("speak"): cv.boolean,
+                vol.Optional("button"): cv.boolean,
+            }
+        ),
         vol.Optional("contrast"): vol.In(CONTRASTS),
         vol.Optional("design"): DISPLAY_DESIGN,
         vol.Optional("sound"): DISPLAY_SOUND,
@@ -508,8 +560,11 @@ DISPLAY = vol.Schema(
         vol.Optional("profile"): cv.string,
         # Pfeile zum Blättern in den unteren Ecken (fehlt = an, wenn das Display bedient wird)
         vol.Optional("nav"): cv.boolean,
+        vol.Optional("intro"): cv.boolean,
         # OLED-Schutz: die Anzeige wandert alle paar Minuten um wenige Pixel
         vol.Optional("oled"): cv.boolean,
+        # Grafik schonen: Hintergrund steht still (fehlt = nur, wenn das Gerät sonst ruckelt)
+        vol.Optional("lite"): cv.boolean,
         vol.Optional("screen_off"): vol.Schema({vol.Optional("away"): [cv.entity_id]}),
         # Anwesenheit: ruhen ohne jemanden davor (abdunkeln, aus oder Seite), beim Kommen aufwachen (optional mit Seite)
         vol.Optional("presence"): vol.Schema(
@@ -521,6 +576,7 @@ DISPLAY = vol.Schema(
                 vol.Optional("dim"): vol.All(vol.Coerce(int), vol.Range(min=5, max=90)),
                 vol.Optional("wake_page"): _ID,
                 vol.Optional("wake_seconds"): _SECONDS,
+                vol.Optional("wake_touch"): cv.boolean,
             }
         ),
         # Helligkeit nach Raumlicht (Lux-Sensor); hardware = Fully stellt die Bildschirmhelligkeit
@@ -601,6 +657,14 @@ DISPLAY = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+def _holiday_place(value: dict[str, Any]) -> dict[str, Any]:
+    if not known_region(value["country"], value.get("region")):
+        raise vol.Invalid("Diese Region gibt es in dem Land nicht")
+    return value
+
+
+HOLIDAY_PLACE = vol.All(vol.Schema({vol.Required("country"): vol.In(list(REGIONS)), vol.Optional("region"): cv.string}), _holiday_place)
+
 CONFIG = vol.Schema(
     {
         vol.Optional("version", default=CONFIG_VERSION): vol.Coerce(int),
@@ -626,11 +690,15 @@ CONFIG = vol.Schema(
                 # Momente: Erscheinen und Ein-/Ausblenden für alle Ereignisse (fehlt = wie bisher)
                 vol.Optional("moments"): vol.Schema(
                     {
+                        # Auftritt wie bis 1.3 (fehlt = groß mit Zeichnung)
+                        vol.Optional("look"): vol.In(["classic"]),
                         vol.Optional("enter"): vol.In(MOMENT_ENTERS),
                         vol.Optional("duration"): _MOMENT_SECS,
                         vol.Optional("exit"): _MOMENT_SECS,
                         # mehrere Hinweise gleichzeitig als eine Karte stapeln (fehlt = an)
                         vol.Optional("stack"): cv.boolean,
+                        # „Erledigt“ auf einem Display räumt den Moment auf allen weg (fehlt = an)
+                        vol.Optional("done_everywhere"): cv.boolean,
                         # „Später erinnern“: Uhrzeit für „heute Abend“ und „morgen früh“
                         vol.Optional("evening"): _TIME,
                         vol.Optional("morning"): _TIME,
@@ -657,6 +725,9 @@ CONFIG = vol.Schema(
                 vol.Optional("photo_tint"): vol.In(["off", "accent", "duotone"]),
                 vol.Optional("data_color"): DATA_COLOR,
                 vol.Optional("palette"): vol.In(PALETTES),
+                vol.Optional("tone"): cv.string,
+                # Bild im Hintergrund des Stils (fehlt = in den gewählten Farben)
+                vol.Optional("motif"): vol.In(["dye", "style", "none"]),
                 vol.Optional("ha_theme"): cv.string,
                 vol.Optional("presets"): [vol.Schema({vol.Required("name"): cv.string, vol.Required("design"): dict})],
             },
@@ -677,6 +748,8 @@ CONFIG = vol.Schema(
                 # Platzhalter-Bilder; fehlt = Bing wie bisher (ältere Konfigurationen), sonst die gewählte Quelle
                 vol.Optional("placeholder"): vol.In(PLACEHOLDERS),
                 vol.Optional("placeholder_mix"): cv.boolean,
+                # Am Display „Foto nie wieder zeigen“ anbieten (fehlt = ja)
+                vol.Optional("hide"): cv.boolean,
             },
             extra=vol.ALLOW_EXTRA,
         ),
@@ -688,7 +761,7 @@ CONFIG = vol.Schema(
                 vol.Optional("duration"): _SECONDS,
                 vol.Optional("sound"): cv.string,
                 vol.Optional("reminder"): vol.Any("off", vol.All(vol.Coerce(int), vol.Range(min=1, max=10080))),
-                vol.Optional("layout"): vol.In(["card", "headline"]),
+                vol.Optional("layout"): vol.In(MOMENT_LOOKS),
                 vol.Optional("later"): cv.boolean,
                 vol.Optional("at_night"): cv.boolean,
                 vol.Optional("target"): vol.In(TARGETS),
@@ -719,8 +792,33 @@ CONFIG = vol.Schema(
         vol.Optional("sounds", default=list): [
             vol.Schema({vol.Required("id"): _ID, vol.Required("name"): cv.string, vol.Optional("url", default=""): cv.string})
         ],
+        # Räume zum Bedienen (Schnellmenü): nur bestätigte Geräte, „skip“ = bewusst weggelassen
+        vol.Optional("rooms"): [
+            vol.Schema(
+                {
+                    vol.Required("id"): _ID,
+                    vol.Required("name"): cv.string,
+                    vol.Optional("entities", default=list): [cv.entity_id],
+                    vol.Optional("skip"): [cv.entity_id],
+                }
+            )
+        ],
+        # „Zeig mir das Wetter“ öffnet Seiten (fehlt = aus)
+        vol.Optional("voice_pages"): cv.boolean,
+        # Was die PIN schützt – die PIN selbst steht nie hier (pin.py). Fehlt ein Wert: Modi und Schlösser ja
+        vol.Optional("pin"): vol.Schema(
+            {
+                vol.Optional("leave"): cv.boolean,
+                vol.Optional("locks"): cv.boolean,
+                vol.Optional("entities"): [cv.entity_id],
+                vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
+            }
+        ),
+        # Land und Region für Feiertage und Schulferien (fehlt = Land aus Home Assistant, ohne Region)
+        vol.Optional("holidays"): HOLIDAY_PLACE,
         vol.Optional("displays", default=list): [DISPLAY],
         vol.Optional("pages", default=list): [PAGE],
+        vol.Optional("fixed"): [FIXED],
         vol.Optional("events", default=list): [EVENT],
     },
     extra=vol.ALLOW_EXTRA,
@@ -808,17 +906,25 @@ def _migrate(raw: Any) -> Any:
 
 # Fehlermeldungen auf Englisch: Satzteile in dieser Reihenfolge ersetzen (längere zuerst)
 _EN_PHRASES: list[tuple[str, str]] = [
+    ("“", "”"),  # erst schließen, dann öffnen: das deutsche Schlusszeichen ist das englische Anfangszeichen
     ("„", "“"),
-    ("“", "”"),
     ("erlaubt sind Kleinbuchstaben, Ziffern, _ und -", "allowed are lowercase letters, digits, _ and -"),
     ("Uhrzeit als HH:MM", "time as HH:MM"),
+    ("Uhrzeit wie 07:30 oder *:00", "time like 07:30 or *:00"),
+    ("nur ganze oder halbe Rasterschritte (z. B. 2 oder 2.5)", "only whole or half grid steps (e.g. 2 or 2.5)"),
+    ("Diese Region gibt es in dem Land nicht", "this region does not exist in that country"),
+    ("Adresse des Puppet-Add-ons, z. B.", "address of the Puppet add-on, e.g."),
+    ("Helligkeit: “hellste” muss größer sein als “dunkelste”", "brightness: “brightest” must be higher than “darkest”"),
+    ("Helligkeit: “hell ab” muss größer sein als “dunkel bis”", "brightness: “bright from” must be higher than “dark up to”"),
     ("Aktion als domain.dienst", "action as domain.service"),
     ("die Wiedergabeliste braucht mindestens eine Seite", "the playlist needs at least one page"),
     ("Link eines geteilten iCloud-Albums", "link of a shared iCloud album"),
+    ("Link eines geteilten Google-Fotos-Albums", "link of a shared Google Photos album"),
+    ("/… oder https://", "/… or https://"),
     (": braucht mindestens einen Player", ": needs at least one player"),
     ("ist kein Player", "is not a player"),
     (": braucht einen Auslöser", ": needs a trigger"),
-    (": ”zu Zustand” fehlt", ": “to state” is missing"),
+    (": “zu Zustand” fehlt", ": “to state” is missing"),
     (": Titel fehlt", ": title is missing"),
     (": welche Seite soll erscheinen?", ": which page should appear?"),
     (": ragt rechts aus dem Raster", ": sticks out of the grid on the right"),
@@ -833,16 +939,16 @@ _EN_PHRASES: list[tuple[str, str]] = [
     (" braucht eine Karte mit", " needs a card with"),
     ("Watchdog braucht eine Taste (button.…), nicht", "watchdog needs a button (button.…), not"),
     ("Nachtseite", "night page"),
+    ("“Seite zeigen” beim Ruhen braucht eine Ruheseite", "“Show page” while resting needs a resting page"),
+    ("Ruheseite", "resting page"),
+    ("Seite beim Aufwachen", "page on waking"),
+    ("Feste Kacheln", "Fixed tiles"),
     (" gibt es nicht", " does not exist"),
     (" gibt es doppelt", " exists twice"),
     ("Ereignis ", "Event "),
     ("Seite ", "Page "),
     (", Widget ", ", widget "),
     (": Widget ", ": widget "),
-    ("Event ”", "Event “"),
-    ("Page ”", "Page “"),
-    ("Display ”", "Display “"),
-    ("widget ”", "widget “"),
 ]
 
 
@@ -880,10 +986,10 @@ def _validate(raw: Any) -> dict[str, Any]:
     page_ids = {page["id"] for page in config["pages"]}
     event_ids = {event["id"] for event in config["events"]}
 
-    for page in config["pages"]:
-        errors += [f"Seite „{page['id']}“: Widget „{d}“ gibt es doppelt" for d in sorted(_duplicates(page["widgets"]))]
-        for widget in page["widgets"]:
-            where = f"Seite „{page['id']}“, Widget „{widget['id']}“"
+    for place, widgets in [*((f"Seite „{page['id']}“", page["widgets"]) for page in config["pages"]), ("Feste Kacheln", config.get("fixed", []))]:
+        errors += [f"{place}: Widget „{d}“ gibt es doppelt" for d in sorted(_duplicates(widgets))]
+        for widget in widgets:
+            where = f"{place}, Widget „{widget['id']}“"
             if widget["x"] + widget["w"] > GRID_COLUMNS:
                 errors.append(f"{where}: ragt rechts aus dem Raster (x + w > {GRID_COLUMNS})")
             if widget["y"] + widget["h"] > GRID_ROWS:

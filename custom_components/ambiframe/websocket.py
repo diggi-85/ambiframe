@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
@@ -12,18 +13,28 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, TemplateError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import TrackTemplate, TrackTemplateResult, async_track_template_result
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.template import Template
+from homeassistant.util import dt as dt_util
 
 from .history import SIGNAL_HISTORY
-from .const import DATA_WS_REGISTERED, DOMAIN, LANGUAGES, PLACEHOLDERS, SIGNAL_CONFIG_UPDATED
+from .bugreport import async_bug_report
+from .const import DATA_WS_REGISTERED, DOMAIN, LANGUAGES, PLACEHOLDERS, SIGNAL_CONFIG_UPDATED, all_tiles
 from .daily import ARTICLE_LANGUAGES, QUOTE_SOURCES
 from .defaults import build_default_config
 from .doorlog import camera_moments
+from .family import MAX_STARS, SIGNAL_FAMILY
 from .lang import resolve_lang
 from .news import PRESETS, VIDEO_SOURCES
+from .panel import async_add_card_loader
+from .validation import HOLIDAY_PLACE
+from .stats import KEEP_DAYS
 from .summary import SIGNAL_SUMMARY_UPDATED
 from .look import async_suggest
 from .store import AmbiframeStore
+
+_PIN_TRY = vol.All(str, vol.Length(max=8))
+_NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=80))
 
 
 @callback
@@ -36,21 +47,35 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_subscribe_config,
         ws_save_config,
         ws_default_config,
-        ws_bing_photos,
         ws_tibber_prices,
+        ws_insights,
         ws_display_connect,
         ws_display_report,
         ws_display_pause,
         ws_guest,
         ws_kids,
+        ws_pin,
+        ws_pin_check,
+        ws_pin_set,
+        ws_family,
+        ws_family_meal,
+        ws_family_tick,
+        ws_family_stars,
         ws_displays_status,
+        ws_stats,
+        ws_bug_report,
         ws_news,
         ws_news_check,
         ws_news_video,
         ws_daily,
+        ws_holidays,
+        ws_holiday_regions,
         ws_icloud_photos,
         ws_placeholder_photos,
         ws_google_photos,
+        ws_folder_photos,
+        ws_hidden_photos,
+        ws_hide_photo,
         ws_route,
         ws_doorlog,
         ws_still,
@@ -63,9 +88,11 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_config_version,
         ws_history_subscribe,
         ws_history_add,
+        ws_display_done,
         ws_history_seen,
         ws_history_clear,
         ws_display_test,
+        ws_display_listening,
         ws_pair_wait,
         ws_pair_assign,
         ws_airplay_status,
@@ -114,7 +141,13 @@ def ws_subscribe_config(hass: HomeAssistant, connection: websocket_api.ActiveCon
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "ambiframe/config/save", vol.Required("config"): dict, vol.Optional("language", default="de"): vol.In(LANGUAGES)}
+    {
+        vol.Required("type"): "ambiframe/config/save",
+        vol.Required("config"): dict,
+        vol.Optional("language", default="de"): vol.In(LANGUAGES),
+        # Kinder mit neuem Namen: [[alt, neu], …]
+        vol.Optional("renamed", default=list): [vol.ExactSequence([_NAME, _NAME])],
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -126,6 +159,8 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
+    if msg["renamed"]:
+        await store.family.async_rename(msg["renamed"])
     connection.send_result(msg["id"], config)
 
 
@@ -134,13 +169,6 @@ async def ws_save_config(hass: HomeAssistant, connection: websocket_api.ActiveCo
 @callback
 def ws_default_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     connection.send_result(msg["id"], build_default_config(hass))
-
-
-@websocket_api.websocket_command({vol.Required("type"): "ambiframe/photos/bing"})
-@websocket_api.async_response
-async def ws_bing_photos(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    if (store := _store(hass, connection, msg)) is not None:
-        connection.send_result(msg["id"], await store.async_bing_photos())
 
 
 @websocket_api.websocket_command({vol.Required("type"): "ambiframe/photos/placeholder", vol.Required("source"): vol.In(PLACEHOLDERS)})
@@ -166,6 +194,27 @@ async def ws_tibber_prices(hass: HomeAssistant, connection: websocket_api.Active
         connection.send_result(msg["id"], {"homes": await store.async_tibber_prices()})
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "unavailable", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/insights",
+        vol.Required("what"): vol.In(["batteries", "unusual", "runs"]),
+        vol.Optional("entities", default=list): vol.All([str], vol.Length(max=12)),
+    }
+)
+@websocket_api.async_response
+async def ws_insights(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Was der Verlauf verrät: Akku-Vorhersage, was heute anders ist, übliche Läufe – gerechnet wird einmal für alle Displays."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    if msg["what"] == "runs":
+        result = await store.insights.async_runs(msg["entities"])
+    elif msg["what"] == "batteries":
+        result = await store.insights.async_batteries()
+    else:
+        result = await store.insights.async_unusual()
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -199,9 +248,16 @@ async def ws_display_connect(hass: HomeAssistant, connection: websocket_api.Acti
     def send(data: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], data))
 
-    connection.subscriptions[msg["id"]] = store.hub.connect(display_id, msg["client_id"], msg["name"], msg.get("version"), send)
+    disconnect = store.hub.connect(display_id, msg["client_id"], msg["name"], msg.get("version"), send)
+
+    @callback
+    def unsubscribe() -> None:
+        # Beendet das Gerät das Abo selbst, hat HA es schon ausgetragen; bricht die Verbindung ab, steht es noch in der Liste
+        disconnect(left=msg["id"] not in connection.subscriptions)
+
+    connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])
-    send({**store.hub.hello(display_id), "version": await store.hub.async_frontend_version()})
+    send({**store.hub.hello(display_id), "version": await store.hub.async_display_version()})
     store.fully.seen(display_id, msg.get("fully"), msg.get("origin"), msg.get("fully_settings"))
     # Für ein Ereignis aus dem Dashboard geholt → das Ereignis gleich zeigen
     if event_id := store.fully.take_pending(display_id):
@@ -227,7 +283,9 @@ async def ws_display_report(hass: HomeAssistant, connection: websocket_api.Activ
     if (store := _display_store(hass, connection, msg)) is None:
         return
     known = store.hub.report(msg["display_id"], msg["client_id"], msg.get("page"), msg["hidden"], msg.get("version"), msg.get("safe"), msg.get("health"))
-    connection.send_result(msg["id"], {"version": await store.hub.async_frontend_version(), "known": known})
+    connection.send_result(msg["id"], {"version": await store.hub.async_display_version(), "known": known})
+    if (msg.get("health") or {}).get("card"):
+        await async_add_card_loader(hass)
 
 
 @websocket_api.websocket_command(
@@ -243,6 +301,15 @@ def ws_display_pause(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     else:
         store.hub.resume(msg["display_id"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/display/listening", vol.Required("display_id"): str})
+@callback
+def ws_display_listening(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """„Sprechen“ ist offen – „zeig mir …“ meint in der nächsten Minute dieses Display."""
+    if (store := _store(hass, connection, msg)) is not None:
+        store.voice.listening(msg["display_id"])
+        connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
@@ -261,23 +328,143 @@ def ws_display_test(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command({vol.Required("type"): "ambiframe/guest", vol.Required("on"): bool})
-@callback
-def ws_guest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+async def _pin_ok(store: AmbiframeStore, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> bool:
+    """Gäste- und Kinder-Modus beenden: nur mit PIN, wenn eine gesetzt ist (einschalten darf jeder)."""
+    if msg["on"] or (store.config.get("pin") or {}).get("leave") is False:
+        return True
+    return await _pin_given(store, connection, msg)
+
+
+async def _pin_given(store: AmbiframeStore, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> bool:
+    if (await store.pin.async_check(msg.get("pin")))["ok"]:  # ohne gesetzte PIN ist alles richtig
+        return True
+    connection.send_error(msg["id"], "pin", "Die PIN fehlt oder stimmt nicht")
+    return False
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/guest", vol.Required("on"): bool, vol.Optional("pin"): _PIN_TRY})
+@websocket_api.async_response
+async def ws_guest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Gäste-Modus vom Display aus (Schnellmenü) – wie der Schalter in HA, gilt für alle Displays."""
-    if (store := _store(hass, connection, msg)) is None:
+    if (store := _store(hass, connection, msg)) is None or not await _pin_ok(store, connection, msg):
         return
     store.hub.set_guest(msg["on"])
     connection.send_result(msg["id"])
 
 
-@websocket_api.websocket_command({vol.Required("type"): "ambiframe/kids", vol.Required("on"): bool})
-@callback
-def ws_kids(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/kids", vol.Required("on"): bool, vol.Optional("pin"): _PIN_TRY})
+@websocket_api.async_response
+async def ws_kids(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Kinder-Modus vom Display aus (Schnellmenü) – wie der Schalter in HA, gilt für alle Displays."""
-    if (store := _store(hass, connection, msg)) is None:
+    if (store := _store(hass, connection, msg)) is None or not await _pin_ok(store, connection, msg):
         return
     store.hub.set_kids(msg["on"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/pin"})
+@callback
+def ws_pin(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Gibt es eine PIN, und wie viele Stellen hat sie? – für das Studio."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], {"length": store.pin.length})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/pin/check", vol.Required("pin"): _PIN_TRY})
+@websocket_api.async_response
+async def ws_pin_check(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], await store.pin.async_check(msg["pin"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/pin/set", vol.Required("pin"): vol.Any(None, vol.All(str, vol.Match(r"^[0-9]{4,8}\Z")))})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_pin_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """PIN setzen oder entfernen (None) – nur im Studio, gilt sofort auf allen Displays."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    await store.pin.async_set(msg["pin"])
+    store.hub.pin_changed()
+    connection.send_result(msg["id"], {"length": store.pin.length})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/family/subscribe"})
+@callback
+def ws_family(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Essensplan, Häkchen und Sterne – sofort und nach jeder Änderung, damit alle Displays dasselbe zeigen."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+
+    @callback
+    def forward() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], store.family.data))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_FAMILY, forward)
+    connection.send_result(msg["id"])
+    forward()
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "ambiframe/family/meal", vol.Required("day"): cv.date, vol.Required("text"): vol.All(str, vol.Strip, vol.Length(max=120))}
+)
+@websocket_api.async_response
+async def ws_family_meal(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Gericht für einen Tag eintragen; leer = löschen."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    if abs(msg["day"] - dt_util.now().date()) > timedelta(days=366):
+        connection.send_error(msg["id"], "invalid_format", "Der Tag liegt zu weit weg")
+        return
+    await store.family.async_set_meal(msg["day"], msg["text"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/family/tick",
+        vol.Required("day"): cv.date,
+        vol.Required("kid"): _NAME,
+        vol.Required("task"): _NAME,
+        vol.Required("on"): bool,
+        vol.Optional("stars", default=0): vol.All(int, vol.Range(min=0, max=20)),
+        vol.Optional("pin"): _PIN_TRY,
+    }
+)
+@websocket_api.async_response
+async def ws_family_tick(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Aufgabe abhaken. Heute darf das jedes Kind selbst; für frühere Tage braucht es die PIN, morgen gibt es noch nichts."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    today = dt_util.now().date()
+    if not today - timedelta(days=7) <= msg["day"] <= today:
+        connection.send_error(msg["id"], "invalid_format", "An diesem Tag lässt sich nichts abhaken")
+        return
+    if msg["day"] != today and not await _pin_given(store, connection, msg):
+        return
+    if not await store.family.async_tick(msg["day"], msg["kid"], msg["task"], msg["on"], msg["stars"]):
+        connection.send_error(msg["id"], "spent", "Diese Sterne sind schon eingelöst.")
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/family/stars",
+        vol.Required("kid"): _NAME,
+        vol.Required("stars"): vol.All(int, vol.Range(min=-MAX_STARS, max=MAX_STARS)),
+        vol.Optional("text", default=""): vol.All(str, vol.Strip, vol.Length(max=80)),
+        vol.Optional("pin"): _PIN_TRY,
+    }
+)
+@websocket_api.async_response
+async def ws_family_stars(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Sterne einlösen oder schenken – Sache der Eltern: mit PIN, wenn eine gesetzt ist."""
+    if (store := _store(hass, connection, msg)) is None or not await _pin_given(store, connection, msg):
+        return
+    if not await store.family.async_change_stars(msg["kid"], msg["stars"], msg["text"]):
+        connection.send_error(msg["id"], "too_few", "Dafür reichen die Sterne nicht")
+        return
     connection.send_result(msg["id"])
 
 
@@ -289,17 +476,40 @@ def ws_displays_status(hass: HomeAssistant, connection: websocket_api.ActiveConn
         connection.send_result(msg["id"], store.hub.status())
 
 
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/stats", vol.Optional("days", default=7): vol.All(int, vol.Range(1, KEEP_DAYS))})
+@websocket_api.require_admin
+@callback
+def ws_stats(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Wie oft und wie lange jede Seite je Display lief."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], store.stats.listing(msg["days"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/bugreport"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_bug_report(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Text für einen Fehlerbericht – verschickt wird nichts, das macht der Nutzer selbst."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], await async_bug_report(hass, store))
+
+
+def _configured_videos(config: dict[str, Any]) -> set[str]:
+    """Eigene Adressen aus Video-Kacheln – andere ruft HA für ein Display nicht ab."""
+    options = [w.get("options") or {} for w in all_tiles(config) if w.get("type") == "newsvideo"]
+    return {o["address"].strip() for o in options if o.get("source") == "own" and isinstance(o.get("address"), str)}
+
+
 def _configured_feeds(config: dict[str, Any]) -> set[str]:
     """Feeds, die in News-Widgets eingetragen sind – nur diese (und die fertigen Quellen) werden abgerufen."""
     feeds: set[str] = set()
-    for page in config.get("pages", []):
-        for widget in page.get("widgets", []):
-            if widget.get("type") in ("news", "newsvideo"):
-                for feed in (widget.get("options") or {}).get("feeds") or []:
-                    # Text oder aus dem Editor-Listenfeld {"value": …}
-                    value = feed.get("value") if isinstance(feed, dict) else feed
-                    if isinstance(value, str):
-                        feeds.add(value)
+    for widget in all_tiles(config):
+        if widget.get("type") in ("news", "newsvideo"):
+            for feed in (widget.get("options") or {}).get("feeds") or []:
+                # Text oder aus dem Editor-Listenfeld {"value": …}
+                value = feed.get("value") if isinstance(feed, dict) else feed
+                if isinstance(value, str):
+                    feeds.add(value)
     # Nachrichten-Laufband über allen Seiten (design.news_band) – eigene Adressen dort sind ebenso erlaubt
     for feed in ((config.get("design") or {}).get("news_band") or {}).get("feeds") or []:
         value = feed.get("value") if isinstance(feed, dict) else feed
@@ -325,23 +535,26 @@ async def ws_news(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     connection.send_result(msg["id"], {"items": await store.news.async_items(feeds, msg["limit"])})
 
 
-@websocket_api.websocket_command({vol.Required("type"): "ambiframe/news_check", vol.Required("feed"): vol.All(str, vol.Length(min=1, max=500))})
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/news_check", vol.Required("feed"): vol.All(str, vol.Length(min=1, max=500)), vol.Optional("video", default=False): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_news_check(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Editor: eine Quelle probeweise abrufen, bevor sie gespeichert wird (nur Admins – ruft beliebige Adressen ab)."""
     if (store := _store(hass, connection, msg)) is None:
         return
-    connection.send_result(msg["id"], await store.news.async_check(msg["feed"]))
+    check = store.news.async_check_video if msg["video"] else store.news.async_check
+    connection.send_result(msg["id"], await check(msg["feed"]))
 
 
-@websocket_api.websocket_command({vol.Required("type"): "ambiframe/news_video", vol.Required("source"): vol.In(list(VIDEO_SOURCES))})
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/news_video", vol.Required("source"): vol.All(str, vol.Length(min=1, max=500))})
 @websocket_api.async_response
 async def ws_news_video(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Neueste Ausgabe einer Video-Nachrichtenquelle (tagesschau in 100 Sekunden)."""
+    """Neueste Ausgabe einer Video-Quelle. Eigene Adressen nur aus der Konfiguration – oder für Admins (Vorschau im Studio)."""
     if (store := _store(hass, connection, msg)) is None:
         return
-    connection.send_result(msg["id"], {"video": await store.news.async_video(msg["source"])})
+    source = msg["source"]
+    known = source in VIDEO_SOURCES or source.strip() in _configured_videos(store.config) or connection.user.is_admin
+    connection.send_result(msg["id"], {"video": await store.news.async_video(source) if known else None})
 
 
 @websocket_api.websocket_command(
@@ -361,18 +574,35 @@ async def ws_daily(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_result(msg["id"], await store.daily.async_get(msg["kind"], lang, msg.get("source")))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/holidays", vol.Optional("language"): vol.In(LANGUAGES), vol.Optional("place"): HOLIDAY_PLACE})
+@websocket_api.async_response
+async def ws_holidays(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Feiertage, Brückentage, Schulferien und Aktionstage für den eingestellten Ort (None = kein Land gewählt)."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], await store.holidays.async_get({"holidays": msg["place"]} if "place" in msg else store.config, msg.get("language") or resolve_lang(hass, store.config)))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/holiday_regions", vol.Optional("locate", default=False): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_holiday_regions(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Länder und Regionen für das Studio; mit locate stattdessen der Vorschlag zum Standort."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], await store.holidays.async_locate() if msg["locate"] else store.holidays.regions())
+
+
+def _photo_sources(config: dict[str, Any], key: str) -> set[str]:
+    """Eingetragene Alben bzw. Ordner – im Design und bei den Displays."""
+    return {(c.get("photos") or {}).get(key) for c in (config, *config.get("displays", []))} - {None, ""}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "ambiframe/photos/icloud", vol.Optional("url"): str})
 @websocket_api.async_response
 async def ws_icloud_photos(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Fotos eines iCloud-Albums – nur Alben, die im Design oder bei einem Display eingetragen sind."""
     if (store := _store(hass, connection, msg)) is not None:
-        config = store.config
-        known = {(config.get("photos") or {}).get("icloud")} | {
-            (d.get("photos") or {}).get("icloud") for d in config.get("displays", [])
-        }
-        known.discard(None)
-        url = msg.get("url") or (config.get("photos") or {}).get("icloud", "")
-        if url and url not in known:
+        url = msg.get("url") or (store.config.get("photos") or {}).get("icloud", "")
+        if url and url not in _photo_sources(store.config, "icloud"):
             connection.send_error(msg["id"], "unknown_album", "Dieses Album ist nicht eingetragen")
             return
         connection.send_result(msg["id"], await store.icloud.async_photos(url) if url else [])
@@ -383,23 +613,50 @@ async def ws_icloud_photos(hass: HomeAssistant, connection: websocket_api.Active
 async def ws_google_photos(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Fotos eines geteilten Google-Fotos-Albums – nur Alben, die in der Konfiguration eingetragen sind."""
     if (store := _store(hass, connection, msg)) is not None:
-        config = store.config
-        known = {(config.get("photos") or {}).get("google")} | {(d.get("photos") or {}).get("google") for d in config.get("displays", [])}
-        if msg["url"] not in known - {None}:
+        if msg["url"] not in _photo_sources(store.config, "google"):
             connection.send_error(msg["id"], "unknown_album", "Dieses Album ist nicht eingetragen")
             return
         connection.send_result(msg["id"], await store.photo_sources.async_google(msg["url"]))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/photos/folder", vol.Required("folder"): str})
+@websocket_api.async_response
+async def ws_folder_photos(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Aufnahmetag, Ort und Größe der Fotos eines Medienordners – nur Ordner, die in der Konfiguration eingetragen sind."""
+    if (store := _store(hass, connection, msg)) is not None:
+        if msg["folder"] not in _photo_sources(store.config, "folder"):
+            connection.send_error(msg["id"], "unknown_folder", "Dieser Ordner ist nicht eingetragen")
+            return
+        connection.send_result(msg["id"], await store.folder_info.async_get(msg["folder"]))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/photos/hidden"})
+@callback
+def ws_hidden_photos(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Kennungen der ausgeblendeten Fotos."""
+    if (store := _store(hass, connection, msg)) is not None:
+        connection.send_result(msg["id"], store.hidden.ids)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "ambiframe/photos/hide", vol.Required("photo"): vol.All(str, vol.Length(min=1, max=1000)), vol.Required("on"): bool})
+@websocket_api.async_response
+async def ws_hide_photo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Foto nie wieder zeigen – oder doch wieder. Gilt auf allen Displays."""
+    if (store := _store(hass, connection, msg)) is None:
+        return
+    if await store.hidden.async_set(msg["photo"], msg["on"]):
+        store.hub.photo_hidden(msg["photo"], msg["on"])
+    connection.send_result(msg["id"])
+
+
 def _route_sensors(config: dict[str, Any]) -> set[str]:
     """Reisezeit-Sensoren aus Karten (routes) und Pendelzeit-Widgets – nur für diese wird ein Verlauf geholt."""
     found: set[str] = set()
-    for page in config.get("pages", []):
-        for widget in page.get("widgets", []):
-            for item in (widget.get("options") or {}).get("routes") or []:
-                entity = item.get("entity") if isinstance(item, dict) else item
-                if isinstance(entity, str):
-                    found.add(entity)
+    for widget in all_tiles(config):
+        for item in (widget.get("options") or {}).get("routes") or []:
+            entity = item.get("entity") if isinstance(item, dict) else item
+            if isinstance(entity, str):
+                found.add(entity)
     return found
 
 
@@ -561,7 +818,7 @@ def ws_config_version(hass: HomeAssistant, connection: websocket_api.ActiveConne
     if (store := _store(hass, connection, msg)) is None:
         return
     if (config := store.versions.get(msg["n"])) is None:
-        connection.send_error(msg["id"], "not_found", "Fassung nicht mehr im Verlauf")
+        connection.send_error(msg["id"], "not_found", "Diese Fassung ist nicht mehr im Verlauf.")
         return
     connection.send_result(msg["id"], config)
 
@@ -603,6 +860,22 @@ def ws_history_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveCo
 def ws_history_add(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     if (store := _display_store(hass, connection, msg)) is not None:
         store.history.add(msg["entry"])
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ambiframe/display/done",
+        vol.Required("display_id"): str,
+        vol.Required("client_id"): vol.All(str, vol.Length(max=100)),
+        vol.Required("ids"): vol.All([vol.All(str, vol.Length(max=100))], vol.Length(min=1, max=50)),
+    }
+)
+@callback
+def ws_display_done(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """„Erledigt“ auf einem Display gilt für alle (abschaltbar: design.moments.done_everywhere)."""
+    if (store := _display_store(hass, connection, msg)) is not None:
+        store.hub.done(msg["ids"], msg["client_id"])
         connection.send_result(msg["id"])
 
 

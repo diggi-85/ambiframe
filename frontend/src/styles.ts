@@ -2,16 +2,20 @@
 import { css, unsafeCSS } from "lit";
 import { fontStack } from "./fonts";
 import { sceneStyles } from "./widgets/scene-styles";
-import type { AmbientKind, ColorSet, MotionConfig, Theme, TransitionConfig } from "./types";
+import { coverTokens, hexOf, type Hsl } from "./display/cover";
+import { deep, hexRgb, isColored, literals, luminance, recolor, sameLight, toHsl, turn, type Dye } from "./recolor";
+import type { CardStyle, ColorSet, MotionConfig, Theme, TransitionConfig } from "./types";
 
-type Tokens = Record<string, string>;
+export type Tokens = Record<string, string>;
+
+/** Tuschekreis, mit einem Zug gemalt (Japandi: Fernansicht, Räume, Hinweise) */
+export const ENSO = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 200 200\'%3E%3Cpath d=\'M128 10C82-6 28 18 10 66c-20 54 6 108 56 124 50 17 104-8 122-56 14-38 4-78-24-102-2-2-5 1-3 3 23 25 30 60 17 93-17 44-65 65-109 50C25 163 5 115 22 70 38 28 84 5 127 15c4 1 5-4 1-5z\'/%3E%3Cpath d=\'M134 13c10 3 19 8 27 15l-2 2c-8-6-16-11-26-14z\' opacity=\'.45\'/%3E%3C/svg%3E")';
 
 interface ThemeDef {
   id: Theme;
   name: string;
   hint: string;
   /** Hintergrund-Animation, wenn im Design nichts anderes gewählt ist */
-  ambient: AmbientKind;
   /** Widgets ohne eigene Fläche automatisch als Kachel zeigen */
   tiles?: boolean;
   /** Uhr und Abfahrten als Fallblatt-Anzeige */
@@ -33,6 +37,8 @@ const SANS = fontStack("inter");
 
 /** Grundwerte dunkel/hell („Ruhig“); die übrigen Stile überschreiben nur, was sie anders machen. */
 const DARK: Tokens = {
+  // Leises Leben im Hintergrund: Fensterlicht (lamp), gebrochene Lichtbögen (arc)
+  lamp: "rgba(255, 238, 210, 0.075)", "arc-1": "rgba(80, 170, 255, 0.17)", "arc-2": "rgba(190, 150, 255, 0.11)", "arc-3": "rgba(255, 140, 90, 0.14)",
   bg: "#0a0d0b",
   "bg-art": "none",
   ink: "#ede7db",
@@ -55,6 +61,7 @@ const DARK: Tokens = {
 };
 
 const LIGHT: Tokens = {
+  lamp: "rgba(255, 255, 255, 0.62)", "arc-1": "rgba(70, 160, 255, 0.2)", "arc-2": "rgba(255, 255, 255, 0.55)", "arc-3": "rgba(255, 140, 80, 0.18)",
   bg: "#f2ede3",
   "bg-art": "none",
   ink: "#1e1b16",
@@ -128,13 +135,12 @@ const NIGHTWATCH: Tokens = {
 };
 
 /** Buchschrift wie in einem alten Pflanzenbuch, passend zu den Zeichnungen */
-const SEASON_FONT: Tokens = { display: fontStack("newsreader"), "clock-weight": "400", "clock-track": "-0.02em" };
+const SEASON_FONT: Tokens = { display: fontStack("newsreader"), "num-drop": "0.12em", "clock-weight": "400", "clock-track": "-0.02em" };
 /** Eine Jahreszeit oder ein Anlass für „Jahreszeiten“ – nicht einzeln wählbar */
-const season = (id: Theme, name: string, ambient: AmbientKind, dark: Tokens, light: Tokens): ThemeDef => ({
+const season = (id: Theme, name: string, dark: Tokens, light: Tokens): ThemeDef => ({
   id,
   name,
   hint: "",
-  ambient,
   hidden: true,
   shared: { ...SHARED, ...SEASON_FONT, "label-case": "none", "label-track": "0.02em", "label-weight": "600", "label-color": "var(--af-accent-text)" },
   // Karten der Momente im Ton der Jahreszeit statt neutral schwarz
@@ -174,63 +180,54 @@ const SEASONS: ThemeDef[] = [
   season(
     "saison-weihnachten",
     "Weihnachten",
-    "snow",
     { bg: "#0f1d17", "bg-art": blobs("rgba(168, 50, 42, 0.32)", "rgba(212, 169, 79, 0.2)", "rgba(40, 110, 70, 0.32)"), ...ink("245, 239, 228"), accent: "#d4a94f", "accent-soft": "rgba(212, 169, 79, 0.15)", alert: "#d0574a" },
     { bg: "#f6f1e7", "bg-art": blobs("rgba(190, 60, 50, 0.16)", "rgba(212, 169, 79, 0.2)", "rgba(60, 120, 80, 0.16)"), ...ink("35, 52, 43"), accent: "#a8322a", "accent-soft": "rgba(168, 50, 42, 0.12)" },
   ),
   season(
     "saison-silvester",
     "Silvester",
-    "fireworks",
     { bg: "#08090f", "bg-art": blobs("rgba(120, 80, 200, 0.26)", "rgba(232, 198, 107, 0.18)", "rgba(40, 80, 180, 0.26)"), ...ink("244, 240, 230"), accent: "#e8c66b", "accent-soft": "rgba(232, 198, 107, 0.15)" },
     { bg: "#f5f0e6", "bg-art": blobs("rgba(168, 129, 47, 0.18)", "rgba(120, 90, 180, 0.12)", "rgba(80, 110, 190, 0.12)"), ...ink("30, 28, 40"), accent: "#a8812f", "accent-soft": "rgba(168, 129, 47, 0.12)" },
   ),
   season(
     "saison-valentin",
     "Valentinstag",
-    "hearts",
     { bg: "#1f0f16", "bg-art": blobs("rgba(255, 107, 139, 0.3)", "rgba(180, 60, 120, 0.24)", "rgba(255, 160, 140, 0.18)"), ...ink("255, 236, 240"), accent: "#ff6b8b", "accent-soft": "rgba(255, 107, 139, 0.16)" },
     { bg: "#fff1f3", "bg-art": blobs("rgba(255, 150, 170, 0.35)", "rgba(240, 120, 160, 0.22)", "rgba(255, 200, 180, 0.3)"), ...ink("70, 30, 45"), accent: "#d94a6a", "accent-soft": "rgba(217, 74, 106, 0.12)" },
   ),
   season(
     "saison-ostern",
     "Ostern",
-    "blossoms",
     { bg: "#1b1d26", "bg-art": blobs("rgba(201, 182, 255, 0.24)", "rgba(250, 220, 120, 0.18)", "rgba(140, 220, 180, 0.2)"), ...ink("243, 241, 250"), accent: "#c9b6ff", "accent-soft": "rgba(201, 182, 255, 0.15)" },
     { bg: "#f7f5ec", "bg-art": blobs("rgba(250, 225, 120, 0.4)", "rgba(170, 225, 190, 0.38)", "rgba(205, 185, 245, 0.4)"), ...ink("50, 45, 70"), accent: "#8a6fd1", "accent-soft": "rgba(138, 111, 209, 0.12)" },
   ),
   season(
     "saison-halloween",
     "Halloween",
-    "none", // Kerzenlicht am Rand (THEME_LIFE) statt Punkten, die durch den Text fliegen
     { bg: "#120d14", "bg-art": blobs("rgba(255, 138, 42, 0.26)", "rgba(110, 50, 140, 0.3)", "rgba(80, 140, 60, 0.14)"), ...ink("243, 231, 214"), accent: "#ff8a2a", "accent-soft": "rgba(255, 138, 42, 0.15)" },
     { bg: "#f6ece0", "bg-art": blobs("rgba(240, 140, 60, 0.26)", "rgba(140, 90, 170, 0.18)", "rgba(200, 160, 90, 0.2)"), ...ink("45, 30, 40"), accent: "#d4641c", "accent-soft": "rgba(212, 100, 28, 0.12)" },
   ),
   season(
     "saison-fruehling",
     "Frühling",
-    "blossoms",
     { bg: "#13181a", "bg-art": blobs("rgba(244, 166, 192, 0.24)", "rgba(140, 200, 130, 0.22)", "rgba(250, 230, 150, 0.14)"), ...ink("240, 244, 236"), accent: "#f4a6c0", "accent-soft": "rgba(244, 166, 192, 0.15)" },
     { bg: "#f4f6ee", "bg-art": blobs("rgba(244, 180, 200, 0.35)", "rgba(160, 210, 150, 0.35)", "rgba(250, 235, 160, 0.3)"), ...ink("38, 50, 36"), accent: "#4f9a5c", "accent-soft": "rgba(79, 154, 92, 0.12)" },
   ),
   season(
     "saison-sommer",
     "Sommer",
-    "none",
     { bg: "#1a1410", "bg-art": blobs("rgba(255, 170, 70, 0.28)", "rgba(255, 220, 110, 0.2)", "rgba(60, 170, 180, 0.2)"), ...ink("252, 242, 226"), accent: "#ffb54d", "accent-soft": "rgba(255, 181, 77, 0.15)" },
     { bg: "#fdf6e8", "bg-art": blobs("rgba(255, 190, 110, 0.38)", "rgba(255, 230, 140, 0.4)", "rgba(110, 200, 210, 0.3)"), ...ink("55, 40, 25"), accent: "#e07a2f", "accent-soft": "rgba(224, 122, 47, 0.12)" },
   ),
   season(
     "saison-herbst",
     "Herbst",
-    "leaves",
     { bg: "#1a120c", "bg-art": blobs("rgba(200, 90, 40, 0.3)", "rgba(220, 160, 60, 0.2)", "rgba(120, 70, 40, 0.28)"), ...ink("245, 234, 220"), accent: "#e0913a", "accent-soft": "rgba(224, 145, 58, 0.15)" },
     { bg: "#f5ece0", "bg-art": blobs("rgba(210, 120, 60, 0.28)", "rgba(230, 180, 90, 0.3)", "rgba(160, 100, 60, 0.2)"), ...ink("58, 38, 24"), accent: "#b45a24", "accent-soft": "rgba(180, 90, 36, 0.12)" },
   ),
   season(
     "saison-winter",
     "Winter",
-    "snow",
     { bg: "#0d131c", "bg-art": blobs("rgba(120, 170, 220, 0.24)", "rgba(200, 220, 240, 0.12)", "rgba(80, 110, 170, 0.24)"), ...ink("236, 242, 248"), accent: "#9cc9f0", "accent-soft": "rgba(156, 201, 240, 0.15)" },
     { bg: "#eef3f7", "bg-art": blobs("rgba(150, 190, 230, 0.35)", "rgba(220, 230, 245, 0.5)", "rgba(130, 160, 210, 0.25)"), ...ink("30, 42, 56"), accent: "#3f7bb3", "accent-soft": "rgba(63, 123, 179, 0.12)" },
   ),
@@ -271,6 +268,21 @@ export const seasonTheme = (date: Date): Theme => {
   return "saison-winter";
 };
 
+/** Papierschnitt: Bögen mit Öffnungen, die den nächsten Bogen zeigen – feste Zeichnung, erzeugt aus wenigen Kurven */
+const PAPER_DARK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='s' x='-5%25' y='-5%25' width='110%25' height='110%25'%3E%3CfeDropShadow dx='3' dy='9' stdDeviation='9' flood-color='%23000' flood-opacity='.55'/%3E%3C/filter%3E%3Cpath fill='%23f3a27a' d='M-60-60H1340V860H-60Z'/%3E%3Cpath fill='%2390462d' fill-rule='evenodd' filter='url(%23s)' d='M-60-60H1340V860H-60ZM1340-60V220C1230 300 1150 210 1060 150 980 98 880 110 830 30 816 0 812-30 814-60ZM-60 860V720C40 684 100 720 140 770 180 816 260 806 306 840 316 848 320 854 322 860Z'/%3E%3Cpath fill='%231b4a51' fill-rule='evenodd' filter='url(%23s)' d='M-60-60H1340V860H-60ZM1340-60V330C1210 420 1110 300 1000 240 900 186 780 200 730 100 706 44 716-20 740-60ZM-60 860V640C60 590 140 640 190 706 240 772 350 752 410 806 432 826 440 844 442 860Z'/%3E%3Cpath fill='%23123238' fill-rule='evenodd' filter='url(%23s)' d='M-60-60H1340V860H-60ZM1340-60V430C1180 520 1080 400 960 330 850 266 700 300 640 170 600 82 640-10 690-60ZM-60 860V560C70 500 170 560 230 640 290 720 420 690 500 760 540 796 556 830 560 860Z'/%3E%3C/svg%3E")`;
+const PAPER_LIGHT = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='s' x='-5%25' y='-5%25' width='110%25' height='110%25'%3E%3CfeDropShadow dx='3' dy='9' stdDeviation='9' flood-color='%23000' flood-opacity='.2'/%3E%3C/filter%3E%3Cpath fill='%23d9633f' d='M-60-60H1340V860H-60Z'/%3E%3Cpath fill='%23efb394' fill-rule='evenodd' filter='url(%23s)' d='M-60-60H1340V860H-60ZM1340-60V220C1230 300 1150 210 1060 150 980 98 880 110 830 30 816 0 812-30 814-60ZM-60 860V720C40 684 100 720 140 770 180 816 260 806 306 840 316 848 320 854 322 860Z'/%3E%3Cpath fill='%23f8e3cf' fill-rule='evenodd' filter='url(%23s)' d='M-60-60H1340V860H-60ZM1340-60V330C1210 420 1110 300 1000 240 900 186 780 200 730 100 706 44 716-20 740-60ZM-60 860V640C60 590 140 640 190 706 240 772 350 752 410 806 432 826 440 844 442 860Z'/%3E%3Cpath fill='%23f3ece0' fill-rule='evenodd' filter='url(%23s)' d='M-60-60H1340V860H-60ZM1340-60V430C1180 520 1080 400 960 330 850 266 700 300 640 170 600 82 640-10 690-60ZM-60 860V560C70 500 170 560 230 640 290 720 420 690 500 760 540 796 556 830 560 860Z'/%3E%3C/svg%3E")`;
+/** Sternkarte: Kreise, Teilung und Ekliptik um einen Pol rechts oben, dazu verstreute Sterne */
+const CHART_DARK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='xMidYMid slice'%3E%3Cg opacity='.34'%3E%3Cg fill='none' stroke='%23f1ead7' stroke-width='.8'%3E%3Ccircle cx='980' cy='300' r='150' stroke-opacity='0.5'/%3E%3Ccircle cx='980' cy='300' r='290' stroke-opacity='0.5'/%3E%3Ccircle cx='980' cy='300' r='430' stroke-opacity='0.7'/%3E%3Ccircle cx='980' cy='300' r='438' stroke-opacity='0.4'/%3E%3Ccircle cx='980' cy='300' r='620' stroke-opacity='0.4'/%3E%3Ccircle cx='980' cy='300' r='800' stroke-opacity='0.35'/%3E%3Ccircle cx='980' cy='300' r='808' stroke-opacity='0.25'/%3E%3Ccircle cx='980' cy='300' r='1010' stroke-opacity='0.3'/%3E%3Cpath stroke-opacity='.3' d='M1130 300L1990 300'/%3E%3Cpath stroke-opacity='.3' d='M1125 339L1956 561'/%3E%3Cpath stroke-opacity='.3' d='M1110 375L1855 805'/%3E%3Cpath stroke-opacity='.3' d='M1086 406L1694 1014'/%3E%3Cpath stroke-opacity='.3' d='M1055 430L1485 1175'/%3E%3Cpath stroke-opacity='.3' d='M1019 445L1241 1276'/%3E%3Cpath stroke-opacity='.3' d='M980 450L980 1310'/%3E%3Cpath stroke-opacity='.3' d='M941 445L719 1276'/%3E%3Cpath stroke-opacity='.3' d='M905 430L475 1175'/%3E%3Cpath stroke-opacity='.3' d='M874 406L266 1014'/%3E%3Cpath stroke-opacity='.3' d='M850 375L105 805'/%3E%3Cpath stroke-opacity='.3' d='M835 339L4 561'/%3E%3Cpath stroke-opacity='.3' d='M830 300L-30 300'/%3E%3Cpath stroke-opacity='.3' d='M835 261L4 39'/%3E%3Cpath stroke-opacity='.3' d='M850 225L105 -205'/%3E%3Cpath stroke-opacity='.3' d='M874 194L266 -414'/%3E%3Cpath stroke-opacity='.3' d='M905 170L475 -575'/%3E%3Cpath stroke-opacity='.3' d='M941 155L719 -676'/%3E%3Cpath stroke-opacity='.3' d='M980 150L980 -710'/%3E%3Cpath stroke-opacity='.3' d='M1019 155L1241 -676'/%3E%3Cpath stroke-opacity='.3' d='M1055 170L1485 -575'/%3E%3Cpath stroke-opacity='.3' d='M1086 194L1694 -414'/%3E%3Cpath stroke-opacity='.3' d='M1110 225L1855 -205'/%3E%3Cpath stroke-opacity='.3' d='M1125 261L1956 39'/%3E%3Cpath stroke='%23e2b965' stroke-opacity='.8' d='M1410.0 300.0L1392.0 300.0M1409.7 315.0L1399.7 314.7M1409.0 330.0L1399.0 329.3M1407.6 344.9L1397.7 343.9M1405.8 359.8L1395.9 358.5M1403.5 374.7L1385.7 371.5M1400.6 389.4L1390.8 387.3M1397.2 404.0L1387.5 401.6M1393.3 418.5L1383.7 415.8M1389.0 432.9L1379.4 429.8M1384.1 447.1L1367.2 440.9M1378.7 461.1L1369.4 457.3M1372.8 474.9L1363.7 470.8M1366.5 488.5L1357.5 484.1M1359.7 501.9L1350.8 497.2M1352.4 515.0L1336.8 506.0M1344.7 527.9L1336.2 522.6M1336.5 540.5L1328.2 534.9M1327.9 552.7L1319.8 546.9M1318.8 564.7L1311.0 558.6M1309.4 576.4L1295.6 564.8M1299.6 587.7L1292.1 581.0M1289.3 598.7L1282.1 591.8M1278.7 609.3L1271.8 602.1M1267.7 619.6L1261.0 612.1M1256.4 629.4L1244.8 615.6M1244.7 638.8L1238.6 631.0M1232.7 647.9L1226.9 639.8M1220.5 656.5L1214.9 648.2M1207.9 664.7L1202.6 656.2M1195.0 672.4L1186.0 656.8M1181.9 679.7L1177.2 670.8M1168.5 686.5L1164.1 677.5M1154.9 692.8L1150.8 683.7M1141.1 698.7L1137.3 689.4M1127.1 704.1L1120.9 687.2M1112.9 709.0L1109.8 699.4M1098.5 713.3L1095.8 703.7M1084.0 717.2L1081.6 707.5M1069.4 720.6L1067.3 710.8M1054.7 723.5L1051.5 705.7M1039.8 725.8L1038.5 715.9M1024.9 727.6L1023.9 717.7M1010.0 729.0L1009.3 719.0M995.0 729.7L994.7 719.7M980.0 730.0L980.0 712.0M965.0 729.7L965.3 719.7M950.0 729.0L950.7 719.0M935.1 727.6L936.1 717.7M920.2 725.8L921.5 715.9M905.3 723.5L908.5 705.7M890.6 720.6L892.7 710.8M876.0 717.2L878.4 707.5M861.5 713.3L864.2 703.7M847.1 709.0L850.2 699.4M832.9 704.1L839.1 687.2M818.9 698.7L822.7 689.4M805.1 692.8L809.2 683.7M791.5 686.5L795.9 677.5M778.1 679.7L782.8 670.8M765.0 672.4L774.0 656.8M752.1 664.7L757.4 656.2M739.5 656.5L745.1 648.2M727.3 647.9L733.1 639.8M715.3 638.8L721.4 631.0M703.6 629.4L715.2 615.6M692.3 619.6L699.0 612.1M681.3 609.3L688.2 602.1M670.7 598.7L677.9 591.8M660.4 587.7L667.9 581.0M650.6 576.4L664.4 564.8M641.2 564.7L649.0 558.6M632.1 552.7L640.2 546.9M623.5 540.5L631.8 534.9M615.3 527.9L623.8 522.6M607.6 515.0L623.2 506.0M600.3 501.9L609.2 497.2M593.5 488.5L602.5 484.1M587.2 474.9L596.3 470.8M581.3 461.1L590.6 457.3M575.9 447.1L592.8 440.9M571.0 432.9L580.6 429.8M566.7 418.5L576.3 415.8M562.8 404.0L572.5 401.6M559.4 389.4L569.2 387.3M556.5 374.7L574.3 371.5M554.2 359.8L564.1 358.5M552.4 344.9L562.3 343.9M551.0 330.0L561.0 329.3M550.3 315.0L560.3 314.7M550.0 300.0L568.0 300.0M550.3 285.0L560.3 285.3M551.0 270.0L561.0 270.7M552.4 255.1L562.3 256.1M554.2 240.2L564.1 241.5M556.5 225.3L574.3 228.5M559.4 210.6L569.2 212.7M562.8 196.0L572.5 198.4M566.7 181.5L576.3 184.2M571.0 167.1L580.6 170.2M575.9 152.9L592.8 159.1M581.3 138.9L590.6 142.7M587.2 125.1L596.3 129.2M593.5 111.5L602.5 115.9M600.3 98.1L609.2 102.8M607.6 85.0L623.2 94.0M615.3 72.1L623.8 77.4M623.5 59.5L631.8 65.1M632.1 47.3L640.2 53.1M641.2 35.3L649.0 41.4M650.6 23.6L664.4 35.2M660.4 12.3L667.9 19.0M670.7 1.3L677.9 8.2M681.3 -9.3L688.2 -2.1M692.3 -19.6L699.0 -12.1M703.6 -29.4L715.2 -15.6M715.3 -38.8L721.4 -31.0M727.3 -47.9L733.1 -39.8M739.5 -56.5L745.1 -48.2M752.1 -64.7L757.4 -56.2M765.0 -72.4L774.0 -56.8M778.1 -79.7L782.8 -70.8M791.5 -86.5L795.9 -77.5M805.1 -92.8L809.2 -83.7M818.9 -98.7L822.7 -89.4M832.9 -104.1L839.1 -87.2M847.1 -109.0L850.2 -99.4M861.5 -113.3L864.2 -103.7M876.0 -117.2L878.4 -107.5M890.6 -120.6L892.7 -110.8M905.3 -123.5L908.5 -105.7M920.2 -125.8L921.5 -115.9M935.1 -127.6L936.1 -117.7M950.0 -129.0L950.7 -119.0M965.0 -129.7L965.3 -119.7M980.0 -130.0L980.0 -112.0M995.0 -129.7L994.7 -119.7M1010.0 -129.0L1009.3 -119.0M1024.9 -127.6L1023.9 -117.7M1039.8 -125.8L1038.5 -115.9M1054.7 -123.5L1051.5 -105.7M1069.4 -120.6L1067.3 -110.8M1084.0 -117.2L1081.6 -107.5M1098.5 -113.3L1095.8 -103.7M1112.9 -109.0L1109.8 -99.4M1127.1 -104.1L1120.9 -87.2M1141.1 -98.7L1137.3 -89.4M1154.9 -92.8L1150.8 -83.7M1168.5 -86.5L1164.1 -77.5M1181.9 -79.7L1177.2 -70.8M1195.0 -72.4L1186.0 -56.8M1207.9 -64.7L1202.6 -56.2M1220.5 -56.5L1214.9 -48.2M1232.7 -47.9L1226.9 -39.8M1244.7 -38.8L1238.6 -31.0M1256.4 -29.4L1244.8 -15.6M1267.7 -19.6L1261.0 -12.1M1278.7 -9.3L1271.8 -2.1M1289.3 1.3L1282.1 8.2M1299.6 12.3L1292.1 19.0M1309.4 23.6L1295.6 35.2M1318.8 35.3L1311.0 41.4M1327.9 47.3L1319.8 53.1M1336.5 59.5L1328.2 65.1M1344.7 72.1L1336.2 77.4M1352.4 85.0L1336.8 94.0M1359.7 98.1L1350.8 102.8M1366.5 111.5L1357.5 115.9M1372.8 125.1L1363.7 129.2M1378.7 138.9L1369.4 142.7M1384.1 152.9L1367.2 159.1M1389.0 167.1L1379.4 170.2M1393.3 181.5L1383.7 184.2M1397.2 196.0L1387.5 198.4M1400.6 210.6L1390.8 212.7M1403.5 225.3L1385.7 228.5M1405.8 240.2L1395.9 241.5M1407.6 255.1L1397.7 256.1M1409.0 270.0L1399.0 270.7M1409.7 285.0L1399.7 285.3'/%3E%3Cellipse cx='870' cy='360' rx='470' ry='455' stroke='%23e2b965' stroke-opacity='.7' stroke-dasharray='2 6'/%3E%3C/g%3E%3Cg fill='%23f1ead7'%3E%3Ccircle cx='673' cy='164' r='1.6'/%3E%3Ccircle cx='108' cy='84' r='2.2'/%3E%3Ccircle cx='202' cy='384' r='2.2'/%3E%3Ccircle cx='128' cy='529' r='1'/%3E%3Ccircle cx='86' cy='98' r='1.6'/%3E%3Ccircle cx='866' cy='81' r='1'/%3E%3Ccircle cx='195' cy='574' r='1.6'/%3E%3Ccircle cx='131' cy='589' r='0.8'/%3E%3Ccircle cx='467' cy='655' r='2.2'/%3E%3Ccircle cx='136' cy='600' r='2.2'/%3E%3Ccircle cx='822' cy='60' r='1'/%3E%3Ccircle cx='105' cy='580' r='1'/%3E%3Ccircle cx='603' cy='439' r='1'/%3E%3Ccircle cx='1117' cy='130' r='2.2'/%3E%3Ccircle cx='641' cy='583' r='1'/%3E%3Ccircle cx='221' cy='605' r='2.2'/%3E%3Ccircle cx='394' cy='391' r='0.8'/%3E%3Ccircle cx='1131' cy='739' r='0.8'/%3E%3Ccircle cx='1165' cy='71' r='2.2'/%3E%3Ccircle cx='431' cy='518' r='2.2'/%3E%3Ccircle cx='885' cy='331' r='1.6'/%3E%3Ccircle cx='1209' cy='474' r='1.2'/%3E%3Ccircle cx='623' cy='264' r='1'/%3E%3Ccircle cx='509' cy='93' r='2.2'/%3E%3Ccircle cx='624' cy='547' r='1.6'/%3E%3Ccircle cx='713' cy='756' r='1.6'/%3E%3Ccircle cx='599' cy='633' r='0.8'/%3E%3Ccircle cx='251' cy='534' r='1.6'/%3E%3Ccircle cx='347' cy='785' r='1.2'/%3E%3Ccircle cx='321' cy='510' r='1.6'/%3E%3Ccircle cx='90' cy='694' r='0.8'/%3E%3Ccircle cx='1152' cy='596' r='1.2'/%3E%3Ccircle cx='706' cy='721' r='1.2'/%3E%3Ccircle cx='1227' cy='518' r='2.2'/%3E%3Ccircle cx='944' cy='80' r='0.8'/%3E%3Ccircle cx='562' cy='495' r='0.8'/%3E%3Ccircle cx='134' cy='758' r='1.2'/%3E%3Ccircle cx='1193' cy='707' r='1.6'/%3E%3Ccircle cx='592' cy='743' r='1.6'/%3E%3Ccircle cx='720' cy='33' r='1.6'/%3E%3Ccircle cx='737' cy='182' r='2.2'/%3E%3Ccircle cx='249' cy='515' r='0.8'/%3E%3Ccircle cx='456' cy='304' r='1'/%3E%3Ccircle cx='517' cy='417' r='1.6'/%3E%3Ccircle cx='1026' cy='92' r='1'/%3E%3Ccircle cx='929' cy='421' r='2.2'/%3E%3Ccircle cx='579' cy='150' r='1.6'/%3E%3Ccircle cx='1136' cy='295' r='1.6'/%3E%3Ccircle cx='744' cy='709' r='1.6'/%3E%3Ccircle cx='482' cy='164' r='0.8'/%3E%3Ccircle cx='370' cy='164' r='1'/%3E%3Ccircle cx='487' cy='22' r='1.6'/%3E%3Ccircle cx='1216' cy='196' r='1.2'/%3E%3Ccircle cx='587' cy='14' r='1'/%3E%3Ccircle cx='868' cy='557' r='1.2'/%3E%3Ccircle cx='1258' cy='589' r='1.2'/%3E%3Ccircle cx='267' cy='717' r='2.2'/%3E%3Ccircle cx='120' cy='477' r='2.2'/%3E%3Ccircle cx='813' cy='417' r='1.6'/%3E%3Ccircle cx='817' cy='116' r='1.6'/%3E%3Ccircle cx='830' cy='73' r='1'/%3E%3Ccircle cx='147' cy='223' r='1.6'/%3E%3Ccircle cx='342' cy='122' r='1.2'/%3E%3Ccircle cx='1240' cy='63' r='0.8'/%3E%3Ccircle cx='10' cy='590' r='1'/%3E%3Ccircle cx='1108' cy='113' r='1.2'/%3E%3Ccircle cx='1266' cy='36' r='0.8'/%3E%3Ccircle cx='435' cy='638' r='1.6'/%3E%3Ccircle cx='314' cy='659' r='1.2'/%3E%3Ccircle cx='721' cy='626' r='1.2'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`;
+const CHART_LIGHT = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800' preserveAspectRatio='xMidYMid slice'%3E%3Cg opacity='.34'%3E%3Cg fill='none' stroke='%2312265a' stroke-width='.8'%3E%3Ccircle cx='980' cy='300' r='150' stroke-opacity='0.5'/%3E%3Ccircle cx='980' cy='300' r='290' stroke-opacity='0.5'/%3E%3Ccircle cx='980' cy='300' r='430' stroke-opacity='0.7'/%3E%3Ccircle cx='980' cy='300' r='438' stroke-opacity='0.4'/%3E%3Ccircle cx='980' cy='300' r='620' stroke-opacity='0.4'/%3E%3Ccircle cx='980' cy='300' r='800' stroke-opacity='0.35'/%3E%3Ccircle cx='980' cy='300' r='808' stroke-opacity='0.25'/%3E%3Ccircle cx='980' cy='300' r='1010' stroke-opacity='0.3'/%3E%3Cpath stroke-opacity='.3' d='M1130 300L1990 300'/%3E%3Cpath stroke-opacity='.3' d='M1125 339L1956 561'/%3E%3Cpath stroke-opacity='.3' d='M1110 375L1855 805'/%3E%3Cpath stroke-opacity='.3' d='M1086 406L1694 1014'/%3E%3Cpath stroke-opacity='.3' d='M1055 430L1485 1175'/%3E%3Cpath stroke-opacity='.3' d='M1019 445L1241 1276'/%3E%3Cpath stroke-opacity='.3' d='M980 450L980 1310'/%3E%3Cpath stroke-opacity='.3' d='M941 445L719 1276'/%3E%3Cpath stroke-opacity='.3' d='M905 430L475 1175'/%3E%3Cpath stroke-opacity='.3' d='M874 406L266 1014'/%3E%3Cpath stroke-opacity='.3' d='M850 375L105 805'/%3E%3Cpath stroke-opacity='.3' d='M835 339L4 561'/%3E%3Cpath stroke-opacity='.3' d='M830 300L-30 300'/%3E%3Cpath stroke-opacity='.3' d='M835 261L4 39'/%3E%3Cpath stroke-opacity='.3' d='M850 225L105 -205'/%3E%3Cpath stroke-opacity='.3' d='M874 194L266 -414'/%3E%3Cpath stroke-opacity='.3' d='M905 170L475 -575'/%3E%3Cpath stroke-opacity='.3' d='M941 155L719 -676'/%3E%3Cpath stroke-opacity='.3' d='M980 150L980 -710'/%3E%3Cpath stroke-opacity='.3' d='M1019 155L1241 -676'/%3E%3Cpath stroke-opacity='.3' d='M1055 170L1485 -575'/%3E%3Cpath stroke-opacity='.3' d='M1086 194L1694 -414'/%3E%3Cpath stroke-opacity='.3' d='M1110 225L1855 -205'/%3E%3Cpath stroke-opacity='.3' d='M1125 261L1956 39'/%3E%3Cpath stroke='%23a0531a' stroke-opacity='.8' d='M1410.0 300.0L1392.0 300.0M1409.7 315.0L1399.7 314.7M1409.0 330.0L1399.0 329.3M1407.6 344.9L1397.7 343.9M1405.8 359.8L1395.9 358.5M1403.5 374.7L1385.7 371.5M1400.6 389.4L1390.8 387.3M1397.2 404.0L1387.5 401.6M1393.3 418.5L1383.7 415.8M1389.0 432.9L1379.4 429.8M1384.1 447.1L1367.2 440.9M1378.7 461.1L1369.4 457.3M1372.8 474.9L1363.7 470.8M1366.5 488.5L1357.5 484.1M1359.7 501.9L1350.8 497.2M1352.4 515.0L1336.8 506.0M1344.7 527.9L1336.2 522.6M1336.5 540.5L1328.2 534.9M1327.9 552.7L1319.8 546.9M1318.8 564.7L1311.0 558.6M1309.4 576.4L1295.6 564.8M1299.6 587.7L1292.1 581.0M1289.3 598.7L1282.1 591.8M1278.7 609.3L1271.8 602.1M1267.7 619.6L1261.0 612.1M1256.4 629.4L1244.8 615.6M1244.7 638.8L1238.6 631.0M1232.7 647.9L1226.9 639.8M1220.5 656.5L1214.9 648.2M1207.9 664.7L1202.6 656.2M1195.0 672.4L1186.0 656.8M1181.9 679.7L1177.2 670.8M1168.5 686.5L1164.1 677.5M1154.9 692.8L1150.8 683.7M1141.1 698.7L1137.3 689.4M1127.1 704.1L1120.9 687.2M1112.9 709.0L1109.8 699.4M1098.5 713.3L1095.8 703.7M1084.0 717.2L1081.6 707.5M1069.4 720.6L1067.3 710.8M1054.7 723.5L1051.5 705.7M1039.8 725.8L1038.5 715.9M1024.9 727.6L1023.9 717.7M1010.0 729.0L1009.3 719.0M995.0 729.7L994.7 719.7M980.0 730.0L980.0 712.0M965.0 729.7L965.3 719.7M950.0 729.0L950.7 719.0M935.1 727.6L936.1 717.7M920.2 725.8L921.5 715.9M905.3 723.5L908.5 705.7M890.6 720.6L892.7 710.8M876.0 717.2L878.4 707.5M861.5 713.3L864.2 703.7M847.1 709.0L850.2 699.4M832.9 704.1L839.1 687.2M818.9 698.7L822.7 689.4M805.1 692.8L809.2 683.7M791.5 686.5L795.9 677.5M778.1 679.7L782.8 670.8M765.0 672.4L774.0 656.8M752.1 664.7L757.4 656.2M739.5 656.5L745.1 648.2M727.3 647.9L733.1 639.8M715.3 638.8L721.4 631.0M703.6 629.4L715.2 615.6M692.3 619.6L699.0 612.1M681.3 609.3L688.2 602.1M670.7 598.7L677.9 591.8M660.4 587.7L667.9 581.0M650.6 576.4L664.4 564.8M641.2 564.7L649.0 558.6M632.1 552.7L640.2 546.9M623.5 540.5L631.8 534.9M615.3 527.9L623.8 522.6M607.6 515.0L623.2 506.0M600.3 501.9L609.2 497.2M593.5 488.5L602.5 484.1M587.2 474.9L596.3 470.8M581.3 461.1L590.6 457.3M575.9 447.1L592.8 440.9M571.0 432.9L580.6 429.8M566.7 418.5L576.3 415.8M562.8 404.0L572.5 401.6M559.4 389.4L569.2 387.3M556.5 374.7L574.3 371.5M554.2 359.8L564.1 358.5M552.4 344.9L562.3 343.9M551.0 330.0L561.0 329.3M550.3 315.0L560.3 314.7M550.0 300.0L568.0 300.0M550.3 285.0L560.3 285.3M551.0 270.0L561.0 270.7M552.4 255.1L562.3 256.1M554.2 240.2L564.1 241.5M556.5 225.3L574.3 228.5M559.4 210.6L569.2 212.7M562.8 196.0L572.5 198.4M566.7 181.5L576.3 184.2M571.0 167.1L580.6 170.2M575.9 152.9L592.8 159.1M581.3 138.9L590.6 142.7M587.2 125.1L596.3 129.2M593.5 111.5L602.5 115.9M600.3 98.1L609.2 102.8M607.6 85.0L623.2 94.0M615.3 72.1L623.8 77.4M623.5 59.5L631.8 65.1M632.1 47.3L640.2 53.1M641.2 35.3L649.0 41.4M650.6 23.6L664.4 35.2M660.4 12.3L667.9 19.0M670.7 1.3L677.9 8.2M681.3 -9.3L688.2 -2.1M692.3 -19.6L699.0 -12.1M703.6 -29.4L715.2 -15.6M715.3 -38.8L721.4 -31.0M727.3 -47.9L733.1 -39.8M739.5 -56.5L745.1 -48.2M752.1 -64.7L757.4 -56.2M765.0 -72.4L774.0 -56.8M778.1 -79.7L782.8 -70.8M791.5 -86.5L795.9 -77.5M805.1 -92.8L809.2 -83.7M818.9 -98.7L822.7 -89.4M832.9 -104.1L839.1 -87.2M847.1 -109.0L850.2 -99.4M861.5 -113.3L864.2 -103.7M876.0 -117.2L878.4 -107.5M890.6 -120.6L892.7 -110.8M905.3 -123.5L908.5 -105.7M920.2 -125.8L921.5 -115.9M935.1 -127.6L936.1 -117.7M950.0 -129.0L950.7 -119.0M965.0 -129.7L965.3 -119.7M980.0 -130.0L980.0 -112.0M995.0 -129.7L994.7 -119.7M1010.0 -129.0L1009.3 -119.0M1024.9 -127.6L1023.9 -117.7M1039.8 -125.8L1038.5 -115.9M1054.7 -123.5L1051.5 -105.7M1069.4 -120.6L1067.3 -110.8M1084.0 -117.2L1081.6 -107.5M1098.5 -113.3L1095.8 -103.7M1112.9 -109.0L1109.8 -99.4M1127.1 -104.1L1120.9 -87.2M1141.1 -98.7L1137.3 -89.4M1154.9 -92.8L1150.8 -83.7M1168.5 -86.5L1164.1 -77.5M1181.9 -79.7L1177.2 -70.8M1195.0 -72.4L1186.0 -56.8M1207.9 -64.7L1202.6 -56.2M1220.5 -56.5L1214.9 -48.2M1232.7 -47.9L1226.9 -39.8M1244.7 -38.8L1238.6 -31.0M1256.4 -29.4L1244.8 -15.6M1267.7 -19.6L1261.0 -12.1M1278.7 -9.3L1271.8 -2.1M1289.3 1.3L1282.1 8.2M1299.6 12.3L1292.1 19.0M1309.4 23.6L1295.6 35.2M1318.8 35.3L1311.0 41.4M1327.9 47.3L1319.8 53.1M1336.5 59.5L1328.2 65.1M1344.7 72.1L1336.2 77.4M1352.4 85.0L1336.8 94.0M1359.7 98.1L1350.8 102.8M1366.5 111.5L1357.5 115.9M1372.8 125.1L1363.7 129.2M1378.7 138.9L1369.4 142.7M1384.1 152.9L1367.2 159.1M1389.0 167.1L1379.4 170.2M1393.3 181.5L1383.7 184.2M1397.2 196.0L1387.5 198.4M1400.6 210.6L1390.8 212.7M1403.5 225.3L1385.7 228.5M1405.8 240.2L1395.9 241.5M1407.6 255.1L1397.7 256.1M1409.0 270.0L1399.0 270.7M1409.7 285.0L1399.7 285.3'/%3E%3Cellipse cx='870' cy='360' rx='470' ry='455' stroke='%23a0531a' stroke-opacity='.7' stroke-dasharray='2 6'/%3E%3C/g%3E%3Cg fill='%2312265a'%3E%3Ccircle cx='673' cy='164' r='1.6'/%3E%3Ccircle cx='108' cy='84' r='2.2'/%3E%3Ccircle cx='202' cy='384' r='2.2'/%3E%3Ccircle cx='128' cy='529' r='1'/%3E%3Ccircle cx='86' cy='98' r='1.6'/%3E%3Ccircle cx='866' cy='81' r='1'/%3E%3Ccircle cx='195' cy='574' r='1.6'/%3E%3Ccircle cx='131' cy='589' r='0.8'/%3E%3Ccircle cx='467' cy='655' r='2.2'/%3E%3Ccircle cx='136' cy='600' r='2.2'/%3E%3Ccircle cx='822' cy='60' r='1'/%3E%3Ccircle cx='105' cy='580' r='1'/%3E%3Ccircle cx='603' cy='439' r='1'/%3E%3Ccircle cx='1117' cy='130' r='2.2'/%3E%3Ccircle cx='641' cy='583' r='1'/%3E%3Ccircle cx='221' cy='605' r='2.2'/%3E%3Ccircle cx='394' cy='391' r='0.8'/%3E%3Ccircle cx='1131' cy='739' r='0.8'/%3E%3Ccircle cx='1165' cy='71' r='2.2'/%3E%3Ccircle cx='431' cy='518' r='2.2'/%3E%3Ccircle cx='885' cy='331' r='1.6'/%3E%3Ccircle cx='1209' cy='474' r='1.2'/%3E%3Ccircle cx='623' cy='264' r='1'/%3E%3Ccircle cx='509' cy='93' r='2.2'/%3E%3Ccircle cx='624' cy='547' r='1.6'/%3E%3Ccircle cx='713' cy='756' r='1.6'/%3E%3Ccircle cx='599' cy='633' r='0.8'/%3E%3Ccircle cx='251' cy='534' r='1.6'/%3E%3Ccircle cx='347' cy='785' r='1.2'/%3E%3Ccircle cx='321' cy='510' r='1.6'/%3E%3Ccircle cx='90' cy='694' r='0.8'/%3E%3Ccircle cx='1152' cy='596' r='1.2'/%3E%3Ccircle cx='706' cy='721' r='1.2'/%3E%3Ccircle cx='1227' cy='518' r='2.2'/%3E%3Ccircle cx='944' cy='80' r='0.8'/%3E%3Ccircle cx='562' cy='495' r='0.8'/%3E%3Ccircle cx='134' cy='758' r='1.2'/%3E%3Ccircle cx='1193' cy='707' r='1.6'/%3E%3Ccircle cx='592' cy='743' r='1.6'/%3E%3Ccircle cx='720' cy='33' r='1.6'/%3E%3Ccircle cx='737' cy='182' r='2.2'/%3E%3Ccircle cx='249' cy='515' r='0.8'/%3E%3Ccircle cx='456' cy='304' r='1'/%3E%3Ccircle cx='517' cy='417' r='1.6'/%3E%3Ccircle cx='1026' cy='92' r='1'/%3E%3Ccircle cx='929' cy='421' r='2.2'/%3E%3Ccircle cx='579' cy='150' r='1.6'/%3E%3Ccircle cx='1136' cy='295' r='1.6'/%3E%3Ccircle cx='744' cy='709' r='1.6'/%3E%3Ccircle cx='482' cy='164' r='0.8'/%3E%3Ccircle cx='370' cy='164' r='1'/%3E%3Ccircle cx='487' cy='22' r='1.6'/%3E%3Ccircle cx='1216' cy='196' r='1.2'/%3E%3Ccircle cx='587' cy='14' r='1'/%3E%3Ccircle cx='868' cy='557' r='1.2'/%3E%3Ccircle cx='1258' cy='589' r='1.2'/%3E%3Ccircle cx='267' cy='717' r='2.2'/%3E%3Ccircle cx='120' cy='477' r='2.2'/%3E%3Ccircle cx='813' cy='417' r='1.6'/%3E%3Ccircle cx='817' cy='116' r='1.6'/%3E%3Ccircle cx='830' cy='73' r='1'/%3E%3Ccircle cx='147' cy='223' r='1.6'/%3E%3Ccircle cx='342' cy='122' r='1.2'/%3E%3Ccircle cx='1240' cy='63' r='0.8'/%3E%3Ccircle cx='10' cy='590' r='1'/%3E%3Ccircle cx='1108' cy='113' r='1.2'/%3E%3Ccircle cx='1266' cy='36' r='0.8'/%3E%3Ccircle cx='435' cy='638' r='1.6'/%3E%3Ccircle cx='314' cy='659' r='1.2'/%3E%3Ccircle cx='721' cy='626' r='1.2'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`;
+
+/** Bilderbuch: Sterne oder Wolken und die Hügel – Mond und Sonne ziehen davor */
+const BOOK_DARK =
+  "radial-gradient(circle at 20% 7%, #fff3c4 0 0.35%, transparent 0.5%), radial-gradient(circle at 46% 4%, #fff3c4 0 0.3%, transparent 0.45%), " +
+  "radial-gradient(circle at 34% 9%, #fff3c4 0 0.3%, transparent 0.45%), radial-gradient(circle at 7% 3.5%, #fff3c4 0 0.25%, transparent 0.4%), " +
+  "radial-gradient(ellipse 62% 15% at 18% 109%, #24603f 0 99%, transparent 100%), radial-gradient(ellipse 60% 38% at 92% 112%, #1d4f34 0 99%, transparent 100%)";
+const BOOK_LIGHT =
+  "radial-gradient(ellipse 9% 4.5% at 16% 15%, #ffffff 0 99%, transparent 100%), radial-gradient(ellipse 6% 4% at 21% 12%, #ffffff 0 99%, transparent 100%), " +
+  "radial-gradient(ellipse 62% 15% at 18% 109%, #9fd38a 0 99%, transparent 100%), radial-gradient(ellipse 60% 38% at 92% 112%, #7cc46e 0 99%, transparent 100%)";
 export const THEME_DEFS: ThemeDef[] = [
   {
     // Der Stil der Marke (docs/brand): Tinte und Papier, feine Rahmen mit runden Ecken wie das Zeichen,
@@ -278,7 +290,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "signature",
     name: "Ambiframe",
     hint: "Der Stil der Marke: Tinte und Papier, feine runde Rahmen, ein Lichtpunkt in Bernstein – modern und klar",
-    ambient: "none",
     tiles: true,
     air: 1.08,
     shared: {
@@ -340,16 +351,14 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "ruhig",
     name: "Ruhig",
     hint: "Serifen-Uhr, warmes Weiß, Bambus – ein leiser Lichtschein wie von einer Leselampe",
-    ambient: "none",
     shared: SHARED,
-    dark: { ...DARK, "bg-art": "radial-gradient(75% 85% at 0% 0%, rgba(214, 168, 101, 0.09), transparent 70%)" },
-    light: { ...LIGHT, "bg-art": "radial-gradient(75% 85% at 0% 0%, rgba(255, 246, 228, 0.9), transparent 70%)" },
+    dark: { ...DARK, bg: "#0c1714", "bg-art": "radial-gradient(75% 85% at 0% 0%, rgba(214, 168, 101, 0.09), transparent 70%)" },
+    light: { ...LIGHT, bg: "#efe5d2", "bg-art": "radial-gradient(75% 85% at 0% 0%, rgba(255, 246, 228, 0.9), transparent 70%)" },
   },
   {
     id: "klar",
     name: "Klar",
     hint: "StandBy-Stil: reines Schwarz, dünne Ziffern, gefüllte Flächen ohne Rahmen, Salbei",
-    ambient: "none",
     shared: { ...SHARED, display: SANS, "clock-weight": "200", "clock-track": "-0.05em" },
     dark: {
       ...DARK,
@@ -390,7 +399,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "glass",
     name: "Glas",
     hint: "Glasflächen mit Lichtkante über weichen Farben",
-    ambient: "flow",
     shared: { ...SHARED, display: SANS, "clock-weight": "300", "clock-track": "-0.04em", "card-radius": "34px" },
     dark: {
       ...DARK,
@@ -410,9 +418,9 @@ export const THEME_DEFS: ThemeDef[] = [
       good: "#8fe3b0",
       alert: "#ff9f7a",
       card: "linear-gradient(140deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0.1))",
-      "card-border": "1px solid rgba(255, 255, 255, 0.24)",
-      "card-filter": "blur(24px) saturate(1.8)",
-      "card-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 20px 50px rgba(0, 0, 30, 0.3)",
+      "card-border": "1px solid rgba(255, 255, 255, 0.15)",
+      "card-filter": "blur(26px) saturate(1.25)",
+      "card-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.05), 0 20px 50px rgba(0, 0, 30, 0.3)",
       panel: "rgba(28, 32, 58, 0.7)",
       chip: "rgba(255, 255, 255, 0.14)",
       veil: "rgba(10, 14, 30, 0.4)",
@@ -451,7 +459,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "daheim",
     name: "Daheim",
     hint: "Wie eine Smart-Home-App: rauchige Glaskacheln über warmem, unscharfem Himmel, große runde Ecken",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -519,7 +526,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "aurora",
     name: "Aurora",
     hint: "Ruhig fließende Farben wie Nordlicht",
-    ambient: "flow",
     shared: { ...SHARED, display: fontStack("outfit"), "clock-weight": "200", "clock-track": "-0.03em" },
     dark: {
       ...DARK,
@@ -572,7 +578,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "editorial",
     name: "Editorial",
     hint: "Wie ein Magazin: große Serifen, Papier, feine Linien",
-    ambient: "none",
     shared: {
       ...SHARED, "text-adjust": "0.58",
       ...RULED,
@@ -584,7 +589,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     dark: {
       ...DARK,
-      bg: "#141311",
+      bg: "#25131a",
       ink: "#ece5d8",
       "ink-2": "rgba(236, 229, 216, 0.68)",
       "ink-3": "rgba(236, 229, 216, 0.44)",
@@ -594,13 +599,13 @@ export const THEME_DEFS: ThemeDef[] = [
       "accent-soft": "rgba(224, 141, 99, 0.14)",
       alert: "#f0604f",
       good: "#a6b98a",
-      panel: "rgba(24, 23, 20, 0.95)",
-      chip: "rgba(20, 19, 17, 0.7)",
-      veil: "rgba(10, 9, 8, 0.55)",
+      panel: "rgba(44, 24, 32, 0.96)",
+      chip: "rgba(37, 19, 26, 0.72)",
+      veil: "rgba(20, 9, 13, 0.55)",
     },
     light: {
       ...LIGHT,
-      bg: "#f3eee4",
+      bg: "#f8e7da",
       ink: "#1c1915",
       "ink-2": "rgba(28, 25, 21, 0.7)",
       "ink-3": "rgba(28, 25, 21, 0.48)",
@@ -611,9 +616,9 @@ export const THEME_DEFS: ThemeDef[] = [
       cold: "#2f5d8a",
       alert: "#b5172f",
       good: "#3f7a4b",
-      panel: "rgba(246, 242, 234, 0.97)",
-      chip: "rgba(246, 242, 234, 0.85)",
-      veil: "rgba(243, 238, 228, 0.6)",
+      panel: "rgba(252, 239, 229, 0.97)",
+      chip: "rgba(252, 239, 229, 0.85)",
+      veil: "rgba(248, 231, 218, 0.6)",
       shadow: "0 30px 80px rgba(40, 30, 20, 0.14)",
     },
   },
@@ -621,10 +626,10 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "pixel",
     name: "Pixel",
     hint: "LED-Punktmatrix wie eine Pixel-Uhr – kräftige Farben auf Schwarz",
-    ambient: "none",
     shared: {
       wide: "0.7",
-      ...SHARED,
+      hour: "0.89",
+      ...SHARED, "time-col": "calc(108px * var(--af-fs, 1))",
       display: fontStack("doto"),
       sans: fontStack("geist"),
       "clock-weight": "800",
@@ -684,10 +689,10 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "arcade",
     name: "Arcade",
     hint: "Neon wie in der Spielhalle: Magenta, Türkis, Leuchtschrift, Raster am Horizont",
-    ambient: "stars",
     shared: {
       wide: "0.7",
-      ...SHARED,
+      hour: "0.89",
+      ...SHARED, "time-col": "calc(108px * var(--af-fs, 1))",
       display: fontStack("doto"),
       sans: fontStack("space-grotesk"),
       "clock-weight": "900",
@@ -754,7 +759,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "cockpit",
     name: "Cockpit",
     hint: "Wie ein modernes Auto-Display: tiefes Grau, klare Karten, ein Blau",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -774,7 +778,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     dark: {
       ...DARK,
-      bg: "#0b0c0d",
+      bg: "#080b12",
       "bg-art": "linear-gradient(180deg, var(--af-bg) 0 97.6%, transparent 97.6%), repeating-linear-gradient(90deg, color-mix(in srgb, var(--af-ink) 35%, transparent) 0 1px, transparent 1px 2.0833%)",
       ink: "#f2f3f5",
       "ink-2": "rgba(242, 243, 245, 0.62)",
@@ -786,7 +790,7 @@ export const THEME_DEFS: ThemeDef[] = [
       cold: "#4d7cfe",
       good: "#3ecf8e",
       alert: "#e5484d",
-      card: "#17191c",
+      card: "#121722",
       "card-border": "0 solid transparent",
       "card-shadow": "0 1px 0 rgba(255, 255, 255, 0.04) inset",
       panel: "rgba(23, 25, 28, 0.97)",
@@ -795,7 +799,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     light: {
       ...LIGHT,
-      bg: "#f4f5f7",
+      bg: "#e3e7ec",
       "bg-art": "linear-gradient(180deg, var(--af-bg) 0 97.6%, transparent 97.6%), repeating-linear-gradient(90deg, color-mix(in srgb, var(--af-ink) 35%, transparent) 0 1px, transparent 1px 2.0833%)",
       ink: "#171a20",
       "ink-2": "rgba(23, 26, 32, 0.62)",
@@ -818,7 +822,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "axel",
     name: "Axel",
     hint: "Wie ein Sprachassistent mit Bildschirm: kühles Blaugrau mit weichem Verlauf, Milchglas-Kacheln, Cyan als Akzent – dunkel in Nachtblau",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -881,13 +884,14 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "wohnapp",
     name: "Wohn-App",
     hint: "Wie eine Smart-Home-App: helles Grau, weiße Kacheln mit runden Ecken, kräftige Statuspunkte – dunkel als Anthrazit",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
       "bar-h": "10px",
       "bar-radius": "5px",
       "curve-w": "3.5",
+      // Kachel in Akzentfarbe: ein ruhiger Verlauf, dunkel genug für weiße Schrift (≥ 4,5:1)
+      "tile-hero": "linear-gradient(155deg, color-mix(in srgb, var(--af-accent) 79%, #0a1440), color-mix(in srgb, var(--af-accent) 62%, #0a1440))",
       display: SANS,
       "clock-weight": "700",
       "clock-track": "-0.03em",
@@ -946,7 +950,6 @@ export const THEME_DEFS: ThemeDef[] = [
     air: 0.75,
     name: "Klartext",
     hint: "Große, kräftige Schrift mit starkem Kontrast – gut lesbar aus der Ferne",
-    ambient: "none",
     shared: {
       ...SHARED,
       "face": "var(--af-ink)",
@@ -1007,7 +1010,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "fallblatt",
     name: "Fallblatt",
     hint: "Wie eine alte Bahnhofstafel: Uhr und Abfahrten auf klappernden Blättern",
-    ambient: "none",
     tiles: true,
     flap: true,
     shared: {
@@ -1076,16 +1078,16 @@ export const THEME_DEFS: ThemeDef[] = [
   {
     id: "bauhaus",
     name: "Bauhaus",
-    hint: "Grundfarben, klare Formen, kräftige Kanten",
-    ambient: "none",
+    hint: "Grundfarben, klare Formen, feine Linien",
     tiles: true,
-    shared: { ...SHARED, display: fontStack("outfit"), sans: fontStack("space-grotesk"), "clock-weight": "800", "clock-track": "-0.03em", "card-radius": "0px", "label-weight": "800", "label-track": "0.14em", "bar-h": "14px", "bar-radius": "0", "bar-fill": "var(--af-accent)", "curve-w": "5", "curve-area": "0", },
+    shared: { ...SHARED, "sym-radius": "50%", display: fontStack("outfit"), sans: fontStack("space-grotesk"), "clock-weight": "800", "clock-track": "-0.03em", "card-radius": "0px", "label-weight": "800", "label-track": "0.14em", "bar-h": "6px", "bar-radius": "0", "bar-fill": "var(--af-accent)", "curve-w": "2.5", "curve-area": "0", },
     dark: {
       ...DARK,
-      bg: "#161616",
+      bg: "#17181d",
       "bg-art":
-        "radial-gradient(circle at 90% 96%, #c9a227 0 11%, transparent 11.2%), radial-gradient(circle at 57% -2%, #b53a28 0 8%, transparent 8.2%), " +
-        "linear-gradient(90deg, transparent 74%, rgba(40, 80, 160, 0.55) 74% 76.5%, transparent 76.5%)",
+        "radial-gradient(circle at 90% 96%, #c9a227 0 10%, transparent 10.12%), radial-gradient(circle at 57% -2%, #b53a28 0 6%, transparent 6.12%), " +
+        "linear-gradient(90deg, transparent 74%, rgba(91, 136, 217, 0.7) 74% 74.25%, transparent 74.25%)",
+      "bg-art-1": "#c9a227", "bg-art-2": "#b53a28", "bg-art-3": "rgba(91, 136, 217, 0.7)",
       ink: "#f2ead8",
       "ink-2": "rgba(242, 234, 216, 0.74)",
       "ink-3": "rgba(242, 234, 216, 0.5)",
@@ -1096,8 +1098,8 @@ export const THEME_DEFS: ThemeDef[] = [
       cold: "#5b88d9",
       good: "#e9b931",
       card: "#202020",
-      "card-border": "3px solid #f2ead8",
-      "card-shadow": "7px 7px 0 #e04a35",
+      "card-border": "1.5px solid rgba(242, 234, 216, 0.7)",
+      "card-shadow": "none",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -1105,8 +1107,9 @@ export const THEME_DEFS: ThemeDef[] = [
       ...LIGHT,
       bg: "#efe7d6",
       "bg-art":
-        "radial-gradient(circle at 90% 96%, #f0b323 0 11%, transparent 11.2%), radial-gradient(circle at 57% -2%, #d33f2b 0 8%, transparent 8.2%), " +
-        "linear-gradient(90deg, transparent 74%, #1d4e9e 74% 76.5%, transparent 76.5%)",
+        "radial-gradient(circle at 90% 96%, #f0b323 0 10%, transparent 10.12%), radial-gradient(circle at 57% -2%, #d33f2b 0 6%, transparent 6.12%), " +
+        "linear-gradient(90deg, transparent 74%, #1d4e9e 74% 74.25%, transparent 74.25%)",
+      "bg-art-1": "#f0b323", "bg-art-2": "#d33f2b", "bg-art-3": "#1d4e9e",
       ink: "#111111",
       "ink-2": "rgba(17, 17, 17, 0.72)",
       "ink-3": "rgba(17, 17, 17, 0.5)",
@@ -1117,8 +1120,8 @@ export const THEME_DEFS: ThemeDef[] = [
       cold: "#1d4e9e",
       good: "#c48a00",
       card: "#ffffff",
-      "card-border": "3px solid #111111",
-      "card-shadow": "7px 7px 0 #111111",
+      "card-border": "1.5px solid #111111",
+      "card-shadow": "none",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -1127,7 +1130,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "softui",
     name: "Soft-UI",
     hint: "Weiche, herausgeprägte Flächen aus einem Guss – ruhig und plastisch",
-    ambient: "none",
     tiles: true,
     shared: { ...SHARED,
       "bar-h": "12px",
@@ -1172,17 +1174,16 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "boho",
     name: "Boho",
     hint: "Terrakotta, Sand und Salbei, weiche Bögen und eine elegante Serifenschrift",
-    ambient: "none",
     tiles: true,
     // Playfair hat Mediävalziffern – kleine Texte (Uhrzeiten, Datum) behalten die gleich hohen Ziffern der Textschrift
-    shared: { ...SHARED,
+    shared: { ...SHARED, "sym-radius": "27px 27px 8px 8px",
       "bar-h": "12px",
       "bar-radius": "6px",
       "curve-w": "4.5", display: fontStack("playfair"), sans: fontStack("jakarta"), "clock-weight": "500", "clock-track": "-0.01em", "card-radius": "28px", "label-case": "none", "label-track": "0.02em", "label-weight": "600", "label-color": "var(--af-accent-text)" },
     dark: {
       ...DARK,
-      bg: "#2a201b",
-      "bg-art": "radial-gradient(circle at 90% 104%, transparent 0 11%, color-mix(in srgb, var(--af-accent) 60%, transparent) 11% 13%, transparent 13% 15.5%, color-mix(in srgb, var(--af-accent) 38%, transparent) 15.5% 17.5%, transparent 17.5% 20%, color-mix(in srgb, var(--af-accent) 20%, transparent) 20% 22%, transparent 22%), " + "radial-gradient(60% 80% at 100% 100%, rgba(224, 154, 116, 0.18) 0 40%, transparent 40.5%), radial-gradient(40% 55% at 100% 100%, rgba(214, 170, 90, 0.16) 0 60%, transparent 60.5%), " +
+      bg: "#36201a",
+      "bg-art": "radial-gradient(circle at 90% 104%, transparent 0 11%, color-mix(in srgb, var(--af-accent) 80%, transparent) 11.06% 11.24%, transparent 11.3% 13.8%, color-mix(in srgb, var(--af-accent) 60%, transparent) 13.86% 14.04%, transparent 14.1% 16.6%, color-mix(in srgb, var(--af-accent) 42%, transparent) 16.66% 16.84%, transparent 16.9% 19.4%, color-mix(in srgb, var(--af-accent) 26%, transparent) 19.46% 19.64%, transparent 19.7%), " + "radial-gradient(60% 80% at 100% 100%, rgba(224, 154, 116, 0.18) 0 40%, transparent 40.5%), radial-gradient(40% 55% at 100% 100%, rgba(214, 170, 90, 0.16) 0 60%, transparent 60.5%), " +
         "radial-gradient(30% 30% at 6% 10%, rgba(140, 160, 100, 0.14) 0 50%, transparent 51%)",
       ink: "#f3e6d6",
       "ink-2": "rgba(243, 230, 214, 0.72)",
@@ -1194,14 +1195,14 @@ export const THEME_DEFS: ThemeDef[] = [
       cold: "#9fbcbc",
       good: "#a9b77a",
       alert: "#e07a5f",
-      card: "#36291f",
+      card: "#452a21",
       "card-border": "0 solid transparent",
       "card-shadow": "0 10px 26px rgba(0, 0, 0, 0.25)",
     },
     light: {
       ...LIGHT,
-      bg: "#f3e7d7",
-      "bg-art": "radial-gradient(circle at 90% 104%, transparent 0 11%, color-mix(in srgb, var(--af-accent) 60%, transparent) 11% 13%, transparent 13% 15.5%, color-mix(in srgb, var(--af-accent) 38%, transparent) 15.5% 17.5%, transparent 17.5% 20%, color-mix(in srgb, var(--af-accent) 20%, transparent) 20% 22%, transparent 22%), " + "radial-gradient(60% 80% at 100% 100%, rgba(192, 108, 70, 0.22) 0 40%, transparent 40.5%), radial-gradient(40% 55% at 100% 100%, rgba(224, 169, 86, 0.25) 0 60%, transparent 60.5%), " +
+      bg: "#f4dcc6",
+      "bg-art": "radial-gradient(circle at 90% 104%, transparent 0 11%, color-mix(in srgb, var(--af-accent) 80%, transparent) 11.06% 11.24%, transparent 11.3% 13.8%, color-mix(in srgb, var(--af-accent) 60%, transparent) 13.86% 14.04%, transparent 14.1% 16.6%, color-mix(in srgb, var(--af-accent) 42%, transparent) 16.66% 16.84%, transparent 16.9% 19.4%, color-mix(in srgb, var(--af-accent) 26%, transparent) 19.46% 19.64%, transparent 19.7%), " + "radial-gradient(60% 80% at 100% 100%, rgba(192, 108, 70, 0.22) 0 40%, transparent 40.5%), radial-gradient(40% 55% at 100% 100%, rgba(224, 169, 86, 0.25) 0 60%, transparent 60.5%), " +
         "radial-gradient(30% 30% at 6% 10%, rgba(138, 154, 91, 0.2) 0 50%, transparent 51%)",
       ink: "#3d2b22",
       "ink-2": "rgba(61, 43, 34, 0.72)",
@@ -1222,7 +1223,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "landhaus",
     name: "Landhaus",
     hint: "Leinen, Salbeigrün und Creme, klassische Serifen – gemütlich wie ein Bauernhaus",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -1234,12 +1234,13 @@ export const THEME_DEFS: ThemeDef[] = [
       "curve-area": "0",
       // wie ein Emailleschild: Fläche mit doppelter Linie
       "plate": "var(--af-card)",
-      "plate-border": "2px solid color-mix(in srgb, var(--af-accent) 55%, transparent)",
+      "plate-border": "1px solid color-mix(in srgb, var(--af-accent) 55%, transparent)",
       "plate-shadow": "inset 0 0 0 8px var(--af-bg), inset 0 0 0 9px color-mix(in srgb, var(--af-accent) 55%, transparent)",
       "plate-top": "60px",
       "plate-pad": "44px 88px 52px",
       "plate-pad-tall": "44px 32px 52px",
       display: fontStack("newsreader"),
+      "num-drop": "0.12em",
       sans: fontStack("manrope"),
       "clock-weight": "400",
       "clock-track": "-0.01em",
@@ -1290,7 +1291,6 @@ export const THEME_DEFS: ThemeDef[] = [
     air: 1.35,
     name: "Galerie",
     hint: "Wie ein Ausstellungsraum: Spots von der Decke, Fotos im Passepartout, still und ohne Zoom – kleine Schilder statt Kacheln",
-    ambient: "none",
     shared: {
       ...SHARED, "text-adjust": "0.58",
       "bar-h": "3px",
@@ -1311,7 +1311,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     dark: {
       ...DARK,
-      bg: "#1b1b1a",
+      bg: "#2a1f2d",
       "bg-art":
         "radial-gradient(26% 62% at 24% -12%, rgba(255, 236, 205, 0.17), transparent 72%), radial-gradient(26% 62% at 76% -12%, rgba(255, 236, 205, 0.17), transparent 72%), " +
         "linear-gradient(180deg, transparent 96%, rgba(0, 0, 0, 0.42) 96%)",
@@ -1327,7 +1327,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     light: {
       ...LIGHT,
-      bg: "#eceae5",
+      bg: "#f4f4f3",
       "bg-art":
         "radial-gradient(26% 62% at 24% -12%, rgba(255, 255, 255, 0.95), transparent 72%), radial-gradient(26% 62% at 76% -12%, rgba(255, 255, 255, 0.95), transparent 72%), " +
         "linear-gradient(180deg, transparent 96%, rgba(40, 35, 25, 0.08) 96%)",
@@ -1346,11 +1346,11 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "papier",
     name: "Papier",
     hint: "Schwarz auf Papier: Papierton mit feiner Struktur, schwarze Linien, Serifenschrift – wie gedruckt",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
       display: fontStack("newsreader"),
+      "num-drop": "0.12em",
       sans: fontStack("inter"),
       "clock-weight": "400",
       "clock-track": "-0.02em",
@@ -1360,7 +1360,7 @@ export const THEME_DEFS: ThemeDef[] = [
       "photo-motion": "none", "bar-h": "3px", "bar-radius": "0", "bar-fill": "var(--af-ink)", "curve-w": "1.5", "curve-area": "0", },
     dark: {
       ...DARK,
-      bg: "#12100d",
+      bg: "#1c1712",
       "bg-art": "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22220%22 height=%22220%22%3E%3Cfilter id=%22p%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.8%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3CfeColorMatrix values=%220 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0.07 0 0 0 0%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23p)%22/%3E%3C/svg%3E')",
       ink: "#efe8d8",
       "ink-2": "rgba(239, 232, 216, 0.82)",
@@ -1381,7 +1381,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     light: {
       ...LIGHT,
-      bg: "#f4eee1",
+      bg: "#e9e5da",
       "bg-art": "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22220%22 height=%22220%22%3E%3Cfilter id=%22p%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.8%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3CfeColorMatrix values=%220 0 0 0 0.35 0 0 0 0 0.29 0 0 0 0 0.2 0.16 0 0 0 0%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23p)%22/%3E%3C/svg%3E')",
       ink: "#231c13",
       "ink-2": "rgba(35, 28, 19, 0.78)",
@@ -1406,7 +1406,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "analog",
     name: "Analog",
     hint: "Wie gedruckt: feines Papierkorn, Serifen-Ziffern, Zinnober als Druckfarbe, feine Linien statt Schatten",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -1426,7 +1425,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     dark: {
       ...DARK,
-      bg: "#1b1c1e",
+      bg: "#16242f",
       // Papierkorn wie bei „Papier“, nur leiser – ein Bild, nicht animiert
       "bg-art": "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22220%22 height=%22220%22%3E%3Cfilter id=%22p%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.85%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3CfeColorMatrix values=%220 0 0 0 1 0 0 0 0 0.95 0 0 0 0 0.88 0.045 0 0 0 0%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23p)%22/%3E%3C/svg%3E')",
       ink: "#ece5d8",
@@ -1447,9 +1446,9 @@ export const THEME_DEFS: ThemeDef[] = [
       // Fallblatt (Uhr mit style: flap): Graphit-Blätter, eine Spur heller als der Grund
       "flap-bg": "linear-gradient(180deg, #2c2d30 0%, #27282b 50%, #212225 50%, #292a2d 100%)",
       "flap-ink": "#ece5d8",
-      panel: "rgba(30, 31, 33, 0.97)",
-      chip: "rgba(27, 28, 30, 0.8)",
-      veil: "rgba(27, 28, 30, 0.55)",
+      panel: "rgba(27, 42, 54, 0.97)",
+      chip: "rgba(22, 36, 47, 0.8)",
+      veil: "rgba(22, 36, 47, 0.55)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -1487,7 +1486,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "eink",
     name: "E-Ink",
     hint: "Für E-Ink-Displays: ohne Bewegung und Übergänge, kräftige Schrift, Schwarz-Weiß mit wenigen Graustufen, Fotos in Graustufen",
-    ambient: "none",
     tiles: true,
     still: true,
     shared: {
@@ -1506,6 +1504,7 @@ export const THEME_DEFS: ThemeDef[] = [
       "bin-filter": "grayscale(1)",
       still: "1", "bar-h": "8px", "bar-radius": "0", "bar-fill": "var(--af-ink)", "curve-w": "3.5", "curve-area": "0", },
     light: {
+      pendant: "#a8a8a8",
       ...LIGHT,
       bg: "#ffffff",
       "bg-art": "none",
@@ -1562,7 +1561,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "artdeco",
     name: "Art déco",
     hint: "Gold auf Schwarz, Strahlen und doppelte Rahmen – Glanz der Zwanziger",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED, "text-adjust": "0.52",
@@ -1585,13 +1583,14 @@ export const THEME_DEFS: ThemeDef[] = [
       "clock-track": "0.03em",
       "card-radius": "0px",
       "label-weight": "500",
+      hour: "0.89",
       "label-track": "0.32em",
       "label-color": "var(--af-accent-text)",
     },
     dark: {
       ...DARK,
-      bg: "#0d0c0a",
-      "bg-art": "radial-gradient(circle at 50% 0%, transparent 0 12.4%, var(--af-accent) 12.5% 12.65%, transparent 12.75% 13.2%, var(--af-bg) 13.3%), repeating-conic-gradient(from 90deg at 50% 0%, color-mix(in srgb, var(--af-accent) 45%, transparent) 0 0.6deg, transparent 0.6deg 6deg)",
+      bg: "#0a1322",
+      "bg-art": "radial-gradient(circle at 50% 0%, transparent 0 9.7%, var(--af-accent) 9.76% 9.86%, transparent 9.92% 10.3%, var(--af-bg) 10.4%), repeating-conic-gradient(from 90deg at 50% 0%, color-mix(in srgb, var(--af-accent) 45%, transparent) 0 0.6deg, transparent 0.6deg 6deg)",
       ink: "#efe6d2",
       "ink-2": "rgba(239, 230, 210, 0.72)",
       "ink-3": "rgba(239, 230, 210, 0.48)",
@@ -1600,17 +1599,17 @@ export const THEME_DEFS: ThemeDef[] = [
       accent: "#c9a45c",
       "accent-soft": "rgba(201, 164, 92, 0.14)",
       good: "#b8c98f",
-      card: "rgba(13, 12, 10, 0.72)",
+      card: "rgba(10, 19, 34, 0.78)",
       "card-border": "1px solid rgba(201, 164, 92, 0.6)",
-      "card-shadow": "inset 0 0 0 5px #0d0c0a, inset 0 0 0 6px rgba(201, 164, 92, 0.35)",
+      "card-shadow": "inset 0 0 0 5px #0a1322, inset 0 0 0 6px rgba(201, 164, 92, 0.35)",
       glow: "0 0 22px rgba(201, 164, 92, 0.25)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
     light: {
       ...LIGHT,
-      bg: "#f1eadb",
-      "bg-art": "radial-gradient(circle at 50% 0%, transparent 0 12.4%, var(--af-accent) 12.5% 12.65%, transparent 12.75% 13.2%, var(--af-bg) 13.3%), repeating-conic-gradient(from 90deg at 50% 0%, color-mix(in srgb, var(--af-accent) 45%, transparent) 0 0.6deg, transparent 0.6deg 6deg)",
+      bg: "#f3e4dc",
+      "bg-art": "radial-gradient(circle at 50% 0%, transparent 0 9.7%, var(--af-accent) 9.76% 9.86%, transparent 9.92% 10.3%, var(--af-bg) 10.4%), repeating-conic-gradient(from 90deg at 50% 0%, color-mix(in srgb, var(--af-accent) 45%, transparent) 0 0.6deg, transparent 0.6deg 6deg)",
       ink: "#1a1712",
       "ink-2": "rgba(26, 23, 18, 0.72)",
       "ink-3": "rgba(26, 23, 18, 0.5)",
@@ -1619,9 +1618,9 @@ export const THEME_DEFS: ThemeDef[] = [
       accent: "#9c7a34",
       "accent-soft": "rgba(156, 122, 52, 0.12)",
       good: "#5f7a3a",
-      card: "rgba(250, 246, 236, 0.8)",
+      card: "rgba(252, 243, 238, 0.8)",
       "card-border": "1px solid rgba(156, 122, 52, 0.7)",
-      "card-shadow": "inset 0 0 0 5px #f1eadb, inset 0 0 0 6px rgba(156, 122, 52, 0.4)",
+      "card-shadow": "inset 0 0 0 5px #f3e4dc, inset 0 0 0 6px rgba(156, 122, 52, 0.4)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -1630,15 +1629,15 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "terminal",
     name: "Terminal",
     hint: "Grüne Monitorschrift mit feinen Zeilen – wie ein Rechner aus den Achtzigern",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
       display: MONO,
       sans: MONO,
       // Monospace läuft breiter: Spalte für Uhrzeiten („ganztags“) breiter
-      "time-col": "calc(104px * var(--af-fs, 1))",
+      "time-col": "calc(108px * var(--af-fs, 1))",
       wide: "0.72",
+      hour: "0.89",
       "clock-weight": "500",
       "clock-track": "0",
       "card-radius": "0px",
@@ -1687,7 +1686,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "verspielt",
     name: "Verspielt",
     hint: "Runde Formen, fröhliche Farben, dicke Schrift – fürs Kinderzimmer und die Familienküche",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -1699,7 +1697,7 @@ export const THEME_DEFS: ThemeDef[] = [
       "label-case": "none",
       "label-track": "0",
       "label-weight": "800",
-      "label-color": "var(--af-accent-text)", "bar-h": "14px", "bar-radius": "7px", "curve-w": "5", },
+      "label-color": "var(--af-accent-text)", "bar-h": "8px", "bar-radius": "4px", "curve-w": "3", },
     dark: {
       ...DARK,
       bg: "#1d1a33",
@@ -1716,7 +1714,7 @@ export const THEME_DEFS: ThemeDef[] = [
       alert: "#ff7a8a",
       card: "rgba(255, 255, 255, 0.08)",
       "card-border": "0 solid transparent",
-      "card-shadow": "0 10px 0 rgba(0, 0, 0, 0.22)",
+      "card-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 20px 44px -18px rgba(8, 4, 30, 0.6)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -1737,7 +1735,7 @@ export const THEME_DEFS: ThemeDef[] = [
       alert: "#e1292f",
       card: "#ffffff",
       "card-border": "0 solid transparent",
-      "card-shadow": "0 10px 0 rgba(58, 47, 74, 0.08)",
+      "card-shadow": "0 20px 44px -18px rgba(90, 60, 110, 0.26)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -1747,10 +1745,9 @@ export const THEME_DEFS: ThemeDef[] = [
     air: 0.75,
     name: "Leitsystem",
     hint: "Wie Wegweiser am Flughafen: Gelb auf Anthrazit, große klare Schrift – auch aus der Ferne lesbar",
-    ambient: "none",
     tiles: true,
     shared: {
-      ...SHARED,
+      ...SHARED, fill: "#ffc400", "fill-ink": "#141414",
       "face": "#ffc400",
       "face-shadow": "none",
       "face-ink": "#141414",
@@ -1812,7 +1809,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "swiss",
     name: "Swiss Grid",
     hint: "Schweizer Typografie: strenges Raster, riesige Zahlen, Schwarz-Weiß mit Signalrot",
-    ambient: "none",
     shared: {
       ...SHARED,
       ...RULED,
@@ -1864,7 +1860,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "rams",
     name: "Rams",
     hint: "Wie Geräte von Dieter Rams: warmes Grau, ein orangener Akzent, Lautsprecher-Raster – ruhig und funktional",
-    ambient: "none",
     tiles: true,
     shared: {
       ...SHARED,
@@ -1926,7 +1921,6 @@ export const THEME_DEFS: ThemeDef[] = [
     air: 1.5,
     name: "Lobby",
     hint: "Wie die Rezeption eines guten Hotels: Flaschengrün, doppelter Messingrahmen, viel Luft, feine Serifen – nur das Nötigste",
-    ambient: "none",
     shared: {
       ...SHARED, "text-adjust": "0.58",
       "bar-h": "3px",
@@ -1945,8 +1939,8 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     dark: {
       ...DARK,
-      bg: "#0c1611",
-      "bg-art": "linear-gradient(180deg, transparent 2%, color-mix(in srgb, var(--af-accent) 70%, transparent) 2% 2.2%, transparent 2.2% 2.9%, color-mix(in srgb, var(--af-accent) 40%, transparent) 2.9% 3.05%, transparent 3.05% 96.95%, color-mix(in srgb, var(--af-accent) 40%, transparent) 96.95% 97.1%, transparent 97.1% 97.8%, color-mix(in srgb, var(--af-accent) 70%, transparent) 97.8% 98%, transparent 98%), linear-gradient(90deg, transparent 16px, color-mix(in srgb, var(--af-accent) 70%, transparent) 16px 17px, transparent 17px 23px, color-mix(in srgb, var(--af-accent) 40%, transparent) 23px 24px, transparent 24px calc(100% - 24px), color-mix(in srgb, var(--af-accent) 40%, transparent) calc(100% - 24px) calc(100% - 23px), transparent calc(100% - 23px) calc(100% - 17px), color-mix(in srgb, var(--af-accent) 70%, transparent) calc(100% - 17px) calc(100% - 16px), transparent calc(100% - 16px)), " + "radial-gradient(120% 90% at 50% 0%, rgba(195, 164, 107, 0.1), transparent 70%), linear-gradient(180deg, #0f1c15, #0a120e)",
+      bg: "#0d231a",
+      "bg-art": "linear-gradient(180deg, transparent 2%, color-mix(in srgb, var(--af-accent) 70%, transparent) 2% 2.2%, transparent 2.2% 2.9%, color-mix(in srgb, var(--af-accent) 40%, transparent) 2.9% 3.05%, transparent 3.05% 96.95%, color-mix(in srgb, var(--af-accent) 40%, transparent) 96.95% 97.1%, transparent 97.1% 97.8%, color-mix(in srgb, var(--af-accent) 70%, transparent) 97.8% 98%, transparent 98%), linear-gradient(90deg, transparent 16px, color-mix(in srgb, var(--af-accent) 70%, transparent) 16px 17px, transparent 17px 23px, color-mix(in srgb, var(--af-accent) 40%, transparent) 23px 24px, transparent 24px calc(100% - 24px), color-mix(in srgb, var(--af-accent) 40%, transparent) calc(100% - 24px) calc(100% - 23px), transparent calc(100% - 23px) calc(100% - 17px), color-mix(in srgb, var(--af-accent) 70%, transparent) calc(100% - 17px) calc(100% - 16px), transparent calc(100% - 16px)), " + "radial-gradient(120% 90% at 50% 0%, rgba(195, 164, 107, 0.1), transparent 70%), linear-gradient(180deg, #112b20, #0b1d15)",
       ink: "#efe6d6",
       "ink-2": "rgba(239, 230, 214, 0.68)",
       "ink-3": "rgba(239, 230, 214, 0.44)",
@@ -1963,7 +1957,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     light: {
       ...LIGHT,
-      bg: "#f5f0e8",
+      bg: "#e5ece4",
       "bg-art": "linear-gradient(180deg, transparent 2%, color-mix(in srgb, var(--af-accent) 70%, transparent) 2% 2.2%, transparent 2.2% 2.9%, color-mix(in srgb, var(--af-accent) 40%, transparent) 2.9% 3.05%, transparent 3.05% 96.95%, color-mix(in srgb, var(--af-accent) 40%, transparent) 96.95% 97.1%, transparent 97.1% 97.8%, color-mix(in srgb, var(--af-accent) 70%, transparent) 97.8% 98%, transparent 98%), linear-gradient(90deg, transparent 16px, color-mix(in srgb, var(--af-accent) 70%, transparent) 16px 17px, transparent 17px 23px, color-mix(in srgb, var(--af-accent) 40%, transparent) 23px 24px, transparent 24px calc(100% - 24px), color-mix(in srgb, var(--af-accent) 40%, transparent) calc(100% - 24px) calc(100% - 23px), transparent calc(100% - 23px) calc(100% - 17px), color-mix(in srgb, var(--af-accent) 70%, transparent) calc(100% - 17px) calc(100% - 16px), transparent calc(100% - 16px)), " + "radial-gradient(120% 90% at 50% 0%, rgba(140, 109, 58, 0.07), transparent 70%)",
       ink: "#1c3326",
       "ink-2": "rgba(28, 51, 38, 0.7)",
@@ -1983,11 +1977,10 @@ export const THEME_DEFS: ThemeDef[] = [
   {
     id: "bilderbuch",
     name: "Bilderbuch",
-    hint: "Wie ein Kinderbuch: Hügel mit Sonne oder Mond und Sternen, Karten wie ausgeschnitten mit dicker Kontur",
-    ambient: "none",
+    hint: "Wie ein Kinderbuch: Hügel mit Sonne oder Mond und Sternen, weiche Karten mit feinem Rand",
     tiles: true,
     shared: {
-      ...SHARED, "display-axes": '"opsz" 20, "SOFT" 100, "WONK" 0',
+      ...SHARED, "sym-radius": "56% 44% 48% 52% / 50% 56% 44% 50%", "display-axes": '"opsz" 20, "SOFT" 100, "WONK" 0',
       display: fontStack("fraunces"),
       sans: fontStack("nunito"),
       "clock-weight": "800",
@@ -1996,16 +1989,13 @@ export const THEME_DEFS: ThemeDef[] = [
       "label-case": "none",
       "label-track": "0",
       "label-weight": "800",
-      "label-color": "var(--af-accent-text)", "bar-h": "14px", "bar-radius": "7px", "curve-w": "5", },
+      "label-color": "var(--af-accent-text)", "bar-h": "8px", "bar-radius": "4px", "curve-w": "3", },
     dark: {
       ...DARK,
       bg: "#1c2552",
       // Nacht: Mond, ein paar Sterne, dunkle Hügel
-      "bg-art":
-        "radial-gradient(circle at 62% 8%, #fff3c4 0 3.2%, transparent 3.5%), " +
-        "radial-gradient(circle at 20% 7%, #fff3c4 0 0.35%, transparent 0.5%), radial-gradient(circle at 46% 4%, #fff3c4 0 0.3%, transparent 0.45%), " +
-        "radial-gradient(circle at 34% 9%, #fff3c4 0 0.3%, transparent 0.45%), radial-gradient(circle at 7% 3.5%, #fff3c4 0 0.25%, transparent 0.4%), " +
-        "radial-gradient(ellipse 62% 15% at 18% 109%, #24603f 0 99%, transparent 100%), radial-gradient(ellipse 60% 38% at 92% 112%, #1d4f34 0 99%, transparent 100%)",
+      "bg-art": `radial-gradient(circle at 62% 8%, #fff3c4 0 3.2%, transparent 3.5%), ${BOOK_DARK}`,
+      "bg-art-1": "#fff3c4", "bg-art-2": "#24603f", "bg-art-3": "#1d4f34", "bg-art-4": "#fff3c4",
       ink: "#fff6e0",
       "ink-2": "rgba(255, 246, 224, 0.8)",
       "ink-3": "rgba(255, 246, 224, 0.56)",
@@ -2017,8 +2007,8 @@ export const THEME_DEFS: ThemeDef[] = [
       good: "#7fdc8f",
       alert: "#ff8a6b",
       card: "#2b3670",
-      "card-border": "3px solid #fff6e0",
-      "card-shadow": "6px 6px 0 rgba(0, 0, 0, 0.4)",
+      "card-border": "1.5px solid rgba(255, 246, 224, 0.5)",
+      "card-shadow": "0 18px 40px -14px rgba(5, 8, 30, 0.6)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -2026,10 +2016,8 @@ export const THEME_DEFS: ThemeDef[] = [
       ...LIGHT,
       bg: "#bfe4f2",
       // Tag: Sonne, Wolke, grüne Hügel
-      "bg-art":
-        "radial-gradient(circle at 62% 8%, #ffd24a 0 3.6%, transparent 3.9%), " +
-        "radial-gradient(ellipse 9% 4.5% at 16% 15%, #ffffff 0 99%, transparent 100%), radial-gradient(ellipse 6% 4% at 21% 12%, #ffffff 0 99%, transparent 100%), " +
-        "radial-gradient(ellipse 62% 15% at 18% 109%, #9fd38a 0 99%, transparent 100%), radial-gradient(ellipse 60% 38% at 92% 112%, #7cc46e 0 99%, transparent 100%)",
+      "bg-art": `radial-gradient(circle at 62% 8%, #ffd24a 0 3.6%, transparent 3.9%), ${BOOK_LIGHT}`,
+      "bg-art-1": "#ffd24a", "bg-art-2": "#9fd38a", "bg-art-3": "#7cc46e", "bg-art-4": "#ffffff",
       ink: "#2b2340",
       "ink-2": "rgba(43, 35, 64, 0.76)",
       "ink-3": "rgba(43, 35, 64, 0.54)",
@@ -2041,8 +2029,8 @@ export const THEME_DEFS: ThemeDef[] = [
       good: "#2f9a4e",
       alert: "#d72f2f",
       card: "#fffaf0",
-      "card-border": "3px solid #2b2340",
-      "card-shadow": "6px 6px 0 #2b2340",
+      "card-border": "1.5px solid rgba(43, 35, 64, 0.55)",
+      "card-shadow": "0 18px 36px -16px rgba(43, 35, 64, 0.4)",
       colon: "var(--af-accent)",
       "colon-opacity": "1",
     },
@@ -2051,7 +2039,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "saisonal",
     name: "Jahreszeiten",
     hint: "Wechselt von selbst: Frühling, Sommer, Herbst, Winter – und zu Weihnachten, Silvester, Valentinstag, Ostern und Halloween",
-    ambient: "none",
     // Die Farben kommen zur Laufzeit aus der passenden Jahreszeit (seasonTheme); diese hier nur als Rückfall
     shared: { ...SHARED, ...SEASON_FONT },
     dark: { ...DARK },
@@ -2063,7 +2050,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "hemma",
     name: "Hemma Glas",
     hint: "Passt zu Hemma: rauchige Milchglas-Kacheln über Fotos, Inter, Türkis als Akzent – folgt den Farben deines Hemma-Themes",
-    ambient: "none",
     tiles: true,
     shared: { ...HEMMA_SHARED },
     dark: {
@@ -2105,7 +2091,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "hemma_schlicht",
     name: "Hemma Schlicht",
     hint: "Passt zu Hemma: ruhige, flache Farbfläche ohne Glas, nachts dunkler – folgt den Farben deines Hemma-Themes",
-    ambient: "none",
     tiles: true,
     shared: { ...HEMMA_SHARED },
     dark: {
@@ -2146,10 +2131,9 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "roehre",
     name: "Röhre",
     hint: "Ziffern, die glimmen wie Nixie-Röhren (dunkel, Orange) oder ein HiFi-Display (hell, Türkis) – hinter Rauchglas mit feinem Gitter",
-    ambient: "none",
     tiles: true,
     shared: {
-      ...SHARED,
+      ...SHARED, "sym-radius": "20px 20px 5px 5px",
       "face": "linear-gradient(100deg, transparent 12%, rgba(255, 255, 255, 0.1) 16% 19%, transparent 25%), radial-gradient(70% 60% at 50% 55%, color-mix(in srgb, var(--af-accent) 20%, transparent), transparent)",
       "face-pad": "0.2em 0.14em 0.1em",
       "face-radius": "0.3em 0.3em 0.06em 0.06em",
@@ -2227,10 +2211,11 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "japandi",
     name: "Japandi",
     hint: "Washi-Papier, Tusche und Eiche, ein leiser Ensō-Kreis – sehr viel Luft, dünne Ziffern, fast keine Rahmen",
-    ambient: "none",
     air: 1.3,
     shared: {
       ...SHARED,
+      // Bedienblatt: Symbole im Ensō statt auf einer Fläche
+      "sym-ring": ENSO, "sym-fill": "none", "sym-ink": "var(--af-accent-text)",
       display: fontStack("manrope"),
       sans: fontStack("manrope"),
       "clock-weight": "200",
@@ -2248,7 +2233,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     dark: {
       ...DARK,
-      bg: "#1b1a18",
+      bg: "#28231d",
       // Ensō: ein offener Tuschekreis, sehr leise, dazu feine Papierfasern
       "bg-art":
         "repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 9px)",
@@ -2271,7 +2256,7 @@ export const THEME_DEFS: ThemeDef[] = [
     },
     light: {
       ...LIGHT,
-      bg: "#efeae1",
+      bg: "#e3ddd0",
       "bg-art":
         "repeating-linear-gradient(97deg, rgba(120, 100, 70, 0.025) 0 1px, transparent 1px 9px)",
       ink: "#2b2824",
@@ -2298,7 +2283,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "liquid",
     name: "Liquid Glass",
     hint: "Klare Glaslinsen über leuchtenden Farben: Lichtkante wandert mit der Sonne, Glanz an den Rändern, große runde Ecken",
-    ambient: "flow",
     tiles: true,
     shared: {
       ...SHARED,
@@ -2335,8 +2319,8 @@ export const THEME_DEFS: ThemeDef[] = [
       good: "#6ee7a0",
       alert: "#ff8a6a",
       card: "rgba(255, 255, 255, 0.07)",
-      "card-border": "1px solid rgba(255, 255, 255, 0.3)",
-      "card-filter": "blur(14px) saturate(2) brightness(1.08)",
+      "card-border": "1px solid rgba(255, 255, 255, 0.16)",
+      "card-filter": "blur(26px) saturate(1.15)",
       "card-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.12), 0 18px 50px rgba(0, 0, 30, 0.3)",
       colon: "inherit",
       "colon-opacity": "0.6",
@@ -2363,7 +2347,7 @@ export const THEME_DEFS: ThemeDef[] = [
       alert: "#bf4227",
       card: "rgba(255, 255, 255, 0.26)",
       "card-border": "1px solid rgba(255, 255, 255, 0.9)",
-      "card-filter": "blur(14px) saturate(1.9) brightness(1.04)",
+      "card-filter": "blur(26px) saturate(1.3)",
       "card-shadow": "inset 0 1px 0 rgba(255, 255, 255, 1), 0 16px 44px rgba(40, 50, 110, 0.16)",
       colon: "inherit",
       "colon-opacity": "0.55",
@@ -2378,7 +2362,6 @@ export const THEME_DEFS: ThemeDef[] = [
     id: "nachtwache",
     name: "Nachtwache",
     hint: "Fürs Schlafzimmer: gedämpftes Rot auf reinem Schwarz, keine Flächen, kein Glanz – immer dunkel, auch bei „hell“",
-    ambient: "none",
     shared: {
       ...SHARED,
       ...RULED,
@@ -2393,17 +2376,233 @@ export const THEME_DEFS: ThemeDef[] = [
       "curve-area": "0",
       // Tonnen haben eigene Farben – nachts zählt nur Rot
       sun: "var(--af-accent)",
-      "bin-filter": "grayscale(1) sepia(1) hue-rotate(-45deg) saturate(5) brightness(0.55)",
+      // erst dunkel, dann färben: helle Flächen liefen sonst über und kippten ins Grüne
+      "bin-filter": "grayscale(1) brightness(0.5) sepia(1) hue-rotate(-45deg) saturate(5)",
     },
     dark: { ...NIGHTWATCH },
     light: { ...NIGHTWATCH },
   },
   // Farben, Schrift und Ecken zur Laufzeit aus einem HA-Theme (haThemeLook) – das hier ist nur der Rückfall
   {
+    id: "farbfeld",
+    name: "Farbfeld",
+    hint: "Satte Farbflächen von Kante zu Kante, ohne Karten, Linien und Lücken – die Farbe selbst sagt, wie warm es ist",
+    tiles: true,
+    // Kacheln reichen bis an den Rand und aneinander
+    air: 0,
+    shared: {
+      ...SHARED,
+      display: fontStack("jakarta"),
+      "clock-weight": "500",
+      "clock-track": "-0.05em",
+      "loose-pad": "22px 32px 0",
+      "loose-bleed": "-22px -32px 0",
+      "far-inset": "0 0 var(--af-dock, 0px)",
+      "card-pad": "32px",
+      "card-radius": "0px",
+      "card-border": "0 solid transparent",
+      "card-shadow": "none",
+      "card-filter": "none",
+      "label-case": "none",
+      "label-track": "0",
+      "label-weight": "600",
+      "label-color": "var(--af-ink-2)",
+      "bar-h": "14px",
+      "bar-radius": "0",
+      "bar-fill": "var(--af-accent)",
+      "curve-w": "4",
+      "sym-radius": "0px",
+    },
+    dark: {
+      ...DARK,
+      bg: "#231726",
+      ink: "#fff1de",
+      "ink-2": "rgba(255, 241, 222, 0.86)",
+      "ink-3": "rgba(255, 241, 222, 0.72)",
+      line: "rgba(255, 241, 222, 0.2)",
+      surface: "rgba(255, 241, 222, 0.08)",
+      accent: "#ffc65c",
+      "accent-soft": "rgba(255, 198, 92, 0.18)",
+      cold: "#a9d8e8",
+      good: "#b9dc9a",
+      alert: "#ffad93",
+      card: "#3d1f3a",
+      "field-1": "#3b1c3d", "field-2": "#0f4552", "field-3": "#7a2947", "field-4": "#28336f", "field-5": "#833c19",
+      // kalt bis heiß einmal um den Farbkreis, ohne das schlammige Olivgrün zwischen Grün und Gelb
+      "heat-0": "#0c5560", "heat-1": "#1a4780", "heat-2": "#46378a", "heat-3": "#7a2c6c", "heat-4": "#902a3b", "heat-5": "#873a12",
+      "heat-ink": "#fff1de",
+      panel: "rgba(61, 31, 58, 0.98)",
+      chip: "rgba(35, 23, 38, 0.8)",
+      veil: "rgba(20, 12, 22, 0.55)",
+      colon: "var(--af-accent)",
+      "colon-opacity": "1",
+    },
+    light: {
+      ...LIGHT,
+      bg: "#fbefe0",
+      ink: "#2b1524",
+      "ink-2": "rgba(43, 21, 36, 0.84)",
+      "ink-3": "rgba(43, 21, 36, 0.7)",
+      line: "rgba(43, 21, 36, 0.16)",
+      surface: "rgba(255, 255, 255, 0.35)",
+      accent: "#932816",
+      "accent-soft": "rgba(156, 42, 23, 0.14)",
+      cold: "#1d4f78",
+      good: "#2f5d33",
+      alert: "#8f1d1d",
+      card: "#f6c6ae",
+      "field-1": "#f7cfb8", "field-2": "#b3dbd6", "field-3": "#f1bdd2", "field-4": "#bccdf3", "field-5": "#f8d290",
+      "heat-0": "#a5dad6", "heat-1": "#abc8f1", "heat-2": "#c8bcf1", "heat-3": "#efb9da", "heat-4": "#f8afa6", "heat-5": "#f9c286",
+      "heat-ink": "#2b1524",
+      panel: "rgba(252, 234, 220, 0.98)",
+      chip: "rgba(251, 239, 224, 0.86)",
+      shadow: "0 30px 80px rgba(80, 40, 40, 0.16)",
+      veil: "rgba(251, 239, 224, 0.55)",
+      colon: "var(--af-accent)",
+      "colon-opacity": "1",
+    },
+  },
+  {
+    id: "papierschnitt",
+    name: "Papierschnitt",
+    hint: "Bögen aus schwerem Papier, übereinandergelegt und ausgeschnitten – mit echter Tiefe und weichen Schatten",
+    tiles: true,
+    shared: {
+      ...SHARED,
+      display: fontStack("fraunces"),
+      "clock-weight": "500",
+      "clock-track": "-0.01em",
+      "card-radius": "30px",
+      "card-pad": "30px",
+      "card-border": "0 solid transparent",
+      "card-filter": "none",
+      "label-case": "none",
+      "label-track": "0.01em",
+      "label-weight": "600",
+      "label-color": "var(--af-ink-2)",
+      "bar-h": "14px",
+      "bar-radius": "99px",
+      "curve-w": "4",
+      "bg-size": "cover",
+    },
+    dark: {
+      ...DARK,
+      bg: "#123238",
+      "bg-art": PAPER_DARK,
+      ink: "#fdf1e0",
+      "ink-2": "rgba(253, 241, 224, 0.82)",
+      "ink-3": "rgba(253, 241, 224, 0.66)",
+      line: "rgba(253, 241, 224, 0.16)",
+      surface: "rgba(253, 241, 224, 0.07)",
+      accent: "#f3a27a",
+      "accent-soft": "rgba(243, 162, 122, 0.18)",
+      cold: "#9fd6dd",
+      good: "#b5d69b",
+      alert: "#ffa88f",
+      card: "#1a444b",
+      "card-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 2px 3px rgba(0, 0, 0, 0.35), 0 16px 26px -8px rgba(0, 0, 0, 0.6)",
+      "paper-sheet": "#1b4a51", "paper-1": "#1a444b", "paper-2": "#235a60", "paper-3": "#90462d", "paper-hole": "#f3a27a", "paper-depth": "0.42",
+      panel: "rgba(26, 68, 75, 0.98)",
+      chip: "rgba(18, 50, 56, 0.86)",
+      veil: "rgba(6, 22, 26, 0.5)",
+      colon: "var(--af-accent)",
+      "colon-opacity": "1",
+    },
+    light: {
+      ...LIGHT,
+      bg: "#f3ece0",
+      "bg-art": PAPER_LIGHT,
+      ink: "#28303a",
+      "ink-2": "rgba(40, 48, 58, 0.78)",
+      "ink-3": "rgba(40, 48, 58, 0.62)",
+      line: "rgba(40, 48, 58, 0.12)",
+      surface: "rgba(255, 255, 255, 0.6)",
+      accent: "#b5452a",
+      "accent-soft": "rgba(181, 69, 42, 0.12)",
+      cold: "#2d6a78",
+      good: "#4d7a45",
+      alert: "#a92f1d",
+      card: "#fdfaf4",
+      "card-shadow": "inset 0 1px 0 #ffffff, 0 1px 2px rgba(90, 60, 30, 0.2), 0 16px 26px -10px rgba(90, 60, 30, 0.36)",
+      "paper-sheet": "#f8e3cf", "paper-1": "#fdfaf4", "paper-2": "#f8e3cf", "paper-3": "#efb394", "paper-hole": "#d9633f", "paper-depth": "0.2",
+      panel: "rgba(253, 250, 244, 0.98)",
+      chip: "rgba(253, 250, 244, 0.88)",
+      shadow: "0 30px 70px rgba(90, 60, 30, 0.2)",
+      veil: "rgba(243, 236, 224, 0.55)",
+      colon: "var(--af-accent)",
+      "colon-opacity": "1",
+    },
+  },
+  {
+    id: "sternkarte",
+    name: "Sternkarte",
+    hint: "Wie ein gestochenes Kartenblatt: haarfeine Kreise und Teilstriche, Werte als Sterne und Bahnen – Kreise statt Kacheln",
+    air: 1.15,
+    shared: {
+      ...SHARED,
+      ...RULED,
+      display: fontStack("space-grotesk"),
+      "clock-weight": "300",
+      "clock-track": "-0.04em",
+      "card-rule": "0 solid transparent",
+      "card-pad": "10px 0 0",
+      "label-case": "none",
+      "label-track": "0.02em",
+      "label-weight": "500",
+      "label-color": "var(--af-accent-text)",
+      "bar-h": "2px",
+      "bar-radius": "0",
+      "bar-fill": "var(--af-accent)",
+      "curve-w": "1.2",
+      "curve-area": "0",
+      "bg-size": "cover",
+    },
+    dark: {
+      ...DARK,
+      bg: "#0a1438",
+      "bg-art": CHART_DARK,
+      ink: "#f1ead7",
+      "ink-2": "rgba(241, 234, 215, 0.76)",
+      "ink-3": "rgba(241, 234, 215, 0.56)",
+      line: "rgba(241, 234, 215, 0.18)",
+      surface: "rgba(241, 234, 215, 0.05)",
+      accent: "#e2b965",
+      "accent-soft": "rgba(226, 185, 101, 0.14)",
+      cold: "#93bff0",
+      good: "#a9d3b0",
+      alert: "#ff9a80",
+      panel: "rgba(14, 26, 68, 0.97)",
+      chip: "rgba(10, 20, 56, 0.8)",
+      veil: "rgba(4, 9, 28, 0.55)",
+      colon: "var(--af-accent)",
+      "colon-opacity": "1",
+    },
+    light: {
+      ...LIGHT,
+      bg: "#dfe7ea",
+      "bg-art": CHART_LIGHT,
+      ink: "#12265a",
+      "ink-2": "rgba(18, 38, 90, 0.8)",
+      "ink-3": "rgba(18, 38, 90, 0.64)",
+      line: "rgba(18, 38, 90, 0.2)",
+      surface: "rgba(255, 255, 255, 0.4)",
+      accent: "#a0531a",
+      "accent-soft": "rgba(160, 83, 26, 0.12)",
+      cold: "#1f5fae",
+      good: "#2f6b4a",
+      alert: "#b03020",
+      panel: "rgba(236, 242, 244, 0.97)",
+      chip: "rgba(223, 231, 234, 0.86)",
+      shadow: "0 30px 80px rgba(18, 38, 90, 0.16)",
+      veil: "rgba(223, 231, 234, 0.55)",
+      colon: "var(--af-accent)",
+      "colon-opacity": "1",
+    },
+  },
+  {
     id: "ha_theme",
     name: "Wie mein HA-Theme",
     hint: "Übernimmt Farben, Schrift und Ecken eines installierten Home-Assistant-Themes – live, wenn du das Theme änderst",
-    ambient: "none",
     tiles: true,
     shared: { ...SHARED, display: SANS, "clock-weight": "500", "card-radius": "18px", "label-case": "none", "label-track": "0", "label-weight": "600", "label-color": "var(--af-ink-2)" },
     dark: { ...DARK, "card-border": "0 solid transparent", "card-shadow": "none" },
@@ -2462,34 +2661,130 @@ export const haThemeLook = (themes: unknown, name: string | undefined, mode: "li
 export const haThemeName = (theme: string | undefined, chosen: string | undefined, themes: unknown): string | undefined =>
   theme?.startsWith("hemma") ? "Hemma" : theme === "ha_theme" ? chosen || (themes as { theme?: string } | undefined)?.theme : undefined;
 
-/** Fertige Farbpaletten – liegen über dem Stil, eigene Farben gehen vor. „tagesverlauf“ rechnet das Display selbst. */
+/** Fertige Farbpaletten – färben den ganzen Stil, eigene Farben gehen vor */
 export const PALETTES: Record<string, { name: string; dark: ColorSet; light: ColorSet }> = {
+  salbei: {
+    name: "Salbei (Graugrün, Leinen)",
+    dark: { bg: "#1d2620", ink: "#e9ede2", accent: "#a9c49a", card: "#28332b", good: "#9ccf8a", alert: "#e58a78", cold: "#8fbac4" },
+    light: { bg: "#eef0e6", ink: "#2b352c", accent: "#5f7d56", card: "#f8f9f2", good: "#4c7f3f", alert: "#b1432f", cold: "#3f7482" },
+  },
+  leinen: {
+    name: "Leinen (Naturweiß, Umbra)",
+    dark: { bg: "#25211c", ink: "#f0e8db", accent: "#d3b48c", card: "#312c25", good: "#a9c48c", alert: "#e28e76", cold: "#9bb9c2" },
+    light: { bg: "#f3ede2", ink: "#3a3128", accent: "#8f6b43", card: "#fbf7ef", good: "#5f7f45", alert: "#b0472f", cold: "#46707f" },
+  },
+  nebel: {
+    name: "Nebel (Blaugrau)",
+    dark: { bg: "#20262c", ink: "#e6ebef", accent: "#a8bccb", card: "#2b323a", good: "#9dc4a5", alert: "#e08f8a", cold: "#8fb7d9" },
+    light: { bg: "#e9edf0", ink: "#2a343d", accent: "#54708a", card: "#f6f8fa", good: "#4c7f5e", alert: "#b04848", cold: "#3a6f9c" },
+  },
   nordisch: {
     name: "Nordisch (kühl, Fjordblau)",
     dark: { bg: "#2e3440", ink: "#eceff4", accent: "#88c0d0", card: "#3b4252", good: "#a3be8c", alert: "#bf616a", cold: "#81a1c1" },
     light: { bg: "#eceff4", ink: "#2e3440", accent: "#5e81ac", card: "#e5e9f0", good: "#6f8f55", alert: "#bf616a", cold: "#5e81ac" },
   },
-  vampir: {
-    name: "Vampir (Lila, Pink, Grün)",
-    dark: { bg: "#282a36", ink: "#f8f8f2", accent: "#bd93f9", card: "#343746", good: "#50fa7b", alert: "#ff5555", cold: "#8be9fd" },
-    light: { bg: "#f8f8f2", ink: "#282a36", accent: "#7c5cc4", card: "#ffffff", good: "#2e9e4f", alert: "#d73a49", cold: "#2a8fb0" },
+  graphit: {
+    name: "Graphit (nur Grautöne)",
+    dark: { bg: "#1a1b1d", ink: "#f0f1f2", accent: "#d2d5d9", card: "#27292c", good: "#a3c9a8", alert: "#e79a94", cold: "#a6bdd1" },
+    light: { bg: "#ececed", ink: "#222326", accent: "#4a4d52", card: "#f8f8f9", good: "#4c7a54", alert: "#a8403a", cold: "#48697f" },
   },
-  mocha: {
-    name: "Mocha (Pastell)",
-    dark: { bg: "#1e1e2e", ink: "#cdd6f4", accent: "#cba6f7", card: "#313244", good: "#a6e3a1", alert: "#f38ba8", cold: "#89b4fa" },
-    light: { bg: "#eff1f5", ink: "#4c4f69", accent: "#8839ef", card: "#e6e9ef", good: "#40a02b", alert: "#d20f39", cold: "#1e66f5" },
+  terrakotta: {
+    name: "Terrakotta (Ton, Ocker)",
+    dark: { bg: "#2a1a15", ink: "#f7e8dc", accent: "#e58a63", card: "#3a251d", good: "#b5c47c", alert: "#ff8f7d", cold: "#93bcc6" },
+    light: { bg: "#f7e9df", ink: "#42241a", accent: "#b4532f", card: "#fdf5ee", good: "#667f33", alert: "#b3261e", cold: "#39717f" },
+  },
+  honig: {
+    name: "Honig (Bernstein, Tabak)",
+    dark: { bg: "#221a0e", ink: "#f8ecd2", accent: "#f0b13e", card: "#322715", good: "#b3c763", alert: "#ff8a66", cold: "#8fbfc9" },
+    light: { bg: "#fbf0d6", ink: "#3d2d10", accent: "#a06a0c", card: "#fff9ea", good: "#66791f", alert: "#b33a1c", cold: "#2f7080" },
+  },
+  kakao: {
+    name: "Kakao (Espresso, Karamell)",
+    dark: { bg: "#1f1512", ink: "#f1e4da", accent: "#cf9a72", card: "#2e211c", good: "#acc08a", alert: "#ec8a78", cold: "#9ab6c4" },
+    light: { bg: "#f1e6dd", ink: "#3a251c", accent: "#87532f", card: "#fbf4ee", good: "#637c42", alert: "#a93a2a", cold: "#466e80" },
+  },
+  pfirsich: {
+    name: "Pfirsich (Apricot, Creme)",
+    dark: { bg: "#2b1f1c", ink: "#ffeee4", accent: "#ffb694", card: "#3b2c27", good: "#bcd29a", alert: "#ff8c85", cold: "#a4c6d8" },
+    light: { bg: "#fff0e6", ink: "#4a2f25", accent: "#bf5a2e", card: "#fffaf6", good: "#647f3e", alert: "#b8332c", cold: "#427390" },
+  },
+  abendrot: {
+    name: "Abendrot (Koralle, Violett)",
+    dark: { bg: "#2a1730", ink: "#fbe8ec", accent: "#ff9277", card: "#3a2242", good: "#b8d089", alert: "#ff7d8c", cold: "#a7b4f5" },
+    light: { bg: "#fdebe6", ink: "#46203f", accent: "#c24a3e", card: "#fff6f3", good: "#5d7f3a", alert: "#b81f45", cold: "#5a5fb5" },
   },
   retro: {
     name: "Retro (Senf, Rost, Oliv)",
     dark: { bg: "#282828", ink: "#ebdbb2", accent: "#fabd2f", card: "#3c3836", good: "#b8bb26", alert: "#fb4934", cold: "#83a598" },
     light: { bg: "#fbf1c7", ink: "#3c3836", accent: "#b57614", card: "#f2e5bc", good: "#79740e", alert: "#9d0006", cold: "#076678" },
   },
+  ozean: {
+    name: "Ozean (Petrol, Türkis)",
+    dark: { bg: "#07262e", ink: "#e2f4f3", accent: "#4fd0c4", card: "#0e3640", good: "#8bd69a", alert: "#ff8f80", cold: "#7cc4f0" },
+    light: { bg: "#e2f2f1", ink: "#0d3640", accent: "#0c7f7f", card: "#f3fbfa", good: "#2f8052", alert: "#b93a32", cold: "#176c9e" },
+  },
+  minze: {
+    name: "Minze (Eisgrün)",
+    dark: { bg: "#14282a", ink: "#e6f7f1", accent: "#8be0c3", card: "#1f383a", good: "#9bdc93", alert: "#ff9a8c", cold: "#8fc9ef" },
+    light: { bg: "#e3f6ef", ink: "#17403a", accent: "#14806a", card: "#f4fcf9", good: "#33803f", alert: "#bb3d33", cold: "#2470a0" },
+  },
+  smaragd: {
+    name: "Smaragd (Tannengrün, Gold)",
+    dark: { bg: "#0b241b", ink: "#eaf3e6", accent: "#d8b65c", card: "#133428", good: "#7fd39b", alert: "#f58f78", cold: "#8cc7cf" },
+    light: { bg: "#e7f1e8", ink: "#12352a", accent: "#1f7a57", card: "#f6fbf5", good: "#2e8049", alert: "#b33d2c", cold: "#2f6f80" },
+  },
+  flieder: {
+    name: "Flieder (Lavendel, Pflaume)",
+    dark: { bg: "#231e33", ink: "#eee9f8", accent: "#bda7f0", card: "#302945", good: "#a5d6a0", alert: "#f491a0", cold: "#94bdf2" },
+    light: { bg: "#f0ebfa", ink: "#3a2f57", accent: "#7554c2", card: "#faf8fe", good: "#4c8048", alert: "#b8304e", cold: "#3f69b8" },
+  },
+  mocha: {
+    name: "Mocha (Pastell)",
+    dark: { bg: "#1e1e2e", ink: "#cdd6f4", accent: "#cba6f7", card: "#313244", good: "#a6e3a1", alert: "#f38ba8", cold: "#89b4fa" },
+    light: { bg: "#eff1f5", ink: "#4c4f69", accent: "#8839ef", card: "#e6e9ef", good: "#40a02b", alert: "#d20f39", cold: "#1e66f5" },
+  },
+  kobalt: {
+    name: "Kobalt (Ultramarin, Zitrone)",
+    dark: { bg: "#0e1a4a", ink: "#eef1ff", accent: "#ffd84d", card: "#172763", good: "#7fe0a0", alert: "#ff8a8a", cold: "#8db4ff" },
+    light: { bg: "#e6ebff", ink: "#14205a", accent: "#2b47d6", card: "#f6f8ff", good: "#247a4b", alert: "#c22a3a", cold: "#1f6fc0" },
+  },
+  kirsche: {
+    name: "Kirsche (Weinrot, Rosé)",
+    dark: { bg: "#2b0d17", ink: "#fde8ea", accent: "#ff8fa3", card: "#3d1622", good: "#a9cf8e", alert: "#ff7a6b", cold: "#9fbce0" },
+    light: { bg: "#fbe8ea", ink: "#4a1524", accent: "#b3244a", card: "#fff5f6", good: "#557d3c", alert: "#b3261e", cold: "#4a6a9a" },
+  },
+  beere: {
+    name: "Beere (Magenta, Nachtblau)",
+    dark: { bg: "#1c1438", ink: "#f3e9fb", accent: "#f06fb5", card: "#2a1f4e", good: "#8fdba4", alert: "#ff8585", cold: "#8fb5ff" },
+    light: { bg: "#f6e8f3", ink: "#35194a", accent: "#a92a83", card: "#fdf5fb", good: "#3d7d4b", alert: "#bb2338", cold: "#4a58b8" },
+  },
+  vampir: {
+    name: "Vampir (Lila, Pink, Grün)",
+    dark: { bg: "#282a36", ink: "#f8f8f2", accent: "#bd93f9", card: "#343746", good: "#50fa7b", alert: "#ff5555", cold: "#8be9fd" },
+    light: { bg: "#f8f8f2", ink: "#282a36", accent: "#7c5cc4", card: "#ffffff", good: "#2e9e4f", alert: "#d73a49", cold: "#2a8fb0" },
+  },
   nachtstadt: {
     name: "Nachtstadt (Neonblau)",
     dark: { bg: "#1a1b26", ink: "#c0caf5", accent: "#7aa2f7", card: "#24283b", good: "#9ece6a", alert: "#f7768e", cold: "#7dcfff" },
-    light: { bg: "#e1e2e7", ink: "#3760bf", accent: "#2e7de9", card: "#d5d6db", good: "#587539", alert: "#f52a65", cold: "#007197" },
+    light: { bg: "#e1e2e7", ink: "#2f54ac", accent: "#2e7de9", card: "#d5d6db", good: "#587539", alert: "#f52a65", cold: "#007197" },
+  },
+  mitternacht: {
+    name: "Mitternacht (Tiefblau, Mondlicht)",
+    dark: { bg: "#0a1024", ink: "#e8ecfa", accent: "#b9c6f2", card: "#141c38", good: "#94d3a8", alert: "#f58e98", cold: "#86b4f5" },
+    light: { bg: "#e6e9f5", ink: "#161f42", accent: "#3a4c9c", card: "#f5f7fd", good: "#3d7a55", alert: "#b1303f", cold: "#2f66a8" },
   },
 };
+
+/** Paletten nach Stimmung – so stehen sie zur Wahl (Studio, Einrichtung) */
+export const PALETTE_GROUPS: [string, string[]][] = [
+  ["Ruhig", ["salbei", "leinen", "nebel", "nordisch", "graphit"]],
+  ["Warm", ["terrakotta", "honig", "kakao", "pfirsich", "abendrot", "retro"]],
+  ["Frisch", ["ozean", "minze", "smaragd", "flieder", "mocha"]],
+  ["Kräftig", ["kobalt", "kirsche", "beere", "vampir", "nachtstadt", "mitternacht"]],
+];
+/** Der ganze Stil aus einem einzigen Farbton. Neben warmen Tönen steht Gold statt des Nachbarn Limettengrün */
+export const tonesOf = (h: Hsl): Hsl[] =>
+  [h.h, h.h < 62 ? Math.min(h.h + 30, 42) : h.h + 30, h.h - 30].map((x) => ({ ...h, h: (x + 360) % 360 }));
 
 /** Farbton über den Tag: Nacht blau, Morgen orange, Mittag Himmelblau, Abend golden, Dämmerung violett */
 const DAY_HUES: [number, number][] = [
@@ -2546,10 +2841,6 @@ export const parseColor = (c?: string): Rgba | null => {
   const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
   return p.length >= 3 && p.every(Number.isFinite) ? [p[0], p[1], p[2], p[3] ?? 1] : null;
 };
-const luminance = ([r, g, b]: number[]) => {
-  const f = (x: number) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-};
 const over = (fg: Rgba, bg: Rgba): Rgba => [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1) as Rgba;
 /** Kontrastverhältnis einer (auch halbdurchsichtigen) Farbe auf dem Hintergrund */
 export const contrastOn = (fg: string, bg: string): number | null => {
@@ -2603,14 +2894,68 @@ const readable = (t: Tokens): Tokens => {
   for (const [key, wanted] of Object.entries(MIN_CONTRAST)) out[key] = legible(out[key], wanted, t.ink, t.bg, t.card);
   return out;
 };
+/** Weiße Kacheln wie in der Home-App auch im Dunkeln */
+const WHITE_TILES = new Set(["daheim", "wohnapp", "glass", "liquid", "hemma", "hemma_schlicht", "ha_theme"]);
+// Röhre und Nachtwache sind auch in der hellen Fassung dunkel – dort darf keine weiße Fläche leuchten
+const INK_TILES = new Set(["papier", "eink", "swiss", "klartext", "terminal", "pixel", "roehre", "nachtwache"]);
+const MONO_TILES = new Set(["papier", "eink", "klartext", "terminal", "roehre", "nachtwache"]);
+
+/** Material der Formen je Stil (widgets/forms.ts, today.ts): was hier fehlt, hat dort einen passenden Grundwert */
+const FORM_LOOK: Record<string, Tokens> = {
+  // Säulen
+  wohnapp: { "col-r": "14px", cell: "color-mix(in srgb, var(--af-ink) 8%, transparent)" },
+  boho: { "col-r": "999px 999px 5px 5px", col: "color-mix(in srgb, var(--af-accent) 46%, var(--af-card))", cell: "color-mix(in srgb, var(--af-accent) 16%, transparent)", "on-lead": "#fff6ea", lead: "linear-gradient(165deg, #a5512f, #7c3420)" },
+  analog: { "col-r": "0", col: "color-mix(in srgb, var(--af-ink) 74%, transparent)", "col-wet": "color-mix(in srgb, var(--af-ink) 40%, transparent)", leader: "1px solid var(--af-ink-3)" },
+  bauhaus: { "col-r": "0", col: "color-mix(in srgb, var(--af-ink) 84%, transparent)", "col-wet": "var(--af-cold)", vb: "26px", vfill: "linear-gradient(#e0a81e, #e0a81e)", lead: "#c23a27", disc: "#1f3f78", "on-lead": "#fbf3e2" },
+  arcade: { zoom: "1", "col-r": "0", col: "repeating-linear-gradient(0deg, var(--af-accent) 0 6px, transparent 6px 10px)", "col-wet": "repeating-linear-gradient(0deg, var(--af-cold) 0 6px, transparent 6px 10px)", "col-on": "repeating-linear-gradient(0deg, var(--af-ink) 0 6px, transparent 6px 10px)" },
+  terminal: { "col-r": "0", col: "repeating-linear-gradient(0deg, color-mix(in srgb, var(--af-ink) 62%, transparent) 0 11px, transparent 11px 13px)", "col-wet": "repeating-linear-gradient(0deg, color-mix(in srgb, var(--af-cold) 62%, transparent) 0 11px, transparent 11px 13px)", "col-on": "repeating-linear-gradient(0deg, var(--af-accent) 0 11px, transparent 11px 13px)", leader: "2px dotted var(--af-ink-3)", "b-r": "0", "b-bg": "none", "b-line": "1px dashed var(--af-line)", "b-gap": "0", "bw-bg": "none", "bw-ink": "var(--af-accent)" },
+  // Stäbe und Regler
+  lobby: { "pin-turn": "rotate(45deg) scale(0.8)" },
+  softui: { "knob-r": "12px", groove: "color-mix(in srgb, #000 16%, var(--af-bg))", "groove-shadow": "inset 3px 3px 6px var(--af-well-dark), inset -3px -3px 6px var(--af-well-light)", knob: "linear-gradient(145deg, color-mix(in srgb, #fff 34%, var(--af-bg)), color-mix(in srgb, #fff 10%, var(--af-bg)))", "knob-shadow": "3px 5px 10px rgba(0, 0, 0, 0.36), -2px -2px 6px rgba(255, 255, 255, 0.12)" },
+  rams: { "knob-r": "4px", vb: "10px", vfill: "var(--af-ink)" },
+  // Fahrplan
+  swiss: { rule: "0 solid transparent", leader: "2px solid var(--af-line)" },
+  editorial: { rule: "1px solid color-mix(in srgb, var(--af-ink) 45%, transparent)" },
+  leitsystem: { sign: "#ffc400", rule: "3px solid #ffc400", row: "color-mix(in srgb, var(--af-ink) 9%, transparent)", "plate-lo": "color-mix(in srgb, var(--af-ink) 14%, transparent)", "plate-lo-ink": "var(--af-ink)", "plate-hi": "#ffc400", "plate-hi-ink": "#141414", "bw-on": "var(--af-ink)", "bw-bg": "#ffc400", "bw-ink": "#141414" },
+  klartext: { rule: "2px solid var(--af-ink)", "cell-line": "2px solid var(--af-ink)", cell: "none" },
+  eink: { "col-r": "0", col: "color-mix(in srgb, var(--af-ink) 56%, var(--af-bg))", "col-on": "var(--af-ink)", "col-wet": "repeating-linear-gradient(135deg, var(--af-ink) 0 2px, transparent 2px 7px)" },
+  // Kacheln
+  liquid: { cell: "rgba(255, 255, 255, 0.16)", "cell-on": "rgba(255, 255, 255, 0.4)", "cell-shadow": "inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.12)", vb: "18px" },
+  galerie: { cell: "color-mix(in srgb, #fff 8%, var(--af-bg))", "cell-line": "1px solid var(--af-line)", "cell-shadow": "0 18px 18px -16px rgba(0, 0, 0, 0.55)" },
+  verspielt: { "bubble-r": "42%", lead: "linear-gradient(160deg, #b8386a, #6d3a96)" },
+  bilderbuch: { "bubble-r": "56% 44% 48% 52% / 50% 56% 44% 50%", vb: "20px" },
+  axel: { cell: "color-mix(in srgb, var(--af-accent) 12%, transparent)" },
+  artdeco: { "menu-top": "84px", vb: "14px", vfill: "repeating-linear-gradient(var(--af-accent) 0 2px, transparent 2px 5px)" },
+  klar: { vb: "3px" },
+  japandi: { vb: "3px" },
+  // Blätter und Tafeln
+  roehre: { flap: "radial-gradient(75% 60% at 50% 55%, color-mix(in srgb, var(--af-accent) 26%, transparent), transparent), linear-gradient(100deg, transparent 12%, rgba(255, 255, 255, 0.1) 17% 21%, transparent 27%), rgba(0, 0, 0, 0.35)", "flap-ink": "var(--af-accent)", "flap-r": "18px 18px 5px 5px", "flap-line": "1px solid color-mix(in srgb, var(--af-accent) 34%, transparent)", "flap-cut": "transparent", "b-bg": "none", "b-gap": "0", "b-r": "0", "b-line": "0 solid transparent", "bw-bg": "none", "bw-ink": "var(--af-accent)" },
+  pixel: { "b-bg": "none", "b-gap": "2px", "bw-bg": "none", "bw-ink": "var(--af-accent)" },
+  daheim: { lead: "linear-gradient(160deg, #b8541a, #8f3350)" },
+  cockpit: { cap: "butt" },
+};
+
 for (const t of THEME_DEFS) {
+  for (const [k, v] of Object.entries(FORM_LOOK[t.id] ?? {})) t.shared[`f-${k}`] = v;
+  // Daheim: Raumfarben vom Abendhimmel – kühl Blau, warm Rostrot (forms.ts, heat)
+  if (t.id === "daheim") ["#27498a", "#3a5aa8", "#6553a0", "#97487c", "#b04e2f", "#a83c1c"].forEach((c, k) => (t.shared[`heat-${k}`] = c));
+  // Eingeschaltete Kacheln (hometiles): im Dunkeln die Schriftfarbe des Stils als Fläche – im Hellen Weiß, bei Druck- und Zeichenstilen Schwarz
+  for (const [x, on] of [[t.dark, !WHITE_TILES.has(t.id)], [t.light, INK_TILES.has(t.id)]] as const) {
+    Object.assign(x, on ? { "tile-on": "var(--af-ink)", "tile-on-ink": "var(--af-bg)" } : { "tile-on": "rgba(255, 255, 255, 0.94)", "tile-on-ink": "#1c1c1e" });
+    // ein Akzent, der sich von der Fläche kaum abhebt, wäre dort unsichtbar
+    const flat = on && MONO_TILES.has(t.id);
+    Object.assign(x, { "tile-ic": flat ? "var(--af-bg)" : "var(--af-accent)", "tile-ic-ink": flat ? "var(--af-ink)" : "#fff" });
+    // Im Dunkeln keine grellen Platten: an = die Karte des Stils, heller, mit leuchtendem Zeichen
+    if (on && !flat && !t.still && x === t.dark)
+      Object.assign(x, { "tile-on": "color-mix(in srgb, var(--af-ink) 20%, var(--af-card, var(--af-bg)))", "tile-on-ink": "var(--af-ink)", "tile-ic-ink": "var(--af-bg)" });
+  }
   t.dark = readable(t.dark);
   t.light = readable(t.light);
 }
 
 /** Bewegung, die zum Stil passt: verspielte federn, ruhige und edle blenden nur ein, alle anderen wachsen ruhig */
 const SPRING_THEMES = new Set(["verspielt", "bilderbuch", "arcade"]);
-const FADE_THEMES = new Set(["galerie", "lobby", "papier", "analog", "editorial"]);
+const FADE_THEMES = new Set(["sternkarte", "galerie", "lobby", "papier", "analog", "editorial"]);
 export type ChartMotion = "soft" | "spring" | "fade" | "off";
 
 /** Wirksame Bewegung: eigene Wahl, sonst „aus“ für alte Konfigurationen (count_up: false), sonst nach dem Stil */
@@ -2628,21 +2973,25 @@ export const chartMotion = (design?: { chart_motion?: string; count_up?: boolean
  * Fehlt ein Stil hier, bleibt es beim Überblenden (2,4 s).
  */
 const THEME_TRANSITIONS: Record<string, Partial<TransitionConfig>> = {
+  signature: { type: "morph", duration: 2 },
   ruhig: { duration: 3 },
-  klar: { duration: 1.8 },
+  klar: { type: "morph", duration: 1.8 },
   klartext: { duration: 1.2 },
-  japandi: { duration: 3.2 },
-  galerie: { duration: 3.2 },
-  landhaus: { duration: 2.8 },
-  boho: { duration: 2.8 },
+  japandi: { type: "light", duration: 3.2 },
+  galerie: { type: "light", duration: 3.2 },
+  landhaus: { type: "light", duration: 2.8 },
+  boho: { type: "light", duration: 2.8 },
   nachtwache: { duration: 3 },
+  sternkarte: { type: "circle", duration: 2.6 },
+  farbfeld: { type: "slide", duration: 1.8 },
+  papierschnitt: { type: "page", duration: 2 },
   roehre: { duration: 1.6 },
   glass: { type: "blur" },
-  aurora: { type: "blur", duration: 3 },
+  aurora: { type: "light", duration: 3 },
   liquid: { type: "blur", duration: 2 },
-  daheim: { type: "blur" },
-  hemma: { type: "blur" },
-  hemma_schlicht: { type: "blur" },
+  daheim: { type: "morph", duration: 2 },
+  hemma: { type: "morph", duration: 2 },
+  hemma_schlicht: { type: "morph", duration: 2 },
   softui: { type: "blur" },
   papier: { type: "page", duration: 1.8 },
   editorial: { type: "page", duration: 1.8 },
@@ -2654,14 +3003,15 @@ const THEME_TRANSITIONS: Record<string, Partial<TransitionConfig>> = {
   bauhaus: { type: "slide", duration: 1.6 },
   rams: { type: "slide", duration: 1.8 },
   leitsystem: { type: "slide", duration: 1.4 },
-  cockpit: { type: "zoom", duration: 1.8 },
-  wohnapp: { type: "rise", duration: 2 },
-  axel: { type: "rise", duration: 2 },
-  verspielt: { type: "rise", duration: 2.2 },
+  cockpit: { type: "depth", duration: 1.8 },
+  wohnapp: { type: "cascade", duration: 1.8 },
+  axel: { type: "cascade", duration: 2 },
+  verspielt: { type: "cascade", duration: 2 },
   bilderbuch: { type: "rise", duration: 2.2 },
-  fallblatt: { type: "flip", duration: 1.6 },
+  fallblatt: { type: "cascade", duration: 1.6 },
   pixel: { type: "circle", duration: 1.6 },
   arcade: { type: "circle", duration: 1.6 },
+  ...Object.fromEntries(SEASONS.map((x) => [x.id, { type: "light", duration: 2.8 }])),
 };
 export const themeTransition = (theme?: string): Partial<TransitionConfig> => THEME_TRANSITIONS[MERGED_THEMES[theme ?? ""] ?? theme ?? ""] ?? {};
 
@@ -2701,6 +3051,9 @@ const THEME_MOMENTS: Record<string, ThemeMoment> = {
   swiss: "wipe",
   bauhaus: "wipe",
   rams: "wipe",
+  farbfeld: "wipe",
+  papierschnitt: "unfold",
+  sternkarte: "lens",
 };
 export const themeMoment = (theme?: string): ThemeMoment => THEME_MOMENTS[MERGED_THEMES[theme ?? ""] ?? theme ?? ""] ?? "rise";
 
@@ -2744,19 +3097,71 @@ export const motionOf = (
 };
 
 /**
- * Leises Leben im Hintergrund, solange eine Seite steht (motion.idle: live) – je Stil ein Motiv, gezeichnet in page.ts:
- * window = Fensterlicht wandert, glow = weicher Schein in Akzentfarbe, sheen = ab und zu ein Glanz, scan = Bildzeile,
- * candle = Kerzenschein am unteren Rand. Plakative Stile ohne Eintrag bleiben flächig.
+ * Signatur des Stils: seine eigene ruhige Bewegung im Hintergrund, gezeichnet in display/life.ts. hint = was man sieht (Studio),
+ * vars = Feinheiten des Motivs (Farbe lc, zweite Farbe l2, Raster lp/lz …). E-Ink hat keine.
  */
-export type Life = "window" | "glow" | "sheen" | "scan" | "candle";
-const THEME_LIFE: Record<string, Life> = {
-  signature: "glow", ruhig: "glow", klar: "glow", axel: "glow", daheim: "glow", wohnapp: "glow", hemma: "glow", hemma_schlicht: "glow", ha_theme: "glow", verspielt: "glow",
-  "saison-weihnachten": "candle", "saison-halloween": "candle", "saison-sommer": "glow",
-  japandi: "window", boho: "window", landhaus: "window", galerie: "window", papier: "window", editorial: "window", analog: "window", rams: "window", softui: "window",
-  glass: "sheen", liquid: "sheen", artdeco: "sheen", lobby: "sheen", cockpit: "sheen",
-  roehre: "scan", terminal: "scan", pixel: "scan", arcade: "scan",
+export type LifeMotif =
+  | "glow" | "halo" | "contour" | "window" | "blinds" | "leaves" | "leaves olive" | "prism" | "veil" | "rays" | "dial"
+  | "trace" | "candle" | "ember" | "shapes" | "ripple" | "cloud" | "blobs" | "route" | "spot";
+export interface Life {
+  motif: LifeMotif;
+  hint: string;
+  vars?: Record<string, string>;
+}
+const mix = (c: string, p: number) => `color-mix(in srgb, var(--af-${c}) ${p}%, transparent)`;
+const grid = (c: string, a = c) => `linear-gradient(90deg, ${c} 1px, transparent 1px), linear-gradient(${a} 1px, transparent 1px)`;
+const LIFE: Record<string, Life> = {
+  signature: { motif: "halo", hint: "Auf zwei haarfeinen Ringen wandert ein Licht" },
+  ruhig: { motif: "glow", hint: "Zwei weiche Lichter kreisen langsam umeinander" },
+  klar: { motif: "contour", hint: "Feine Linien ziehen wie Seide vorbei", vars: { l2: "var(--af-accent)" } },
+  glass: { motif: "prism", hint: "Lichtbögen, wie sie ein Wasserglas an die Wand wirft" },
+  liquid: { motif: "prism", hint: "Lichtbögen, wie sie ein Wasserglas an die Wand wirft" },
+  daheim: { motif: "window", hint: "Fensterlicht wandert über die Wand" },
+  aurora: { motif: "veil", hint: "Zwei Lichtschleier wehen wie ein Vorhang" },
+  editorial: { motif: "blinds", hint: "Licht fällt durch eine Jalousie" },
+  pixel: { motif: "trace", hint: "Ein Licht wandert, und nur dort leuchtet das Raster auf", vars: { lp: `radial-gradient(${mix("accent", 62)} 1.3px, transparent 1.7px)`, lz: "var(--af-bg-size, 14px 14px)" } },
+  arcade: { motif: "trace", hint: "Ein Licht wandert, und nur dort leuchtet das Raster auf", vars: { lp: grid(mix("cold", 46), mix("accent", 40)), lz: "64px 64px" } },
+  cockpit: { motif: "dial", hint: "Licht gleitet über den Schliff eines Zifferblatts" },
+  axel: { motif: "contour", hint: "Feine Linien ziehen wie Seide vorbei" },
+  wohnapp: { motif: "glow", hint: "Zwei weiche Lichter kreisen langsam umeinander" },
+  klartext: { motif: "route", hint: "Auf einer feinen Linie gleitet ab und zu ein Glanz entlang", vars: { b1: "0", lh: "3px", lb: "14%" } },
+  fallblatt: { motif: "trace", hint: "Ein Licht wandert, und nur dort leuchtet das Raster auf", vars: { lp: grid(mix("ink", 15)), lz: "36px 54px" } },
+  bauhaus: { motif: "shapes", hint: "Kreis und Quadrat drehen sich als feine Linien" },
+  softui: { motif: "ripple", hint: "Feine Ringe wachsen wie im Wasser", vars: { lc: "var(--af-ink)", li: "34%", rw: "14px", rb: "9px", rx: "82%", ry: "24%" } },
+  boho: { motif: "leaves", hint: "Zweige wiegen sich als Schatten an der Wand", vars: { l2: "var(--af-accent)" } },
+  landhaus: { motif: "leaves olive", hint: "Zweige wiegen sich als Schatten an der Wand", vars: { l2: "var(--af-accent)" } },
+  galerie: { motif: "spot", hint: "Zwei Bilderleuchten, mal die eine, mal die andere heller" },
+  papier: { motif: "window", hint: "Fensterlicht wandert über die Wand" },
+  analog: { motif: "dial", hint: "Licht gleitet über den Schliff eines Zifferblatts" },
+  artdeco: { motif: "rays", hint: "Ein Schimmer streicht über den goldenen Fächer" },
+  terminal: { motif: "ember", hint: "Das Glas glimmt und atmet", vars: { le: "11%" } },
+  verspielt: { motif: "blobs", hint: "Große Farbkreise schweben und überlagern sich" },
+  leitsystem: { motif: "route", hint: "Auf einer feinen Linie gleitet ab und zu ein Glanz entlang", vars: { t1: "0", lh: "10px", lg: "rgba(255, 255, 255, 0.6)" } },
+  swiss: { motif: "trace", hint: "Ein Licht wandert, und nur dort leuchtet das Raster auf", vars: { lp: `linear-gradient(90deg, ${mix("accent", 70)} 1px, transparent 1px)`, lz: "var(--af-bg-size, 80px 100%)" } },
+  rams: { motif: "trace", hint: "Ein Licht wandert, und nur dort leuchtet das Raster auf", vars: { lp: `radial-gradient(circle, ${mix("accent", 70)} 1.3px, transparent 1.7px)`, lz: "var(--af-bg-size, 16px 16px)" } },
+  lobby: { motif: "route", hint: "Auf einer feinen Linie gleitet ab und zu ein Glanz entlang", vars: { t1: "2%", b2: "2%", lh: "1.05%", two: "block", lg: mix("accent", 90) } },
+  bilderbuch: { motif: "cloud", hint: "Wolken aus Papier ziehen vorbei" },
+  hemma: { motif: "leaves", hint: "Zweige wiegen sich als Schatten an der Wand", vars: { l2: "var(--af-accent)" } },
+  hemma_schlicht: { motif: "glow", hint: "Zwei weiche Lichter kreisen langsam umeinander" },
+  roehre: { motif: "ember", hint: "Das Glas glimmt und atmet" },
+  japandi: { motif: "ripple", hint: "Feine Ringe wachsen wie im Wasser" },
+  nachtwache: { motif: "ember", hint: "Das Glas glimmt und atmet", vars: { le: "7%" } },
+  ha_theme: { motif: "glow", hint: "Zwei weiche Lichter kreisen langsam umeinander" },
+  farbfeld: { motif: "glow", hint: "Zwei weiche Lichter kreisen langsam umeinander" },
+  papierschnitt: { motif: "window", hint: "Fensterlicht wandert über die Wand" },
+  sternkarte: { motif: "halo", hint: "Auf zwei haarfeinen Ringen wandert ein Licht" },
+  "saison-weihnachten": { motif: "candle", hint: "Kerzenschein vom unteren Rand" },
+  "saison-silvester": { motif: "rays", hint: "Ein Schimmer streicht über den goldenen Fächer", vars: { rx: "80%", ry: "104%", ra: "-30deg", rp: `repeating-conic-gradient(${mix("accent", 60)} 0 0.35deg, transparent 0.35deg 4deg)`, r0: "6%" } },
+  "saison-valentin": { motif: "halo", hint: "Auf zwei haarfeinen Ringen wandert ein Licht" },
+  "saison-ostern": { motif: "blobs", hint: "Große Farbkreise schweben und überlagern sich" },
+  "saison-halloween": { motif: "candle", hint: "Kerzenschein vom unteren Rand" },
+  "saison-fruehling": { motif: "leaves olive", hint: "Zweige wiegen sich als Schatten an der Wand", vars: { l2: "var(--af-good, var(--af-accent))" } },
+  "saison-sommer": { motif: "ripple", hint: "Feine Ringe wachsen wie im Wasser", vars: { rx: "88%", ry: "8%" } },
+  "saison-herbst": { motif: "window", hint: "Fensterlicht wandert über die Wand" },
+  "saison-winter": { motif: "prism", hint: "Lichtbögen, wie sie ein Wasserglas an die Wand wirft" },
 };
-export const themeLife = (theme?: string): Life | undefined => THEME_LIFE[MERGED_THEMES[theme ?? ""] ?? theme ?? ""];
+/** Signatur eines Stils („Jahreszeiten“ → die gerade gültige); undefined = keine (E-Ink) */
+export const lifeOf = (theme?: string): Life | undefined => LIFE[theme === "saisonal" ? seasonTheme(new Date()) : (MERGED_THEMES[theme ?? ""] ?? theme ?? "")];
 
 /** CSS-Variablen der Bewegung (undefined = Standard aus widgetStyles) */
 export const motionVars = (m: Motion): Record<string, string | undefined> => {
@@ -2802,12 +3207,12 @@ export const sunLight = (azimuth?: unknown, elevation?: unknown): { angle: numbe
  */
 export const liquidCard = (filter: string | undefined, shadow: string | undefined, mode: "light" | "dark", l: { x: number; y: number }): Record<string, string> => {
   if (!filter || !filter.includes("blur")) return {};
-  const [edge, sheen, rim] = mode === "light" ? [0.95, 0.55, 0.35] : [0.55, 0.2, 0.14];
+  const [edge, sheen, rim] = mode === "light" ? [0.95, 0.5, 0.35] : [0.36, 0.12, 0.08];
   const px = (k: number, v: number) => `${+(k * v).toFixed(2)}px`;
   // Kommas in rgba(…) nicht mittrennen
   const outer = (shadow ?? "").split(/,(?![^(]*\))/).map((s) => s.trim()).filter((s) => s && s !== "none" && !s.startsWith("inset"));
   return {
-    "--af-card-filter": `${filter} saturate(1.25)`,
+    "--af-card-filter": `${filter} saturate(1.05)`,
     "--af-card-shadow": [
       `inset ${px(1.5, l.x)} ${px(1.5, l.y)} 0 rgba(255, 255, 255, ${edge})`,
       `inset ${px(12, l.x)} ${px(12, l.y)} 18px -10px rgba(255, 255, 255, ${sheen})`,
@@ -2818,13 +3223,13 @@ export const liquidCard = (filter: string | undefined, shadow: string | undefine
 };
 
 /** Für Editor-Auswahl und Vorschauen */
-export const THEMES = THEME_DEFS.filter((t) => !t.hidden).map(({ id, name, hint, ambient, tiles, flap }) => ({ id, name, hint, ambient, tiles, flap }));
+export const THEMES = THEME_DEFS.filter((t) => !t.hidden).map(({ id, name, hint, tiles, flap }) => ({ id, name, hint, tiles, flap }));
 
 /** Alte Stilnamen: „Weißgold“ ist jetzt „Gold“ in hell. */
 /** Ränder-Faktor des Stils („Luft“) – „Jahreszeiten“ folgt der Fassung von heute */
 /** Form der Laufbänder passend zum Stil: schwebend bei Glas und weichen Stilen, nur Linie bei Editorial & Co., sonst Leiste */
-const FLOAT_TICKER = new Set(["signature", "glass", "aurora", "softui", "verspielt", "bilderbuch", "boho", "daheim", "wohnapp", "axel", "hemma", "hemma_schlicht", "ha_theme", "liquid"]);
-const LINE_TICKER = new Set(["editorial", "swiss", "rams", "galerie", "papier", "analog", "klartext", "lobby", "japandi", "nachtwache"]);
+const FLOAT_TICKER = new Set(["signature", "glass", "aurora", "softui", "verspielt", "bilderbuch", "boho", "daheim", "wohnapp", "axel", "hemma", "hemma_schlicht", "ha_theme", "liquid", "papierschnitt"]);
+const LINE_TICKER = new Set(["sternkarte", "editorial", "swiss", "rams", "galerie", "papier", "analog", "klartext", "lobby", "japandi", "nachtwache"]);
 export type TickerLook = "bar" | "float" | "line";
 export const tickerLookOf = (theme: string | undefined, chosen?: string): TickerLook =>
   chosen === "bar" || chosen === "float" || chosen === "line"
@@ -2841,9 +3246,9 @@ export const airOf = (theme?: string): number => {
   return THEME_DEFS.find((t) => t.id === (id === "saisonal" ? seasonTheme(new Date()) : id))?.air ?? 1;
 };
 
-/** Raster mit den Rändern des Stils – Display und Seiteneditor rechnen damit gleich */
-export const withAir = <G extends { padX: number; padY: number }>(g: G, air: number): G =>
-  air === 1 ? g : { ...g, padX: Math.round(g.padX * air), padY: Math.round(g.padY * air) };
+/** Raster mit den Rändern des Stils – Display und Seiteneditor rechnen damit gleich; ohne Luft (0) auch ohne Fugen */
+export const withAir = <G extends { padX: number; padY: number; gap: number }>(g: G, air: number): G =>
+  air === 1 ? g : air === 0 ? { ...g, padX: 0, padY: 0, gap: 0 } : { ...g, padX: Math.round(g.padX * air), padY: Math.round(g.padY * air) };
 
 /** Zusammengelegte Stile (0.12): Gold glich Ruhig, Minimal glich Klar – alte Einstellungen laufen weiter */
 export const MERGED_THEMES: Record<string, string> = {
@@ -2888,8 +3293,6 @@ const cardPanel = (t: Tokens): Tokens => {
 };
 const tokens = (t: Tokens): Tokens => cardPanel(oneFont(t));
 
-/** Tuschekreis, mit einem Zug gemalt (Japandi: Fernansicht, Räume, Hinweise) */
-export const ENSO = 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 200 200\'%3E%3Cpath d=\'M128 10C82-6 28 18 10 66c-20 54 6 108 56 124 50 17 104-8 122-56 14-38 4-78-24-102-2-2-5 1-3 3 23 25 30 60 17 93-17 44-65 65-109 50C25 163 5 115 22 70 38 28 84 5 127 15c4 1 5-4 1-5z\'/%3E%3Cpath d=\'M134 13c10 3 19 8 27 15l-2 2c-8-6-16-11-26-14z\' opacity=\'.45\'/%3E%3C/svg%3E")';
 
 const themeCss = THEME_DEFS.map(
   (t) => `
@@ -2900,6 +3303,170 @@ const themeCss = THEME_DEFS.map(
     ${decl(tokens({ ...t.shared, ...t.light }))}
   }`,
 ).join("\n");
+
+/** Woher die Farben eines Displays kommen (display.ts): Palette und eigene Farben, darüber Cover, Foto, Tages- oder Datenfarbe */
+export interface ColorSource {
+  /** Palette, HA-Theme und eigene Farben zusammengelegt */
+  set?: ColorSet;
+  /** Töne von Cover, Foto, Uhrzeit oder Messwert – kräftigster zuerst */
+  tones?: Hsl[];
+  /** Motiv im Hintergrund (design.motif): fehlt = in den gewählten Farben · style = wie der Stil · none = ohne */
+  motif?: string;
+}
+
+/** Hintergrundbild des Stils und die Farben, aus denen es besteht */
+const MOTIF = /^(bg-art|flow-|paper-)/;
+/** Werte, deren Farbe etwas bedeutet oder die der Schrift folgen */
+const KEEP = /^(good|alert|warn|cold|arc-|pendant|photo-)/;
+/** Schrift und Linien: bleiben neutral – außer in Stilen, die ganz aus einer Farbe bestehen (Terminal, Röhre, Nachtwache) */
+const TEXT = /^(ink|line$)/;
+/** Flächen, die mit dem Hintergrund heller oder dunkler werden */
+const GROUND = /^(bg-art|flow-|paper-|panel|chip|veil|mist|surface)/;
+const pick = (t: Tokens, on: (k: string) => boolean): Tokens => Object.fromEntries(Object.entries(t).filter(([k]) => on(k)));
+const lum = (c?: string) => luminance(parseColor(c) ?? [0, 0, 0]);
+
+/** Ist dieser Stil (in dieser Fassung) hell? Röhre und Nachtwache sind auch in der hellen Fassung dunkel. */
+export const shadeOf = (theme: string | undefined, mode: "light" | "dark"): "light" | "dark" =>
+  lum(THEME_DEFS.find((x) => x.id === theme)?.[mode].bg) > 0.3 ? "light" : "dark";
+
+/** Malt der Stil sein Hintergrundbild in Farbe? (nur dann gibt es am Motiv etwas zu färben) */
+export const hasMotif = (theme: string | undefined): boolean =>
+  !!THEME_DEFS.find((x) => x.id === theme && !x.still && (["dark", "light"] as const).some((m) => isColored(x[m]["bg-art"])));
+
+const dyes = new Map<string, Tokens>();
+/**
+ * Der ganze Stil in anderen Farben – Hintergrundbild, Karten, Bögen, Kacheln, Akzent. Zurück kommen nur die geänderten Werte
+ * (ohne --af-). Ohne Farbquelle und bei E-Ink: nichts.
+ */
+export const tint = (theme: string | undefined, mode: "light" | "dark", src: ColorSource): Tokens => {
+  const key = JSON.stringify([theme, mode, src]);
+  const known = dyes.get(key);
+  if (known) return known;
+  const out = dye(theme, mode, src);
+  if (dyes.size > 40) dyes.clear();
+  dyes.set(key, out);
+  return out;
+};
+
+/** Farbfeld als bewegtes Bild: dieselben fünf Farben, je nach Stärke alle 30, 10 oder 3 Minuten ein Feld weiter */
+export const turnedFields = (theme: string | undefined, mode: "light" | "dark", src: ColorSource, now: number, strength = 1): string => {
+  const own = THEME_DEFS.find((x) => x.id === theme)?.[mode];
+  if (!own?.["field-1"]) return "";
+  const t = { ...own, ...tint(theme, mode, src) };
+  const by = Math.floor(now / ([18e5, 6e5, 18e4][strength - 1] ?? 18e5));
+  return `${decl({ ...Object.fromEntries([0, 1, 2, 3, 4].map((k) => [`field-${k + 1}`, t[`field-${((k + by) % 5) + 1}`]])), "field-fade": "8s" })};`;
+};
+
+const dye = (theme: string | undefined, mode: "light" | "dark", { set, tones, motif }: ColorSource): Tokens => {
+  const def = THEME_DEFS.find((x) => x.id === theme);
+  if (!def || def.still) return {};
+  const style = tokens({ ...SHARED, ...def.shared, ...def[mode] });
+  let t = { ...style };
+  const mono = !set?.ink && isColored(def.dark.ink, 0.25);
+  const run = (d: Dye, on: (k: string) => boolean = () => true) => (t = { ...t, ...recolor(pick(t, (k) => !KEEP.test(k) && (mono || !TEXT.test(k)) && on(k)), d) });
+  // Die erste Farbe im Hintergrundbild prägt den Stil: Hat sie einen eigenen Ton (Himmel), folgt auch sie dem Hauptton
+  const sky = literals(t["bg-art"] ?? "").map((c) => `#${hexRgb(c)}`).find((c) => isColored(c, 0.08));
+  const own = sky && [t.accent, t.bg].every((c) => !isColored(c) || Math.abs(turn(toHsl(c)!.h, toHsl(sky)!.h)) >= 45) ? sky : undefined;
+  if (set?.bg) {
+    // Palette oder eigener Hintergrund: Abstufungen zum Grund bleiben, auch wenn der neue heller oder dunkler ist
+    const k = (lum(set.bg) + 0.05) / (lum(t.bg) + 0.05);
+    const d: Dye = {
+      map: [[t.accent, toHsl(set.accent ?? t.accent)], [t.bg, toHsl(set.bg)], [own, toHsl(set.bg)]],
+      more: [toHsl(set.cold ?? "") ?? []].flat(),
+      swap: [[t.bg, set.bg], [t.card, set.card], [t.accent, set.accent]],
+    };
+    run(d, (n) => !GROUND.test(n));
+    run({ ...d, light: (l) => Math.max(0, Math.min(1, (l + 0.05) * k - 0.05)) }, (n) => GROUND.test(n));
+  }
+  const [art, art2] = [toHsl(set?.art ?? ""), toHsl(set?.art_2 ?? "")];
+  if (art || art2) run({ map: isColored(t.bg) ? [[t.bg, art], [t.accent, art2 ?? art]] : [[t.accent, art ?? art2]], more: art2 ? [art2] : [] }, (n) => MOTIF.test(n));
+  if (tones?.length) {
+    const [first, second = first, c = first] = tones;
+    // Gelb taugt nicht als Grund: Hat das Bild einen zweiten Ton, trägt der die Fläche und das Gelb wird zum Akzent
+    const yellow = (x: Hsl) => x.h >= 35 && x.h <= 75;
+    const [a, b] = yellow(first) && !yellow(second) && Math.abs(turn(first.h, second.h)) > 30 ? [second, first] : [first, second];
+    const dark = lum(t.bg) <= 0.3;
+    // Hintergrund im prägenden Ton; der Akzent hebt sich ab, wenn er das im Stil auch tut
+    const vivid = isColored(t.bg, 0.12);
+    const apart = vivid && Math.abs(turn(toHsl(t.bg)!.h, toHsl(t.accent)!.h)) >= 45;
+    const lead = apart ? b : a;
+    const accent = { ...lead, s: lead.s && Math.max(0.4, Math.min(0.8, lead.s)) };
+    const hex = (x: Hsl, s: number, l: number) => {
+      const y = deep(x, l, a.h);
+      return `#${hexRgb(sameLight(y.h, Math.min(y.s, s), l))}`;
+    };
+    const bg = vivid ? undefined : hex(a, 0.45, Math.max(0.005, Math.min(0.87, lum(t.bg))));
+    run({
+      map: [[t.accent, accent], [t.bg, a], [set?.bg ? undefined : own, a]],
+      more: [apart ? c : b, c],
+      deep: a.h,
+      swap: [[t.bg, bg], [t.accent, isColored(t.accent) ? hex(accent, 0.8, lum(t.accent)) : hexOf({ ...accent, l: dark ? 0.7 : 0.38 })]],
+    }, (n) => motif !== "style" || !MOTIF.test(n));
+    // Schimmer nur, wo der Stil selbst nichts Farbiges malt – sonst lägen sie als Schleier über seinem Bild
+    const shine = coverTokens([a, b, c], dark ? "dark" : "light");
+    Object.assign(t, motif !== "none" && isColored(t["bg-art"]) ? { "cover-tint": shine["cover-tint"] } : shine);
+  }
+  if (motif === "none") for (const k of Object.keys(t)) if (k.startsWith("bg-art")) t[k] = "none";
+  if (t.accent !== style.accent || t.bg !== style.bg) {
+    // Bilder in einfarbigen Stilen (Röhre, Nachtwache) werden per Filter getönt – der dreht mit
+    const by = turn(toHsl(style.accent)!.h, toHsl(t.accent)!.h);
+    for (const k of "bin-filter night-dim".split(" ")) if (t[k]) t[k] = t[k].replace(/hue-rotate\((-?\d+)deg\)/, (_, d) => `hue-rotate(${Math.round(Number(d) + by)}deg)`);
+    // Zweite Fläche auf der farbigen Kachel (Bauhaus): derselbe Ton, dunkler
+    if (t["f-disc"]) t["f-disc"] = `#${hexRgb(sameLight(toHsl(t["f-lead"])!.h, 0.6, lum(style["f-disc"]) * 0.7))}`;
+    // Weiße Schrift auf Flächen in der Akzentfarbe: bei hellen Tönen dunkel
+    if (contrastOn("#ffffff", t.accent)! < 2.6) t["on-accent"] = "#16181c";
+    const ink = set?.ink ?? t.ink;
+    for (const k of ["accent", "accent-text", "good-text", "cold", "alert"] as const)
+      t[k] = legible(k === "accent-text" ? t.accent : k === "good-text" ? (set?.good ?? style.good) : k === "cold" || k === "alert" ? (set?.[k] ?? style[k]) : t[k], MIN_CONTRAST[k], ink, t.bg, t.card);
+  }
+  return pick(t, (k) => t[k] !== style[k]);
+};
+
+/** Kartenstil für alle Widgets (design.card_style) – überschreibt die Kartenwerte des Stils */
+export const CARD_TOKENS = ["--af-card-filter", "--af-card-border", "--af-card-rule", "--af-card-shadow", "--af-card-tint", "--af-card-art"] as const;
+
+export const CARD_STYLES: Record<CardStyle, Partial<Record<(typeof CARD_TOKENS)[number] | "--af-card", string>>> = {
+  solid: {
+    "--af-card": "color-mix(in srgb, var(--af-ink) 7%, var(--af-bg))",
+    "--af-card-filter": "none",
+    "--af-card-border": "1px solid var(--af-line)",
+    "--af-card-rule": "1px solid var(--af-line)",
+  },
+  glass: {
+    "--af-card": "color-mix(in srgb, var(--af-bg) 40%, transparent)",
+    "--af-card-filter": "blur(22px) saturate(1.4)",
+    "--af-card-border": "1px solid color-mix(in srgb, var(--af-ink) 14%, transparent)",
+    "--af-card-rule": "1px solid color-mix(in srgb, var(--af-ink) 22%, transparent)",
+    "--af-card-shadow": "0 14px 40px rgba(0, 0, 0, 0.18)",
+  },
+  outline: {
+    "--af-card": "transparent",
+    "--af-card-filter": "none",
+    "--af-card-border": "1.5px solid color-mix(in srgb, var(--af-ink) 24%, transparent)",
+    "--af-card-rule": "1.5px solid color-mix(in srgb, var(--af-ink) 24%, transparent)",
+    "--af-card-shadow": "none",
+    "--af-card-tint": "transparent",
+    "--af-card-art": "none",
+  },
+  none: {
+    "--af-card": "transparent",
+    "--af-card-filter": "none",
+    "--af-card-border": "none",
+    "--af-card-rule": "none",
+    "--af-card-shadow": "none",
+    "--af-card-tint": "transparent",
+    "--af-card-art": "none",
+  },
+};
+
+/** Alle Werte eines Stils als Inline-CSS – für eine Seite mit eigenem Stil (page.theme) */
+export const pageLook = (theme: string, mode: "light" | "dark", src: ColorSource = {}): string => {
+  const d = THEME_DEFS.find((x) => x.id === theme);
+  if (!d) return "";
+  // was nur andere Stile setzen, zurücksetzen – sonst erbt die Seite es vom Stil des Displays
+  const none = Object.fromEntries(THEME_DEFS.flatMap((x) => Object.keys({ ...x.shared, ...x.dark, ...x.light })).map((k) => [k, "initial"]));
+  return decl({ ...none, ...tokens({ ...SHARED, ...d.shared, ...d[mode] }), ...tint(theme, mode, src) });
+};
 
 export const themeTokens = [
   css`
@@ -2963,24 +3530,31 @@ export const COMPOSITION: Record<string, string> = {
   arcade: "neon", // Leuchtröhre um den Satz
   artdeco: "axis", // Mittelachse mit Zierlinie
   lobby: "axis",
+  farbfeld: "field", // Farbflächen von Kante zu Kante
+  papierschnitt: "paper", // Zahl im ausgeschnittenen Rund
+  sternkarte: "chart", // Zahl im geteilten Kreis
   landhaus: "axis",
   aurora: "axis",
   saisonal: "season", // Zeichnung der Jahreszeit
   ...Object.fromEntries(SEASONS.map((x) => [x.id, "season"])),
 };
 /** Räume nebeneinander als Flächen – alle anderen Stile zeigen Zeilen */
-export const ROOM_COLUMNS = new Set(["pane", "block", "arch", "cut", "pill", "axis", "enso", "dial", "frame", "slab", "well"]);
+export const ROOM_COLUMNS = new Set(["pane", "block", "arch", "cut", "pill", "axis", "enso", "dial", "frame", "slab", "well", "field", "paper", "chart"]);
 
 /**
  * Auf Fotos ist Schrift immer hell: Helle Stile bekommen dort die Flächen ihrer dunklen Fassung, sonst stünde Weiß auf Weiß.
  * Was am Display selbst eingestellt ist (eigene Kartenfarbe, Kartenstil, Liquid Glass), bleibt.
  */
-export const onPhotoVars = (theme: string | undefined, own: (name: string) => boolean): string => {
-  const def = THEME_DEFS.find((t) => t.id === theme);
-  if (!def) return "";
+export const onPhotoVars = (theme: string | undefined, own: (name: string) => boolean, src: ColorSource = {}): string => {
+  const style = THEME_DEFS.find((t) => t.id === theme);
+  if (!style) return "";
+  const def = { ...style, dark: { ...style.dark, ...tint(theme, "dark", src) } };
   const dark = ["bg", "accent", "accent-soft", "card", "card-border", "card-shadow", "card-filter", "card-rule", "card-tint", "good-text", "alert"].map((k) => [k, def.dark[k]]);
+  // Farbfelder, Temperaturtöne, Papierbögen und Mulden: auch sie dunkel, sonst stünde Weiß auf Pastell
+  for (const k of Object.keys(def.dark)) if (/^(field|heat|paper|well)-/.test(k)) dark.push([k, def.dark[k]]);
   // Werte, die auf bg, ink oder card verweisen, müssen hier noch einmal aufgelöst werden
-  const again = ["face", "face-ink", "plate", "label-color"].map((k) => [k, def.dark[k] ?? def.shared[k]]);
+  const forms = Object.keys(def.shared).filter((k) => k.startsWith("f-") && String(def.shared[k]).includes("var("));
+  const again = ["face", "face-ink", "plate", "label-color", ...forms].map((k) => [k, def.dark[k] ?? def.shared[k]]);
   return [...dark, ...again, ["pill-ink", def.dark["pill-ink"] ?? "initial"]]
     .filter(([k, v]) => v && !own(`--af-${k}`))
     .map(([k, v]) => `--af-${k}:${v};`)
@@ -3030,7 +3604,7 @@ export const nightTokens = css`
     --af-good: rgb(var(--af-night-rgb, 106, 82, 52));
     --af-lead: rgb(var(--af-night-rgb, 106, 82, 52));
     /* im dunklen Zimmer darf der Doppelpunkt nicht das Hellste sein */
-    --af-colon: inherit;
+    --af-colon: currentColor;
     --af-colon-opacity: 0.55;
     --af-line: rgba(var(--af-night-rgb, 106, 82, 52), 0.2);
     --af-surface: rgba(var(--af-night-rgb, 106, 82, 52), 0.06);
@@ -3043,6 +3617,19 @@ export const nightTokens = css`
     --af-label-color: rgba(var(--af-night-rgb, 106, 82, 52), 0.72);
     --af-flap-bg: #0b0906;
     --af-flap-ink: rgb(var(--af-night-rgb, 106, 82, 52));
+    /* eingeschaltete Kacheln: gedämpfte Fläche statt Weiß */
+    --af-tile-on: rgba(var(--af-night-rgb, 106, 82, 52), 0.22);
+    --af-tile-on-ink: rgb(var(--af-night-rgb, 106, 82, 52));
+    --af-tile-ic: rgba(var(--af-night-rgb, 106, 82, 52), 0.3);
+    --af-tile-ic-ink: rgb(var(--af-night-rgb, 106, 82, 52));
+    --af-chip: rgba(var(--af-night-rgb, 106, 82, 52), 0.1);
+    /* farbige Leiste am Kartenrand (Leitsystem) und Farbfelder gibt es nachts nicht: ohne Wert gilt die Nachtkarte */
+    --af-card-rule: initial;
+    --af-field-1: initial;
+    --af-field-2: initial;
+    --af-field-3: initial;
+    --af-field-4: initial;
+    --af-field-5: initial;
   }
 `;
 

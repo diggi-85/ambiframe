@@ -1,4 +1,5 @@
 // Datenmodell von Ambiframe – entspricht custom_components/ambiframe/validation.py
+import type { Scene } from "./display/photo-scenes";
 
 export interface HassEntity {
   entity_id: string;
@@ -10,18 +11,33 @@ export interface HassEntity {
 
 export interface Hass {
   states: Record<string, HassEntity>;
-  entities?: Record<string, { entity_id: string; area_id?: string | null; device_id?: string | null; platform?: string; translation_key?: string | null }>;
-  devices?: Record<string, { area_id?: string | null }>;
+  entities?: Record<string, { entity_id: string; area_id?: string | null; device_id?: string | null; platform?: string; translation_key?: string | null; entity_category?: string | null; hidden?: boolean }>;
+  devices?: Record<string, { area_id?: string | null; name?: string | null; name_by_user?: string | null }>;
+  /** Aktionen je Domäne */
+  services?: Record<string, Record<string, unknown>>;
   areas?: Record<string, { area_id: string; name: string }>;
-  user?: { is_admin: boolean; name: string };
+  user?: { id?: string; is_admin: boolean; name: string };
   language?: string;
+  /** Grundeinstellungen von HA – hier nur Adresse im Heimnetz, Währung und Einheiten */
+  config?: { state?: string; internal_url?: string | null; currency?: string; unit_system?: { volume?: string; temperature?: string } };
   connection: {
-    subscribeMessage<T>(callback: (msg: T) => void, msg: Record<string, unknown>): Promise<() => Promise<void> | void>;
+    subscribeMessage<T>(callback: (msg: T) => void, msg: Record<string, unknown>, options?: { resubscribe?: boolean }): Promise<() => Promise<void> | void>;
+    addEventListener?(event: "ready" | "disconnected", callback: () => void): void;
+    removeEventListener?(event: "ready" | "disconnected", callback: () => void): void;
+    /** Ton für den Sprachassistenten geht als Binärdaten direkt über die Leitung */
+    socket?: { send(data: Uint8Array): void };
   };
+  /** HA-App: was sie selbst kann (external.config) und Nachrichten an sie */
+  auth?: { external?: { config?: { hasAssist?: boolean }; fireMessage(msg: Record<string, unknown>): void } };
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
   callService(domain: string, service: string, data?: Record<string, unknown>): Promise<unknown>;
+  /** REST-Schnittstelle von HA – nur im echten HA vorhanden */
+  callApi?<T>(method: "GET" | "POST" | "DELETE", path: string): Promise<T>;
+  /** Vorlieben des HA-Benutzers */
+  locale?: { first_weekday?: string };
   /** Zustand übersetzt, wie im HA-Dashboard („printing“ → „Druckt“) – nur im echten HA vorhanden */
   formatEntityState?: (stateObj: HassEntity, state?: string) => string;
+  formatEntityAttributeValue?: (stateObj: HassEntity, attribute: string, value?: unknown) => string;
   /** Seitenleiste von HA – darunter alle Dashboards (component_name „lovelace“) */
   panels?: Record<string, { url_path: string; title?: string | null; component_name: string }>;
 }
@@ -47,6 +63,8 @@ export type Condition =
 export interface ConditionContext {
   display?: string;
   orientation?: "landscape" | "portrait";
+  /** Zeitpunkt (ms); fehlt = jetzt */
+  at?: number;
 }
 
 export interface TapAction {
@@ -75,6 +93,9 @@ export interface ColorSet {
   good?: string;
   alert?: string;
   cold?: string;
+  /** Motiv im Hintergrund: eigener Farbton, dazu ein zweiter für Stile, die zwei mischen */
+  art?: string;
+  art_2?: string;
 }
 
 /** Darstellung eines einzelnen Widgets */
@@ -124,6 +145,13 @@ export interface WidgetConfig {
   portrait?: { x: number; y: number; w: number; h: number };
 }
 
+/** Feste Kachel: steht auf allen Seiten an derselben Stelle */
+export interface FixedTile extends WidgetConfig {
+  /** nur auf diesen Displays; fehlt oder leer = auf allen */
+  displays?: string[];
+  /** im Gäste- und Kinder-Modus weglassen */
+  private?: boolean;
+}
 export interface PageConfig {
   id: string;
   name: string;
@@ -152,12 +180,46 @@ export interface PageConfig {
     fx?: "light" | "bokeh" | "breathe";
     /** Bewegtes Wetterbild riesig hinter den Kacheln (Wetter der Wetter-Kachel dieser Seite); fehlt = aus */
     weather_art?: "large" | "full";
+    /**
+     * Bilderrahmen: mat = im Passepartout, collage = ab und zu bis zu drei Fotos eines Tages, row = drei Hochkant-Fotos; fehlt = Einzelbild.
+     * Inszenierungen (photo-scenes.ts): live = Collage, in der einzelne Bilder wechseln, gallery = Fahrt an einer Wand entlang, prints = Abzüge
+     * auf dem Tisch, float = ganzes Foto vor seiner Unschärfe, journey = Kamerafahrt in ein Foto, story = Fotos eines Tages; mix = jedes Mal eine andere
+     */
+    layout?: "mat" | "collage" | "row" | Scene | "mix";
+    /** Was bei layout „mix“ vorkommt; fehlt = alles */
+    mix?: string[];
+    /** Tempo der Inszenierungen; fehlt = normal */
+    pace?: "calm" | "lively";
+    /** Ort und Aufnahmezeit zeigen, soweit die Quelle sie liefert */
+    place_date?: boolean;
+    /** Foto-Rätsel („Welches Jahr war das?“) nach Aufnahmejahr, Ort oder beidem; fehlt = aus. quiz_every: jedes n-te Foto (fehlt = 4) */
+    quiz?: "year" | "place" | "mix";
+    quiz_every?: number;
+    /** Hintergrund von Passepartout und Collage in der Farbe des Fotos */
+    photo_mood?: boolean;
+    /** Rahmen um die Bilder (nur mit layout); mix = jedes Mal ein anderer, auch randlos; fehlt = Passepartout um das einzelne Foto, Collage ohne */
+    frame?: "white" | "black" | "wood" | "polaroid" | "none" | "mix";
+    /** Collage oder Dreierreihe jedes n-te Mal (fehlt = 3), dazwischen einzelne Fotos; 0 = gemischt */
+    group_every?: number;
+    /** So viele Fotos nacheinander, bevor die nächste Seite kommt (fehlt = 1); jedes steht die Dauer der Seite */
+    photo_count?: number;
+    /** Ken Burns auf dieser Seite; fehlt = wie photos.motion */
+    photo_motion?: "off" | "soft" | "normal" | "strong";
   };
   palette: "normal" | "night";
+  /** Eigener Stil dieser Seite, egal welcher am Display eingestellt ist (nur ohne Bild im Hintergrund); fehlt = wie das Display */
+  theme?: Theme;
   /** Fernansicht (eine Hauptaussage, Antippen zeigt die Kacheln): near = nie, far = immer; fehlt = wenn eine Kachel für die Seite spricht */
   distance?: "near" | "far";
+  /** Seitenauswahl am Display: Thema (PAGE_TOPICS) und Piktogramm; fehlt = passend zum Inhalt */
+  topic?: string;
+  /** Weitere Namen für „Zeig mir …“, mit Komma getrennt */
+  say?: string;
+  icon?: string;
   /** Laufbänder auf dieser Seite ausblenden: no_news, no_home oder none (beide); fehlt = wie eingestellt */
   tickers?: "no_news" | "no_home" | "none";
+  /** Feste Kacheln auf dieser Seite weglassen */
+  no_fixed?: boolean;
   /** Übergang beim Erscheinen dieser Seite; fehlt = wie Display/Design */
   transition?: Partial<TransitionConfig>;
   /** Bewegung von Zahlen und Diagrammen auf dieser Seite; fehlt = wie Design */
@@ -176,6 +238,12 @@ export interface PageConfig {
 
 export type AmbientKind =
   | "none"
+  /** die eigene Bewegung des Stils (display/life.ts) – auch, wenn nichts gewählt ist */
+  | "signature"
+  /** das Hintergrundbild des Stils bewegt sich selbst; wo der Stil keins hat, läuft die Signatur */
+  | "scene"
+  /** ein bestimmtes bewegtes Bild, unabhängig vom Stil (src/scenes.ts) */
+  | import("./scenes").SceneKind
   | "particles"
   | "snow"
   | "stars"
@@ -235,7 +303,7 @@ export interface MotionConfig {
   /** Solange die Seite steht: live (Standard, leise und passend zum Stil), breathe (Kacheln atmen nach 90 s), off */
   idle?: "live" | "breathe" | "off";
 }
-export type TransitionKind = "fade" | "blur" | "slide" | "zoom" | "cube" | "flip" | "page" | "curtain" | "circle" | "rise" | "random";
+export type TransitionKind = "fade" | "blur" | "slide" | "zoom" | "cube" | "flip" | "page" | "curtain" | "circle" | "rise" | "morph" | "depth" | "light" | "cascade" | "random";
 export interface TransitionConfig {
   type: TransitionKind;
   /** Sekunden für den ganzen Wechsel */
@@ -248,6 +316,8 @@ export type EventKind = "alarm" | "live" | "info" | "page" | "media" | "effect" 
 
 /** Wie ein Moment erscheint: sanft, weich mit Unschärfe, von unten, aus der Mitte, sofort */
 export type MomentEnter = "fade" | "soft" | "rise" | "zoom" | "none" | "quick";
+
+export type MomentLook = "edge" | "stage" | "urgent" | "card" | "headline";
 
 export interface EventConfig {
   id: string;
@@ -272,6 +342,8 @@ export interface EventConfig {
   reply_select?: string;
   /** Im Kinder-Modus auslösen? Standard: ja, außer Kamera-Momente (live) */
   kids?: boolean;
+  /** Knöpfe auch im Gäste-Modus (fehlt: am Hinweis nein, an der Klingel ja; im Kinder-Modus nie) */
+  guest_answers?: boolean;
   /** Eigene Knöpfe im Klingel-Bild (Tür öffnen, Licht, Skript …) */
   answers?: (TapAction & { name?: string; icon?: string })[];
   title: string;
@@ -325,14 +397,19 @@ export interface EventConfig {
   mini_background?: "none";
   /** Form des Musik-Banners (Karte und Mini-Karte): card (Standard), bar = Leiste über die ganze Breite, cover = großes Cover, Text darunter */
   mini_layout?: "card" | "bar" | "cover" | "pill";
+  /** Vollbild beim Liedwechsel: Darstellung und nächster Titel wie bei der Kachel „Läuft gerade“ (variant, next) */
+  cover_style?: "full" | "blend" | "vinyl" | "stage" | "stage_blend";
+  cover_next?: "end" | "off";
   /** Mini-Ansicht und zusätzlich beim Liedwechsel kurz das Cover im Vollbild */
   mini_full?: boolean;
   /** Kamera-Bild-im-Bild: Ecke, Größe, Form (card mit Text darunter, video = nur Bild mit Titel darauf), Ausblenden-Knöpfe */
   pip_position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
   pip_size?: "small" | "large";
   pip_layout?: "card" | "video";
-  /** Hinweis (info): card = Karte (Standard), headline = Titel riesig über die ganze Seite, Seite dahinter abgedunkelt */
-  info_layout?: "card" | "headline";
+  /** Auftritt: edge = leise Karte am Rand, stage = groß mit Zeichnung (Standard), urgent = ganze Fläche in Warnfarbe, card = Karte wie bis 1.3, headline = Titel riesig */
+  info_layout?: MomentLook;
+  /** Große Zeichnung: Motiv aus moment-art.ts, „icon“ = eigenes Symbol, „none“ = keine; fehlt = passend zum Anlass */
+  art?: string;
   pip_snooze?: boolean;
   /** Antippen des Bild-im-Bilds: full = Kamera im Vollbild (Standard), close = schließen */
   pip_tap?: "full" | "close";
@@ -377,6 +454,17 @@ export interface PlaylistItem {
   follows?: string;
 }
 
+/** Sprechen am Display */
+export interface VoiceConfig {
+  enabled?: boolean;
+  /** Sprachassistent (Pipeline) von HA; fehlt = der bevorzugte */
+  pipeline?: string;
+  /** Antwort auch vorlesen */
+  speak?: boolean;
+  /** Knopf am Rand; false = nur im Schnellmenü */
+  button?: boolean;
+}
+
 export interface DisplayConfig {
   id: string;
   name: string;
@@ -393,8 +481,8 @@ export interface DisplayConfig {
   /** mode: embedded = Dashboard über Ambiframe; screensaver = Dashboard in Fully, Ambiframe als Bildschirmschoner nach idle s */
   control: { enabled: boolean; mode?: "embedded" | "screensaver"; dashboard: string; idle: number };
   events: "all" | string[];
-  /** Diese Taste drücken, wenn sich das Display `after` Sekunden nicht meldet (z. B. Fully „Start-URL laden“) */
-  watchdog?: { button?: string; after?: number; notify?: number };
+  /** Diese Taste drücken, wenn sich das Display `after` Sekunden nicht meldet (z. B. Fully „Start-URL laden“); app: die HA-App neu laden lassen (notify.<app>, iPad im Kiosk-Modus) */
+  watchdog?: { button?: string; app?: string; after?: number; notify?: number };
   /** Selbstheilung: neu laden, wenn die Verbindung zu HA lange weg ist (Minuten, 0 = nie), der Speicher fast voll ist, und nachts zur Uhrzeit „HH:MM“ */
   self_heal?: { enabled?: boolean; offline?: number; memory?: boolean; nightly?: string };
   /** Als Karte (HA-App, iPad): selbst neu laden statt Hinweis mit Knopf; `auto_reload` in der Karte hat Vorrang (Studio: Gerät → iPad) */
@@ -433,16 +521,37 @@ export interface DisplayConfig {
   history_badge_pos?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
   /** Dezente Pfeile unten links/rechts zum Blättern; fehlt = an, wenn das Display bedient wird */
   nav?: boolean;
+  /** Kurze Einführung in die Gesten bei der ersten Berührung; fehlt = an */
+  intro?: boolean;
+  /**
+   * Antippen: fehlt = nur eigene Schalter und Aktionen in Kacheln · view = gar nichts schaltet oder öffnet sich ·
+   * details = Kacheln öffnen sich groß · control = dort und in den Räumen auch bedienen
+   */
+  touch?: "view" | "details" | "control";
+  /** Raum, in dem das Display hängt (ID aus rooms) – beim Bedienen der erste, der sich öffnet */
+  room?: string;
+  /** Großansicht schließt sich nach so vielen Sekunden ohne Berührung (Standard 30) */
+  touch_idle?: number;
+  /** Zeitreise im Schnellmenü: so viele Stunden zurück (0 = aus, Standard 24) */
+  travel_hours?: 0 | 24 | 48 | 72;
+  /** Sprechen: Mikrofon-Knopf und Sprachassistent von HA (fehlt = aus; nur mit touch „control“) */
+  voice?: VoiceConfig;
+  /** Räume bedienen: „plain“ = auf der ruhigen Fläche des Stils statt auf dem Hintergrund der Seite */
+  touch_ground?: "plain";
+  /** Reihenfolge im Raum: used = was hier oft benutzt wird, steht vorn (fehlt = immer gleich) */
+  touch_order?: "used";
   /** OLED-Schutz: Anzeige wandert alle paar Minuten um wenige Pixel */
   oled?: boolean;
+  /** Grafik schonen: Hintergrund steht still (fehlt = nur, wenn das Gerät sonst ruckelt) */
+  lite?: boolean;
   /** Bildschirm aus, solange alle diese Personen nicht zu Hause sind (Momente wecken trotzdem) */
   screen_off?: { away?: string[] };
   /**
    * Anwesenheit vor dem Display (Präsenz-/Bewegungsmelder, Personen): nach `idle_after` Minuten ohne jemanden
-   * ruhen (dim = abdunkeln auf `dim` %, off = Bildschirm aus, page = `idle_page` zeigen); kommt jemand, wacht es auf
+   * ruhen (fehlt oder none = bleibt hell, dim = abdunkeln auf `dim` %, off = Bildschirm aus, page = `idle_page` zeigen); kommt jemand, wacht es auf
    * und zeigt auf Wunsch `wake_page` für `wake_seconds` s. Momente mit „nur wo jemand ist“ fragen dieselben Melder.
    */
-  presence?: { entities?: string[]; idle_after?: number; idle?: "none" | "dim" | "off" | "page"; idle_page?: string; dim?: number; wake_page?: string; wake_seconds?: number };
+  presence?: { entities?: string[]; idle_after?: number; idle?: "none" | "dim" | "off" | "page"; idle_page?: string; dim?: number; wake_page?: string; wake_seconds?: number; wake_touch?: boolean };
   /** Helligkeit nach Raumlicht: Lux-Sensor, min/max in %, ab wie viel Lux dunkel/hell; hardware = Fully-Helligkeit statt nur abdunkeln */
   brightness?: { entity?: string; min?: number; max?: number; dark_lux?: number; bright_lux?: number; hardware?: boolean };
   /** Ohne Verbindung zu HA: calm = letzte Werte gedämpft und dezenter Hinweis (Standard), none = nichts; nach `after` s; Werte `keep` min behalten */
@@ -452,7 +561,7 @@ export interface DisplayConfig {
 }
 
 export type DisplayDesign = Partial<
-  Pick<AmbiframeConfig["design"], "accent" | "evening" | "fonts" | "ambient" | "colors" | "radius" | "card_style" | "gap" | "css" | "language" | "cover_colors" | "cover_players" | "photo_colors" | "photo_tint" | "type_breathe" | "glass" | "data_color" | "palette" | "chart_motion" | "motion" | "ticker_look" | "ha_theme">
+  Pick<AmbiframeConfig["design"], "accent" | "evening" | "fonts" | "ambient" | "colors" | "radius" | "card_style" | "gap" | "css" | "language" | "cover_colors" | "cover_players" | "photo_colors" | "photo_tint" | "type_breathe" | "glass" | "data_color" | "palette" | "tone" | "motif" | "chart_motion" | "motion" | "ticker_look" | "ticker_size" | "ha_theme">
 >;
 
 /** far: aus der Ferne – deutlich größer, Kleingedrucktes (Zweitzeilen, Details) entfällt */
@@ -465,7 +574,10 @@ export interface HomeTickerItem {
   /** Nur auf diesen Displays (leer = auf allen) */
   displays?: string[];
   /** batteries: eine Zeile je Akku unter `below` % (Standard 15) – statt jede Entität einzeln einzutragen */
-  kind?: "batteries" | "warnings" | "group" | "music" | "conflicts" | "history";
+  kind?: "batteries" | "warnings" | "group" | "music" | "conflicts" | "history" | "holidays";
+  /** Bei kind: holidays – auch besondere Tage ohne frei / Aktionstage (Standard an) */
+  special?: boolean;
+  action?: boolean;
   /** Bei kind: history – Mitteilungen der letzten so vielen Minuten (Standard 60) */
   minutes?: number;
   /** Bei kind: conflicts – welche Prüfungen (fehlt = alle): Heizung im selben Bereich, Regen, niemand zu Hause */
@@ -484,6 +596,8 @@ export interface HomeTickerItem {
   hold?: number;
   /** false = Antippen öffnet keine Einzelheiten */
   detail?: boolean;
+  /** Steht als Warnung links fest, der Rest des Bands wechselt daneben (fehlt = läuft mit) */
+  pin?: boolean;
   /** Bei kind: warnings – diese Warn-Entitäten (NINA, DWD); leer = automatisch alle gefundenen */
   warn_entities?: string[];
   /** Bei kind: batteries/conflicts nicht melden (Auto, Saugroboter, Gartentür …) */
@@ -500,7 +614,7 @@ export interface HomeTickerItem {
   icon?: string;
 }
 
-export type Theme = "signature" | "ruhig" | "klar" | "glass" | "daheim" | "editorial" | "aurora" | "pixel" | "arcade" | "cockpit" | "wohnapp" | "axel" | "klartext" | "fallblatt" | "bauhaus" | "softui" | "boho" | "landhaus" | "galerie" | "papier" | "analog" | "eink" | "artdeco" | "terminal" | "verspielt" | "leitsystem" | "swiss" | "rams" | "lobby" | "bilderbuch" | "saisonal" | "hemma" | "hemma_schlicht" | "ha_theme" | "roehre" | "japandi" | "liquid" | "nachtwache"
+export type Theme = "signature" | "ruhig" | "klar" | "glass" | "daheim" | "editorial" | "aurora" | "pixel" | "arcade" | "cockpit" | "wohnapp" | "axel" | "klartext" | "fallblatt" | "bauhaus" | "softui" | "boho" | "landhaus" | "galerie" | "papier" | "analog" | "eink" | "artdeco" | "terminal" | "verspielt" | "leitsystem" | "swiss" | "rams" | "lobby" | "bilderbuch" | "saisonal" | "hemma" | "hemma_schlicht" | "ha_theme" | "roehre" | "japandi" | "liquid" | "nachtwache" | "farbfeld" | "papierschnitt" | "sternkarte"
   // „Jahreszeiten“ zur Laufzeit – nicht in der Konfiguration
   | "saison-weihnachten" | "saison-silvester" | "saison-valentin" | "saison-ostern" | "saison-halloween" | "saison-fruehling" | "saison-sommer" | "saison-herbst" | "saison-winter";
 
@@ -512,7 +626,32 @@ export interface SoundConfig {
   url: string;
 }
 
+/** Raum zum Bedienen – gilt für alle Displays. Nur was in entities steht, lässt sich schalten. */
+export interface RoomConfig {
+  /** Bereich in Home Assistant */
+  id: string;
+  name: string;
+  entities: string[];
+  /** Bewusst weggelassen – alles andere Gefundene zeigt das Studio als „neu“ */
+  skip?: string[];
+}
+
+/** Land und Region für Feiertage und Schulferien (Kürzel aus holiday_data.py) */
+export interface HolidayPlace {
+  country: string;
+  region?: string;
+}
+
 export interface AmbiframeConfig {
+  /** fehlt = Land aus Home Assistant, ohne Region */
+  holidays?: HolidayPlace;
+  rooms?: RoomConfig[];
+  /** Kacheln, die auf allen Seiten stehen (display/fixed.ts) */
+  fixed?: FixedTile[];
+  /** Was die PIN schützt – die PIN selbst liegt nur auf dem Server. leave: Kinder- und Gäste-Modus verlassen, locks: Schloss, Alarm, Garage (fehlt = beides an) */
+  /** „Zeig mir das Wetter“ öffnet Seiten */
+  voice_pages?: boolean;
+  pin?: { leave?: boolean; locks?: boolean; entities?: string[]; minutes?: number };
   version: number;
   /** false = frisch installiert, der Editor startet den Einrichtungsassistenten */
   setup_complete?: boolean;
@@ -539,7 +678,7 @@ export interface AmbiframeConfig {
     /** Momente: Erscheinen und Dauer von Ein-/Ausblenden in s für alle Ereignisse (fehlt = wie bisher) */
     /** stack: mehrere Hinweise gleichzeitig als eine Karte mit „+N“ (fehlt = an; false = nur der neueste) */
     /** evening/morning: Uhrzeiten für „Später erinnern“ (Standard 18:00 / 07:00) */
-    moments?: { enter?: MomentEnter; duration?: number; exit?: number; stack?: boolean; evening?: string; morning?: string };
+    moments?: { enter?: MomentEnter; duration?: number; exit?: number; stack?: boolean; /** „Erledigt“ räumt den Moment auf allen Displays weg (fehlt = an) */ done_everywhere?: boolean; evening?: string; morning?: string; /** classic = Karte, Vollbild und Anlass wie bis 1.3 (fehlt = neuer Auftritt) */ look?: "classic" };
     transition?: Partial<TransitionConfig>;
     /** Eigene Farben je Hell/Dunkel – überschreiben die des Stils */
     colors?: { dark?: ColorSet; light?: ColorSet };
@@ -556,8 +695,12 @@ export interface AmbiframeConfig {
     contrast?: "normal" | "high";
     /** Eigenes CSS für alle Displays */
     css?: string;
-    /** Fertige Farbpalette (nordisch, vampir, mocha, retro, nachtstadt, tagesverlauf) */
+    /** Fertige Farbpalette (Kennungen in styles.ts, PALETTES), tagesverlauf (nach der Uhrzeit) oder eigen (aus tone) */
     palette?: string;
+    /** Palette „eigen“: diese Farbe färbt den ganzen Stil (#rrggbb) */
+    tone?: string;
+    /** Bild im Hintergrund des Stils: fehlt = in den gewählten Farben · style = immer wie der Stil · none = ohne */
+    motif?: "dye" | "style" | "none";
     /** Stil „Wie mein HA-Theme“: Name des HA-Themes; fehlt = das in HA aktive */
     ha_theme?: string;
     /** Farben passend zum Cover der laufenden Musik (Hintergrund, Akzent, Karten) */
@@ -571,15 +714,21 @@ export interface AmbiframeConfig {
     /** Feinheiten der Bewegung (Tempo, Deutlichkeit, nacheinander, Hervorhebung) */
     motion?: Omit<MotionConfig, "style">;
     /** Nachrichten-Laufband am unteren Rand über allen Seiten (Optionen wie beim Nachrichten-Widget) */
-    news_band?: { enabled?: boolean; feeds?: unknown[]; max?: number; speed?: number; /** Zeilen des Laufbands für Zuhause laufen im selben Band vorweg */ mix?: boolean; /** Quellen im Wechsel statt nur nach Zeit */ interleave?: boolean };
+    news_band?: { enabled?: boolean; /** false: Schlagzeilen nicht zum Lesen antippbar */ big_view?: boolean; feeds?: unknown[]; max?: number; speed?: number; /** fade = Meldungen nacheinander einblenden (fehlt = läuft durch) */ flow?: "fade"; /** … jede so viele Sekunden (Standard 8) */ interval?: number; /** Zeilen des Laufbands für Zuhause laufen im selben Band vorweg */ mix?: boolean; /** … verteilt zwischen den Meldungen statt vorweg */ weave?: boolean; /** Meldungen mit diesen Wörtern weglassen (mit Komma getrennt) */ mute?: string; /** kleines Bild vor der Schlagzeile */ thumb?: boolean; /** „vor 12 min“ dahinter */ age?: boolean; /** nur zu diesen Uhrzeiten (fehlt oder leer = immer) */ times?: { after?: string; before?: string }[]; /** Quellen im Wechsel statt nur nach Zeit */ interleave?: boolean; /** Tipps zu Ambiframe zwischen den Meldungen (fehlt = aus) */ tips?: boolean; /** … alle n Minuten (1–60, Standard 5) */ tips_every?: number };
     /** Antippen einer Laufband-Zeile öffnet die Einzelheiten (fehlt = an) */
     ticker_detail?: boolean;
     /** Form der Laufbänder: passend zum Stil (fehlt), Leiste, schwebend oder nur Linie */
     ticker_look?: "bar" | "float" | "line";
+    /** Größe der Laufbänder (fehlt = normal) */
+    ticker_size?: "normal" | "large" | "xlarge";
     /** Laufband am unteren Rand über allen Seiten – nur sichtbar, wenn eine Zeile zutrifft */
     home_ticker?: HomeTickerItem[];
     /** Tempo des Laufbands für Zuhause in px/s (wie beim Nachrichten-Laufband, Standard 45) */
     home_ticker_speed?: number;
+    /** fade = Zeilen nacheinander einblenden (fehlt = läuft durch, wenn sie nicht hineinpassen) */
+    home_ticker_flow?: "fade";
+    /** … jede so viele Sekunden (Standard 8) */
+    home_ticker_interval?: number;
     /** Gespeicherte eigene Stile (Momentaufnahme des Designs) */
     presets?: { name: string; design: Record<string, unknown> }[];
   };
@@ -601,12 +750,14 @@ export interface AmbiframeConfig {
     portrait?: "pair" | "fit" | "fill";
     /** Langsames Zoomen/Schwenken der Fotos: off, soft, strong; fehlt = normal (Richtung wechselt je Foto) */
     motion?: "off" | "soft" | "strong";
+    /** false: am Display kein „Foto nie wieder zeigen“ */
+    hide?: boolean;
   };
   /** Eigene Töne für Ereignisse: Name und Quelle (Link, /local/… oder media-source://…) */
   sounds?: SoundConfig[];
   /** KI-Zusammenfassung (ai_task, bevorzugt Gemini) */
   /** Benachrichtigungen an notify.ambiframe_*: wie lange, Ton, Erinnerung, Optik, nachts, welche Displays */
-  notify?: { duration?: number; sound?: string; reminder?: "off" | number; layout?: "card" | "headline"; later?: boolean; at_night?: boolean; target?: "all" | "present" | "wave"; icon?: string };
+  notify?: { duration?: number; sound?: string; reminder?: "off" | number; layout?: MomentLook; later?: boolean; at_night?: boolean; target?: "all" | "present" | "wave"; icon?: string };
   summary?: { enabled?: boolean; times?: string[]; ai_task?: string; style?: "facts" | "friendly"; /** Abend: erst Rückblick auf den Tag (Standard an) */ review?: boolean; /** Tageswerte für den Abendrückblick */ review_entities?: string[] };
   displays: DisplayConfig[];
   pages: PageConfig[];
@@ -619,10 +770,29 @@ export interface AmbiframeConfig {
 }
 
 export interface Photo {
+  /** bleibt gleich, auch wenn sich die Adresse ändert – für „nie wieder zeigen“ */
+  id?: string;
   url: string;
   credit: string;
+  /** Aufnahmetag (JJJJ-MM-TT), Ortsname und Größe – soweit die Quelle sie liefert */
+  taken?: string;
+  place?: string;
+  w?: number;
+  h?: number;
+  /** weitere Fotos der Collage oder Dreierreihe */
+  more?: Photo[];
   /** zweites Hochkant-Foto daneben (Querformat-Display) */
   pair?: string;
+  pairId?: string;
   /** Hochkant-Foto ganz zeigen, unscharf hinterlegt */
   fit?: boolean;
+  /** Anordnung für dieses Mal, wenn die Seite würfelt (background.layout „mix“) */
+  layout?: PageConfig["background"]["layout"];
+  /** Inszenierung und wie lange sie steht (s) */
+  scene?: Scene;
+  secs?: number;
+  /** Foto-Rätsel zu diesem Foto (background.quiz) */
+  quiz?: import("./display/photo-quiz").Quiz;
+  /** gewürfelter Rahmen (background.frame „mix“) */
+  look?: "full" | "mat" | "black" | "wood" | "polaroid";
 }

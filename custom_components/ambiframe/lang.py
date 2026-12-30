@@ -8,8 +8,9 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-from .const import LANGUAGES
+from .const import DOMAIN, LANGUAGES
 
 _NAMES = {
     "nl": {"Bilderrahmen": "Fotolijst", "StandBy": "StandBy", "Wetter": "Weer", "Zuhause": "Thuis", "Müll": "Afval", "Nacht": "Nacht"},
@@ -41,3 +42,8 @@ def tr(lang: str, text: str) -> str:
     if lang == "de":
         return text
     return _NAMES.get(lang, {}).get(text) or _EN.get(text, text)
+
+
+def fail(key: str, kind: type[HomeAssistantError] = ServiceValidationError, **values: object) -> HomeAssistantError:
+    """Fehler eines Dienstes: Home Assistant zeigt ihn in der Sprache des Benutzers (translations → exceptions)."""
+    return kind(translation_domain=DOMAIN, translation_key=key, translation_placeholders={k: str(v) for k, v in values.items()})

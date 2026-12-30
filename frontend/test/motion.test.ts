@@ -41,8 +41,8 @@ describe("Musik im Laufband", () => {
   });
 });
 
-import { staying } from "../src/display/display";
-import { kenBurns } from "../src/display/page";
+import { staying } from "../src/display/page-transitions";
+import { kenBurns } from "../src/display/photo-layout";
 
 describe("Seitenwechsel und Fotos", () => {
   const w = (id: string, type: string, x: number, options = {}) => ({ id, type, x, y: 0, w: 4, h: 2, options });
@@ -50,7 +50,7 @@ describe("Seitenwechsel und Fotos", () => {
   it("gleiches Widget an gleicher Stelle bleibt stehen – nicht bei anderem Hintergrund oder derselben Seite", () => {
     const a = page("a", [w("uhr", "clock", 0), w("x", "weather", 4)]);
     const b = page("b", [w("uhr2", "clock", 0), w("y", "weather", 4, { entity: "weather.b" })]);
-    expect(staying(a, b, "landscape")).toEqual({ prev: new Set(["uhr"]), next: new Set(["uhr2"]) });
+    expect(staying(a, b, "landscape")).toEqual({ prev: new Set(["uhr"]), next: new Set(["uhr2"]), pairs: new Map([["uhr2", "uhr"]]) });
     expect(staying(a, page("c", [w("u", "clock", 0)], "photo"), "landscape")).toBeUndefined();
     expect(staying(a, a, "landscape")).toBeUndefined();
   });

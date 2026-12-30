@@ -2,6 +2,7 @@
 // beim Seitenwechsel bleibt es kurz offen, damit die nächste Seite nicht neu abonnieren muss.
 import { locale, t } from "./i18n";
 import type { ReactiveController, ReactiveControllerHost } from "lit";
+import { keepLive } from "./live";
 import type { Hass } from "./types";
 
 export const isTemplate = (s: unknown): s is string => typeof s === "string" && (s.includes("{{") || s.includes("{%"));
@@ -14,7 +15,7 @@ export interface TemplateValue {
 interface Sub {
   last?: TemplateValue;
   listeners: Set<(r: TemplateValue) => void>;
-  unsub?: Promise<(() => unknown) | undefined>;
+  stop?: () => void;
   closeTimer?: number;
 }
 
@@ -30,16 +31,13 @@ export const watchTemplate = (hass: Hass, template: string, cb: (r: TemplateValu
       s.last = r;
       s.listeners.forEach((l) => l(r));
     };
-    s.unsub = hass.connection
-      .subscribeMessage<{ result?: unknown; error?: string }>(
-        (msg) => emit(msg.error !== undefined ? { error: msg.error } : { value: msg.result }),
-        { type: "ambiframe/template/subscribe", template },
-      )
-      .catch((err: { message?: string }) => {
-        if (subs.get(template) === s) subs.delete(template);
-        emit({ error: err?.message ?? t("Vorlage nicht verfügbar") });
-        return undefined;
-      });
+    s.stop = keepLive<{ result?: unknown; error?: string }>(
+      hass,
+      (msg) => emit(msg.error !== undefined ? { error: msg.error } : { value: msg.result }),
+      { type: "ambiframe/template/subscribe", template },
+      // HA startet noch: der letzte gute Wert bleibt stehen
+      (err) => s.last?.value === undefined && emit({ error: err.message ?? t("Vorlage nicht verfügbar") }),
+    );
   }
   const s = sub;
   clearTimeout(s.closeTimer);
@@ -51,7 +49,7 @@ export const watchTemplate = (hass: Hass, template: string, cb: (r: TemplateValu
     s.closeTimer = window.setTimeout(() => {
       if (s.listeners.size || subs.get(template) !== s) return;
       subs.delete(template);
-      void s.unsub?.then((u) => u?.());
+      s.stop?.();
     }, 3000);
   };
 };

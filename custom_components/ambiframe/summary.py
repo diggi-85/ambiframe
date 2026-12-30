@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SIGNAL_CONFIG_UPDATED
+from .const import DOMAIN, SIGNAL_CONFIG_UPDATED, all_tiles
 from .lang import resolve_lang
 
 if TYPE_CHECKING:
@@ -160,12 +160,7 @@ class SummaryService:
     # ───────── Daten sammeln (nur, was Ambiframe ohnehin zeigt) ─────────
 
     def _widgets(self, kind: str) -> list[dict[str, Any]]:
-        return [
-            widget.get("options") or {}
-            for page in self.store.config.get("pages", [])
-            for widget in page.get("widgets", [])
-            if widget.get("type") == kind
-        ]
+        return [widget.get("options") or {} for widget in all_tiles(self.store.config) if widget.get("type") == kind]
 
     def _state(self, entity_id: str | None) -> str | None:
         state = self.hass.states.get(entity_id) if entity_id else None
@@ -398,17 +393,19 @@ class SummaryService:
         """Geplante Läufe: bei Fehlern später erneut versuchen statt auszufallen."""
         result = await self.async_generate()
         for minutes in RETRY_MINUTES:
-            if result is not None or not self.settings.get("enabled"):
+            if result is not None:
                 break
-            _LOGGER.info("Ambiframe: neuer Versuch der Zusammenfassung in %d min", minutes)
+            _LOGGER.info("Ambiframe: trying the summary again in %d min", minutes)
             await asyncio.sleep(minutes * 60)
+            if not self._unsub_times:  # inzwischen ausgeschaltet oder entladen
+                break
             result = await self.async_generate()
         return result
 
     async def async_generate(self) -> dict[str, Any] | None:
         entity = self._ai_task()
         if not entity:
-            _LOGGER.warning("Ambiframe: keine KI für die Zusammenfassung gefunden (ai_task mit Gemini einrichten)")
+            _LOGGER.warning("Ambiframe: no AI found for the summary (set up ai_task, for example with Gemini)")
             return None
         async with self._lock:
             now = dt_util.now()
@@ -453,12 +450,12 @@ class SummaryService:
                     return_response=True,
                 )
             except HomeAssistantError as err:
-                _LOGGER.warning("Ambiframe: Zusammenfassung fehlgeschlagen: %s", err)
+                _LOGGER.warning("Ambiframe: summary failed: %s", err)
                 return None
             text = str((response or {}).get("data") or "").strip()
             headline, points = parse_answer(text)
             if not headline and not points:
-                _LOGGER.warning("Ambiframe: KI-Antwort ohne verwertbaren Inhalt: %s", text[:200])
+                _LOGGER.warning("Ambiframe: AI answer without usable content: %s", text[:200])
                 return None
             self.summary = {
                 "headline": headline,
@@ -470,5 +467,5 @@ class SummaryService:
             }
             await self._persist.async_save(self.summary)
             async_dispatcher_send(self.hass, SIGNAL_SUMMARY_UPDATED, self.summary)
-            _LOGGER.debug("Ambiframe: Zusammenfassung (%s): %s", period, headline)
+            _LOGGER.debug("Ambiframe: summary (%s): %s", period, headline)
             return self.summary

@@ -87,8 +87,11 @@ notify:
         select:
           translation_key: notify_layout
           options:
-            - card
+            - edge
+            - stage
+            - urgent
             - headline
+            - card
     target:
       required: false
       selector:

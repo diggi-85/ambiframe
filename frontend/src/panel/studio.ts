@@ -4,32 +4,60 @@
 // Gestalten einer Seite (Raster, Widgets) öffnet den Seiteneditor im Studio. Rückgängig, Speichern, Hinweise der
 // Prüfung, eigene Farben, Stile, YAML und der Einrichtungsassistent beim ersten Start gehören ebenfalls hierher.
 import { dump, load } from "js-yaml";
-import { unsafeSVG } from "lit/directives/unsafe-svg.js";
-import qrcode from "qrcode-generator";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import "../display/display";
 import type { AfDisplay } from "../display/display";
-import { lang, locale, t } from "../i18n";
+import { errText, lang, locale, t } from "../i18n";
+import { keepLive } from "../live";
 import { anyIcon, brandMark, iconSvg } from "../icons";
-import { PALETTES, THEME_DEFS, normalizeTheme } from "../styles";
-import type { AmbiframeConfig, AmbientKind, Condition, DisplayConfig, EventConfig, Hass, HassEntity, PageConfig, PlaylistItem, SoundConfig, Weekday, WidgetConfig } from "../types";
+import { THEME_DEFS, lifeOf, motionOf, normalizeTheme } from "../styles";
+import { SCENES, isScene, sceneOf } from "../scenes";
+import type { AmbiframeConfig, AmbientKind, DisplayConfig, EventConfig, Hass, HassEntity, PageConfig, PlaylistItem, SoundConfig, Weekday, WidgetConfig, HolidayPlace } from "../types";
 import { ago, weekdayShort } from "../util";
-import { formContext, getPath, isAdvanced, type Field } from "../editor/form";
+import { ref } from "lit/directives/ref.js";
+import type { AfHolidayPlace } from "../editor/holiday-place";
+import { formContext, getPath, type Field } from "../editor/form";
 import "../editor/form";
 import "../editor/sounds";
 import "../editor/page-editor";
+import { addFixed, fixedReach, reachText } from "../editor/fixed-tiles";
 import "../editor/wizard";
+import "../editor/connect";
+import { clearProgress, firstSteps, pauseSetup, readProgress, setupPaused, showFirstSteps, type SetupMode } from "../editor/setup-progress";
+import { WHEN, applyPage, whenOf, type NewPage } from "../editor/page-recipes";
+import "../editor/page-wizard";
+import { pageMatches, SEARCH_FROM } from "../editor/page-search";
+import { paletteCss, paletteName, palettePicker, sourceOf, type ColorChoice } from "../editor/palette-picker";
 import { BEST_READ, RECOMMENDED, pageThumb, styleThumb, styleThumbCss, themeGroups } from "../editor/style-thumb";
+import { STRENGTHS, sceneGallery, sceneGalleryCss, sceneLook, sceneTile } from "../editor/scene-gallery";
 import "./status-view";
+import { allDisplayFields } from "./all-displays";
+import { bulkForm, changedValues, MIXED, setEach } from "./bulk-pages";
+import { alignOrder, movePage, otherOrder } from "./page-order";
+import "./pin-editor";
+import "./hidden-photos";
+import { TOUCH_KEYS } from "./touch-editor";
 import "./gallery-view";
 import "./versions-view";
+import "./changes-view";
+import "./style-compare";
+import "./day-view";
+import "./stats-view";
+import "./bug-report";
+import { configChanges, countChanges, type Change } from "./changes";
+import { dropDraft, fingerprint, keepDraft, readDraft, type DraftBackup } from "./draft-backup";
+import { REPO_URL, starDone, starHint } from "./star-hint";
 import type { AfPageEditor } from "../editor/page-editor";
 import { DEVICES, SIDE_BY_SIDE, deviceSize } from "../editor/devices";
 import type { Note } from "../editor/page-editor";
 import { checkHealth, type HealthGo, type PhotoHealth } from "../editor/health";
-import { PROFILES, displayFromProfile, profilePlaylist, usesPhotos } from "../editor/profiles";
-import { MOMENT_TEMPLATES, momentFrom, roomSetup, roomsOf } from "../editor/suggest";
-import { AMBIENT_OPTIONS, colorFields, dashboardsOf, DESIGN_FIELDS, DESIGN_MOMENT_FIELDS, DISPLAY_DESIGN_FIELDS, EVENT_MOTION_FIELDS, HOME_TICKER_FIELDS, MOMENT_ENTER_OPTIONS, NEWS_BAND_FIELDS, DISPLAY_PHOTO_FIELDS, DISPLAY_OFFLINE_FIELDS, DISPLAY_SOUND_FIELDS, DISPLAY_STREAM_FIELDS, displayFields, displayPresenceFields, NOTIFY_FIELDS, eventFields, LOOK_FIELDS, MOTION_FIELDS, PAGE_MOTION_FIELDS, PAGE_TEMPLATES, PHOTO_MOTION_FIELDS, SHAPE_FIELDS, slug, SUMMARY_FIELDS, TILE_MOTION_FIELDS, TRANSITION_OPTIONS, uniqueId } from "../editor/schemas";
+import { PROFILES, profilePlaylist, usesPhotos } from "../editor/profiles";
+import { applyMoment, type NewMoment } from "../editor/moment-recipes";
+import { KIND_ICON, KIND_TEXT, momentSentence } from "../editor/moment-text";
+import "../editor/moment-wizard";
+import { followRenames } from "../family";
+import { controlAreas } from "../rooms";
+import { AMBIENT_OPTIONS, INFO_LOOK_OPTIONS, colorFields, dashboardsOf, DESIGN_FIELDS, DESIGN_MOMENT_FIELDS, DISPLAY_DESIGN_FIELDS, EVENT_MOTION_FIELDS, HOME_TICKER_FIELDS, MOMENT_ENTER_OPTIONS, NEWS_BAND_FIELDS, PAGE_FIELDS, DISPLAY_PHOTO_FIELDS, FRAME_FIELDS, DISPLAY_OFFLINE_FIELDS, DISPLAY_SOUND_FIELDS, DISPLAY_STREAM_FIELDS, displayFields, displayPresenceFields, NOTIFY_FIELDS, eventFields, LOOK_FIELDS, MOTION_FIELDS, PAGE_MOTION_FIELDS, PHOTO_MOTION_FIELDS, PIN_FIELDS, SHAPE_FIELDS, slug, SUMMARY_FIELDS, TILE_MOTION_FIELDS, TRANSITION_OPTIONS, uniqueId, VOICE_PAGES_FIELDS } from "../editor/schemas";
 import { HOUSE_KEYS, lookOnly, missingEntities, pickFile, saveFile } from "../share";
 import {
   applyEventMood,
@@ -54,21 +82,6 @@ import { define } from "../widgets/base";
 import { WIDGETS } from "../widgets/registry";
 import { hexOf, loadPalette } from "../display/cover";
 
-/** Häufige Zustände als Satz statt als Rohwert („run“) */
-const STATE_SAYS: Record<string, string> = {
-  run: "Wenn {name} läuft",
-  running: "Wenn {name} läuft",
-  playing: "Wenn {name} spielt",
-  finished: "Wenn {name} fertig ist",
-  complete: "Wenn {name} fertig ist",
-  completed: "Wenn {name} fertig ist",
-  done: "Wenn {name} fertig ist",
-  open: "Wenn {name} aufgeht",
-  closed: "Wenn {name} zugeht",
-  home: "Wenn {name} nach Hause kommt",
-  not_home: "Wenn {name} das Haus verlässt",
-};
-
 /** Seite „Alle Displays“ */
 const ALL = "__all";
 
@@ -83,14 +96,10 @@ interface DisplayStatus {
 
 const toYaml = (c: unknown) => dump(c, { lineWidth: 120, noRefs: true });
 
-/** „Erweitert“ pro Gerät merken */
-const ADVANCED_KEY = "ambiframe-editor-advanced";
-const readAdvanced = (): boolean => {
-  try {
-    return localStorage.getItem(ADVANCED_KEY) === "1";
-  } catch {
-    return false;
-  }
+/** Ganze Konfiguration im Entwurf austauschen */
+const replaceConfig = (c: AmbiframeConfig, next: AmbiframeConfig): void => {
+  for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
+  Object.assign(c, structuredClone(next));
 };
 
 /** Vorschau-Gerät pro Display merken (nur in diesem Browser) */
@@ -103,7 +112,7 @@ const readDevices = (): Record<string, string> => {
   }
 };
 
-type Step = "ort" | "inhalte" | "aussehen" | "bewegung" | "momente" | "laufband" | "technik";
+type Step = "ort" | "inhalte" | "aussehen" | "bewegung" | "momente" | "laufband" | "steuerung" | "technik";
 /** Reiter eines Displays: was es zeigt, wie es aussieht, wann etwas passiert, wo es hängt (Gerät = Ort und Technik) */
 const DISPLAY_STEPS: [Step, string, string][] = [
   ["inhalte", "Inhalte", "Was soll es zeigen?"],
@@ -112,13 +121,6 @@ const DISPLAY_STEPS: [Step, string, string][] = [
   ["momente", "Momente", "Wann soll etwas passieren?"],
   ["ort", "Gerät", "Wo hängt es, wie wird es bedient?"],
 ];
-/** Einrichtung eines neuen Displays: erst der Ort, dann der Rest */
-const WIZARD_STEPS: [Step, string, string][] = [
-  ["ort", "Ort & Gerät", "Wo hängt es?"],
-  ["inhalte", "Inhalte", "Was soll es zeigen?"],
-  ["aussehen", "Aussehen", "Wie soll es wirken?"],
-  ["momente", "Momente", "Wann soll etwas passieren?"],
-];
 const STEP_ICON: Record<Step, string> = {
   inhalte: "mdi:view-carousel-outline",
   aussehen: "mdi:palette-outline",
@@ -126,6 +128,7 @@ const STEP_ICON: Record<Step, string> = {
   momente: "mdi:bell-ring-outline",
   ort: "mdi:tablet",
   laufband: "mdi:ticker",
+  steuerung: "mdi:lightbulb-outline",
   technik: "mdi:image-multiple-outline",
 };
 const ALL_STEPS: [Step, string, string][] = [
@@ -134,6 +137,8 @@ const ALL_STEPS: [Step, string, string][] = [
   ["momente", "Momente", "Wenn … dann … – für alle Displays"],
   ["laufband", "Laufbänder", "Was unten durchläuft: Zuhause und Nachrichten"],
   ["inhalte", "Seiten", "Alle Seiten, die Displays zeigen können"],
+  ["steuerung", "Bedienung", "Was man an den Displays bedienen darf: Räume, Geräte und Szenen"],
+  ["ort", "Gerät", "Bildschirm, Mitteilungen, Nacht, Anwesenheit und Töne aller Displays"],
   ["technik", "Fotos & KI", "Gemeinsame Quellen und Dienste"],
 ];
 
@@ -204,24 +209,17 @@ export const parseTimes = (raw: string): string[] =>
   ];
 
 /** Was ein einzelnes Display vom Aussehen selbst haben darf (validation.DISPLAY_DESIGN) – für „Eigene Stile“ hier anwenden */
-const DISPLAY_DESIGN_KEYS = ["accent", "evening", "fonts", "ambient", "colors", "radius", "card_style", "gap", "css", "cover_colors", "photo_colors", "photo_tint", "type_breathe", "glass", "data_color", "palette", "chart_motion", "motion", "ha_theme"];
-const ELSEWHERE = new Set(["name", "theme", "mode", "transition.type", "transition.duration", "ticker", "home_ticker"]);
+const DISPLAY_DESIGN_KEYS = ["accent", "evening", "fonts", "ambient", "colors", "radius", "card_style", "gap", "css", "cover_colors", "photo_colors", "photo_tint", "type_breathe", "glass", "data_color", "palette", "tone", "motif", "chart_motion", "motion", "ha_theme"];
+const ELSEWHERE = new Set(["name", "theme", "mode", "transition.type", "transition.duration", "ticker", "home_ticker", ...TOUCH_KEYS]);
 /** Laufbänder je Display – stehen bei den Inhalten */
 const TICKER_KEYS = ["home_ticker", "ticker"];
+/** Form und Größe der Laufbänder stehen bei ihnen, nicht unter „Aussehen“ */
+const isBandLook = (f: Field): boolean => f.key === "design.ticker_look" || f.key === "design.ticker_size";
 
 /** Feinschliff ohne das, was oben schon als Karten/Knöpfe steht (Palette, Animation, Cover-Farben, Kacheln) */
-const SHOWN_ABOVE = new Set(["design.palette", "design.ambient.type", "design.cover_colors", "design.photo_colors", "design.card_style", "design.gap", "design.radius"]);
+const SHOWN_ABOVE = new Set(["design.palette", "design.tone", "design.motif", "design.ambient.type", "design.ambient.strength", "design.cover_colors", "design.photo_colors", "design.card_style", "design.gap", "design.radius"]);
 const notShownAbove = (fields: Field[]): Field[] => fields.filter((f) => !SHOWN_ABOVE.has(f.key));
 
-/** „Wann?“ als einfache Sätze – jede Wahl ist eine ganz normale Bedingung (show_if) */
-const WHEN: { id: string; name: string; show_if: Condition[] }[] = [
-  { id: "always", name: "immer", show_if: [] },
-  { id: "morning", name: "nur morgens", show_if: [{ condition: "time", after: "05:00", before: "11:00" }] },
-  { id: "day", name: "nur tagsüber", show_if: [{ condition: "time", after: "08:00", before: "18:00" }] },
-  { id: "evening", name: "nur abends", show_if: [{ condition: "time", after: "17:00", before: "23:00" }] },
-];
-/** Zeitfenster eines Eintrags als Abschnitte des Tages in Minuten – für das Band „Was läuft wann?“ */
-// shortcut: nur die erste Uhrzeit-Bedingung zählt; bei mehreren Zeitfenstern je Eintrag die Schnittmenge rechnen
 /** Ziel beim Ziehen mit dem Finger: der Eintrag unter dem Finger, in einer Lücke der nächste, darunter der letzte */
 export const dropIndex = (y: number, rows: { top: number; bottom: number }[]): number => {
   if (!rows.length) return 0;
@@ -229,22 +227,9 @@ export const dropIndex = (y: number, rows: { top: number; bottom: number }[]): n
   return at === -1 ? rows.length - 1 : at;
 };
 
-export const dayBands = (show_if?: Condition[]): [number, number][] => {
-  const c = show_if?.find((x) => x.condition === "time") as { after?: string; before?: string } | undefined;
-  const min = (v?: string) => {
-    const m = /^(\d{1,2}):(\d{2})/.exec(v ?? "");
-    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-  };
-  const a = min(c?.after) ?? 0;
-  const b = min(c?.before) ?? 1440;
-  return a > b ? [[0, b], [a, 1440]] : [[a, b]]; // über Mitternacht: zwei Abschnitte
-};
-const whenOf = (show_if?: Condition[]) =>
-  !show_if?.length ? "always" : (WHEN.find((w) => JSON.stringify(w.show_if) === JSON.stringify(show_if))?.id ?? "custom");
-
-/** Atmosphäre in Gruppen statt einer langen Liste */
+/** Lichtstimmungen in Gruppen statt einer langen Liste – die bewegten Bilder stehen in ihrer Galerie */
 const AMBIENT_GROUPS: [string, AmbientKind[]][] = [
-  ["Ruhig", ["none", "particles", "flow", "hue", "bokeh", "mist", "aurora"]],
+  ["Ruhig", ["particles", "flow", "hue", "bokeh", "mist", "aurora"]],
   ["Gemütlich", ["fire", "lava", "waves", "glitter"]],
 ];
 // abgeschaffte Effekte (Sternenflug, „Wie das Wetter“ …) bleiben in alten Konfigs gültig, zeigen aber nichts – also „Aus“
@@ -275,7 +260,7 @@ const pageMotionSummary = (p: PageConfig): string => {
     [
       p.transition?.type || p.transition?.duration ? t("eigener Seitenwechsel") : "",
       p.motion && Object.keys(p.motion).length ? t("eigene Bewegung") : "",
-      p.background?.ambient ? t("eigene Atmosphäre") : "",
+      p.background?.ambient ? t("eigene Hintergrund-Animation") : "",
       tiles ? t("{n} Kacheln eigen", { n: tiles }) : "",
     ]
       .filter(Boolean)
@@ -290,19 +275,6 @@ const pagesMotionSummary = (c: AmbiframeConfig): string => {
 /** Ohne Auslöser (bzw. Player bei Musik) lässt sich ein Moment nicht speichern */
 export const needsTrigger = (ev: EventConfig): boolean =>
   ev.kind === "media" ? !ev.entities?.length : !ev.entity && !ev.entities?.length;
-
-const KIND_TEXT: Record<string, string> = {
-  alarm: "Vollbild",
-  live: "Bild-im-Bild",
-  info: "Hinweis",
-  page: "Seite zeigen",
-  media: "Musik-Cover",
-  effect: "Anlass-Animation",
-};
-/** Symbol eines Moments ohne eigenes Icon – passend dazu, wie er erscheint */
-const KIND_ICON: Record<string, string> = { alarm: "bell", live: "cam", info: "info", media: "music", page: "page", effect: "sparkle", control: "carousel" };
-/** Taste: was sie auf dem Display tut */
-const CONTROL_TEXT: Record<string, string> = { next: "nächste Seite", prev: "vorherige Seite", pause: "anhalten oder weiter", page: "zu „{page}“ springen" };
 
 /** Vorschau-Wetter: so tun, als wäre es draußen so */
 /** Stile nach Wirkung gruppiert: vorne eine kleine Auswahl, der Rest unter „Mehr Stile“; Unbekanntes landet unter „Weitere“ */
@@ -321,6 +293,32 @@ export const removeDisplay = (c: AmbiframeConfig, id: string): void => {
       }
   };
   walk({ ...c, displays: undefined });
+};
+
+/**
+ * Display mit allen Einstellungen kopieren; Ergebnis: seine Kennung. Was „nur auf diesen Displays“ gilt, gilt auch auf der Kopie.
+ * Die Überwachung bleibt weg: Ihre Taste startet das alte Gerät neu, und bis das neue hängt, käme nur „offline“.
+ */
+export const copyDisplay = (c: AmbiframeConfig, id: string): string => {
+  const from = c.displays.find((d) => d.id === id);
+  if (!from) return "";
+  const names = new Set(c.displays.map((d) => d.name));
+  let name = t("{name} (Kopie)", { name: from.name });
+  for (let n = 2; names.has(name); n++) name = t("{name} (Kopie {n})", { name: from.name, n });
+  const next = uniqueId(slug(name) || "display", ["ambiframe", ...c.displays.map((d) => d.id)]);
+  c.displays.splice(c.displays.indexOf(from) + 1, 0, { ...structuredClone(from), id: next, name });
+  delete c.displays.find((d) => d.id === next)!.watchdog;
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "displays" && Array.isArray(x) && x.includes(id)) x.push(next);
+        else walk(x);
+      }
+  };
+  walk({ ...c, displays: undefined });
+  c.displays.forEach(walk);
+  return next;
 };
 
 /** Pfeiltasten, Pos1 und Ende in einer Reiterleiste */
@@ -345,19 +343,25 @@ export class AmbiframeStudio extends LitElement {
     view: { state: true },
     displayId: { state: true },
     step: { state: true },
-    wizard: { state: true },
+    setup: { state: true },
+    showSteps: { state: true },
+    star: { state: true },
     pageIdx: { state: true },
     previewMode: { state: true },
     hoverTheme: { state: true },
+    hoverColor: { state: true },
     themeFilter: { state: true },
     look: { state: true },
     openEvent: { state: true },
     dirty: { state: true },
     saving: { state: true },
     status: { state: true },
-    advanced: { state: true },
     narrow: { attribute: false },
     editPage: { state: true },
+    pageWizard: { state: true },
+    bulk: { state: true },
+    bulkEdit: { state: true },
+    momentWizard: { state: true },
     note: { state: true },
     moreOpen: { state: true },
     rowMenu: { state: true },
@@ -372,6 +376,13 @@ export class AmbiframeStudio extends LitElement {
     summaryNote: { state: true },
     canUndo: { state: true },
     canRedo: { state: true },
+    offer: { state: true },
+    changesOpen: { state: true },
+    pageQuery: { state: true },
+    compareOpen: { state: true },
+    dayOpen: { state: true },
+    statsOpen: { state: true },
+    reportOpen: { state: true },
   };
 
   hass?: Hass;
@@ -380,6 +391,22 @@ export class AmbiframeStudio extends LitElement {
   narrow = false;
   /** Seiteneditor: welche Seite, und wohin „Zurück“ führt */
   editPage = "";
+  /** Dialog „Zwei Stile vergleichen“ offen */
+  private compareOpen = false;
+  /** Dialog „Ein Tag im Zeitraffer“ offen */
+  private dayOpen = false;
+  /** Dialog „Seitenstatistik“ offen */
+  private statsOpen = false;
+  /** Dialog „Fehler melden“ offen */
+  private reportOpen = false;
+  /** Suchtext über der Wiedergabe und der Bibliothek */
+  pageQuery = "";
+  /** Assistent „Neue Seite“ offen */
+  pageWizard = false;
+  /** Mehrere Seiten ändern: die gewählten (null = Auswahl aus) und ob das Formular dazu offen ist */
+  bulk: string[] | null = null;
+  bulkEdit = false;
+  momentWizard = false;
   private backView: "overview" | "display" = "overview";
   note: Note | null = null;
   private noteTimer?: number;
@@ -403,37 +430,58 @@ export class AmbiframeStudio extends LitElement {
   /** Formular, das gerade ändert – aufeinanderfolgende Eingaben ergeben einen Rückgängig-Schritt */
   private formKey = "";
   private statusTimer?: number;
-  /** Einrichtungsassistent beim ersten Start übersprungen */
-  private wizardSkipped = false;
   /** Display-ID oder ALL für die Seite „Alle Displays“ */
   displayId = "";
   step: Step = "ort";
-  /** Assistent: dieselben Schritte nacheinander, mit Weiter/Zurück */
-  wizard = false;
+  /** Offener Einrichtungsassistent: erster Start oder weiteres Display */
+  setup: SetupMode | "" = "";
+  private showSteps = firstSteps();
+  /** Bitte um einen Stern unten in der Übersicht */
+  private star = false;
   pageIdx = 0;
   previewMode: "" | "light" | "dark" | "night" = "";
   /** Vorschau-Gerät je Display ("" = frei, wie bisher); "__side" = mehrere nebeneinander */
   private previewDevices = readDevices();
   hoverTheme = "";
+  hoverColor?: ColorChoice;
   /** Stil-Auswahl eingrenzen: alle, nur Kachel-Stile oder nur Stile ohne Kacheln */
   themeFilter: "" | "tiles" | "plain" = "";
   openEvent = "";
   dirty = false;
   saving = false;
-  advanced = readAdvanced();
   status: Record<string, DisplayStatus> = {};
   private saved = "";
+  /** Wie der Server den gespeicherten Stand zurückgibt (geprüft, Vorgaben ergänzt) – kann vom Geschickten abweichen */
+  private base = "";
   /** Neuerer Stand vom Server, solange hier ungespeicherte Änderungen offen sind */
   private external = "";
+  /** Entwurf vom letzten Mal, der nie gespeichert wurde – wird angeboten, nie still übernommen */
+  private offer?: DraftBackup;
+  private keepTimer?: number;
+  /** Dialog „Änderungen“ offen */
+  private changesOpen = false;
   /** Auf dem Server liegt eine neuere Fassung des Studios als die geladene */
   newVersion = false;
   private versionTimer?: number;
   private onVisible = (): void => {
-    if (!document.hidden) void this.checkVersion();
+    if (document.hidden) this.keep();
+    else void this.checkVersion();
+  };
+
+  /** Entwurf jetzt im Browser sichern */
+  private keep = (): void => {
+    clearTimeout(this.keepTimer);
+    this.keepTimer = undefined;
+    if (this.dirty && this.draft) keepDraft({ at: Date.now(), user: this.hass?.user?.id ?? "", base: fingerprint(this.base), config: this.draft });
+  };
+
+  /** Tab zu oder neu geladen, während etwas offen ist: Der Browser fragt nach */
+  private onLeave = (e: BeforeUnloadEvent): void => {
+    if (this.dirty) e.preventDefault();
   };
 
   /**
-   * Neuere Fassung auf dem Server? Nur einen Knopf oben zeigen – Neuladen träfe ganz Home Assistant, das entscheidet
+   * Neuere Fassung auf dem Server? Eine Leiste oben sagt es – Neuladen träfe ganz Home Assistant, das entscheidet
    * der Benutzer. Mit offenen Änderungen wird erst gespeichert, damit nie eine alte Fassung die Konfiguration schreibt.
    */
   async checkVersion(): Promise<void> {
@@ -458,7 +506,7 @@ export class AmbiframeStudio extends LitElement {
 
   /** Einmal gewarnt: der nächste Klick auf „Speichern“ überschreibt */
   private overwrite = false;
-  private unsubConfig?: Promise<unknown>;
+  private stopConfig?: () => void;
 
   private fitObserver = new ResizeObserver(() => this.fitDevices());
 
@@ -473,28 +521,37 @@ export class AmbiframeStudio extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    void this.load();
+    // HA nimmt die Ansicht nach einer Weile im Hintergrund aus der Seite und setzt dasselbe Element wieder ein: Offene Änderungen bleiben
+    if (this.draft && this.dirty) {
+      this.watchConfig();
+      this.watchLast();
+      void this.loadStatus();
+    } else void this.load();
     window.addEventListener("keydown", this.onKey);
     window.addEventListener("pointerdown", this.onOutside);
     this.statusTimer = window.setInterval(() => void this.loadStatus(), 15e3);
     // Nach einem Update (HACS) läuft hier sonst die alte Fassung weiter, bis jemand hart neu lädt
     this.versionTimer = window.setInterval(() => void this.checkVersion(), 120e3);
     document.addEventListener("visibilitychange", this.onVisible);
+    window.addEventListener("beforeunload", this.onLeave);
+    window.addEventListener("pagehide", this.keep);
     void this.checkVersion();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this.keep();
+    window.removeEventListener("beforeunload", this.onLeave);
+    window.removeEventListener("pagehide", this.keep);
     this.fitObserver.disconnect();
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener("pointerdown", this.onOutside);
     document.removeEventListener("visibilitychange", this.onVisible);
     clearInterval(this.statusTimer);
     clearInterval(this.versionTimer);
-    void this.unsubConfig?.then((u) => (typeof u === "function" ? u() : undefined)).catch(() => undefined);
-    this.unsubConfig = undefined;
-    void this.unsubLast?.then((u) => (typeof u === "function" ? u() : undefined)).catch(() => undefined);
-    this.unsubLast = undefined;
+    this.stopConfig?.();
+    this.stopLast?.();
+    this.stopConfig = this.stopLast = undefined;
   }
 
   /**
@@ -502,24 +559,23 @@ export class AmbiframeStudio extends LitElement {
    * sonst merken und vor dem Speichern fragen – damit nichts unbemerkt überschrieben wird.
    */
   private watchConfig(): void {
-    if (this.unsubConfig || !this.hass) return;
-    this.unsubConfig = Promise.resolve(
-      this.hass.connection.subscribeMessage<{ config: AmbiframeConfig }>((m) => {
-        const text = JSON.stringify(m.config);
-        if (!this.draft || text === this.saved) return;
-        if (!this.dirty) {
-          this.saved = text;
-          this.draft = structuredClone(m.config);
-          this.history = [];
-          this.future = [];
-          this.syncUndo();
-          this.showNote({ kind: "ok", text: t("Anderswo geändert – neuer Stand übernommen.") });
-        } else {
-          this.external = text;
-          this.showNote({ kind: "error", text: t("Inzwischen anderswo gespeichert. „Verwerfen“ lädt den neuen Stand, „Speichern“ überschreibt ihn.") });
-        }
-      }, { type: "ambiframe/config/subscribe" }),
-    ).catch(() => (this.unsubConfig = undefined));
+    if (!this.hass) return;
+    this.stopConfig ??= keepLive<{ config: AmbiframeConfig }>(this.hass, (m) => {
+      const text = JSON.stringify(m.config);
+      // Der Server meldet das eigene Speichern, bevor er es bestätigt
+      if (!this.draft || this.saving || text === this.saved || text === this.base) return;
+      if (!this.dirty) {
+        this.saved = this.base = text;
+        this.draft = structuredClone(m.config);
+        this.history = [];
+        this.future = [];
+        this.syncUndo();
+        this.showNote({ kind: "ok", text: t("Anderswo geändert – neuer Stand übernommen.") });
+      } else {
+        this.external = text;
+        this.showNote({ kind: "error", text: t("Inzwischen anderswo gespeichert. „Verwerfen“ lädt den neuen Stand, „Speichern“ überschreibt ihn.") });
+      }
+    }, { type: "ambiframe/config/subscribe" });
   }
 
   /** ⌘S speichert, ⌘Z / ⇧⌘Z macht rückgängig bzw. wiederholt (nicht beim Tippen in Feldern) */
@@ -551,16 +607,14 @@ export class AmbiframeStudio extends LitElement {
 
   /** Wann jeder Moment zuletzt kam (aus der Mitteilungszentrale) */
   private momentLast: Record<string, number> = {};
-  private unsubLast?: Promise<unknown>;
+  private stopLast?: () => void;
 
   private watchLast(): void {
-    if (this.unsubLast || !this.hass) return;
-    this.unsubLast = Promise.resolve(
-      this.hass.connection.subscribeMessage<{ last?: Record<string, number> }>((m) => {
-        this.momentLast = m.last ?? {};
-        this.requestUpdate();
-      }, { type: "ambiframe/history/subscribe" }),
-    ).catch(() => undefined);
+    if (!this.hass) return;
+    this.stopLast ??= keepLive<{ last?: Record<string, number> }>(this.hass, (m) => {
+      this.momentLast = m.last ?? {};
+      this.requestUpdate();
+    }, { type: "ambiframe/history/subscribe" });
   }
 
   /** Moment aus dem Entwurf jetzt auf einem echten Display zeigen – mit Ton, ohne Bedingungen und Ruhezeit */
@@ -577,7 +631,7 @@ export class AmbiframeStudio extends LitElement {
             ? t("Das geht nach einem Neustart von Home Assistant.")
             : code === "offline"
               ? t("„{name}“ zeigt gerade kein Ambiframe.", { name: d.name })
-              : t("Das hat nicht geklappt: {error}", { error: (err as Error)?.message ?? "" }),
+              : t("Das hat nicht geklappt: {error}", { error: errText(err) }),
       });
     }
   }
@@ -607,8 +661,10 @@ export class AmbiframeStudio extends LitElement {
             .then((u) => (unsub = u));
         }),
     );
-    this.saved = JSON.stringify(config);
+    this.saved = this.base = JSON.stringify(config);
     this.draft = structuredClone(config);
+    const kept = readDraft(hass.user?.id ?? "");
+    this.offer = kept && configChanges(config, kept.config).length ? kept : undefined;
     this.dirty = false;
     this.external = "";
     this.overwrite = false;
@@ -619,6 +675,7 @@ export class AmbiframeStudio extends LitElement {
     this.coalesceKey = "";
     this.yaml = "";
     this.syncUndo();
+    if (config.setup_complete === false && !setupPaused()) this.setup = "first";
     // Direkt auf ein Display und einen Schritt springen: ?studio=<display|__all>&step=<schritt>
     const q = new URLSearchParams(location.search);
     const target = q.get("studio");
@@ -627,17 +684,69 @@ export class AmbiframeStudio extends LitElement {
       const step = q.get("step") as Step | null;
       if (step) this.goStep(step);
     }
+    void hass
+      .callWS<{ pipelines: { id: string; name: string }[] }>({ type: "assist_pipeline/pipeline/list" })
+      .then((r) => ((formContext.pipelines = [formContext.pipelines[0], ...r.pipelines.map((p) => [p.id, p.name] as [string, string])]), this.requestUpdate()))
+      .catch(() => undefined); // kein Sprachassistent eingerichtet
+    if (this.view === "overview") void starHint(hass).then((on) => (this.star = on));
     await this.loadStatus();
   }
 
+  /** „Verwerfen“: zurück zum gespeicherten Stand, auch die Sicherung im Browser ist dann weg */
+  private discard(): void {
+    dropDraft();
+    this.changesOpen = false;
+    void this.load();
+  }
+
+  /** Entwurf vom letzten Mal weiterbearbeiten – rückgängig zu machen, gespeichert wird erst mit „Speichern“ */
+  private resume(kept: DraftBackup): void {
+    this.mutate((c) => replaceConfig(c, kept.config));
+    // Wurde seitdem gespeichert, fragt „Speichern“ wie immer noch einmal nach
+    if (kept.base !== fingerprint(this.base)) this.external = this.base;
+    this.offer = undefined;
+  }
+
+  private changeList: { draft?: AmbiframeConfig; saved?: string; list: Change[] } = { list: [] };
+  /** Änderungen gegenüber dem gespeicherten Stand – nur neu gerechnet, wenn sich etwas davon ändert */
+  private changes(): Change[] {
+    const saved = this.external || this.saved;
+    if (this.changeList.draft !== this.draft || this.changeList.saved !== saved) this.changeList = { draft: this.draft, saved, list: configChanges(JSON.parse(saved) as AmbiframeConfig, this.draft!, this.hass) };
+    return this.changeList.list;
+  }
+
+  private goToChange(go: NonNullable<Change["go"]>): void {
+    this.changesOpen = false;
+    if (go.page) return this.openPage(go.page, go.tile);
+    if (go.event) return this.goTo({ tab: "ereignisse", eventId: go.event });
+    this.openDisplay(go.display ?? ALL);
+    if (go.step) this.goStep(go.step as Step);
+  }
+
   protected willUpdate(changed: PropertyValues): void {
+    if (changed.has("draft") || changed.has("dirty")) {
+      if (this.dirty) this.keepTimer ??= window.setTimeout(this.keep, 1000);
+      else if (changed.get("dirty")) {
+        // gespeichert, verworfen oder alles rückgängig gemacht
+        clearTimeout(this.keepTimer);
+        this.keepTimer = undefined;
+        dropDraft();
+      }
+    }
     if (changed.has("hass") && !this.draft && this.hass) void this.load();
     if (this.draft) {
       formContext.displays = this.draft.displays.map((x) => [x.id, x.name] as [string, string]);
       formContext.pages = this.draft.pages.map((x) => [x.id, x.name] as [string, string]);
+      formContext.holidays = this.draft.holidays;
+      formContext.voicePages = !!this.draft.voice_pages;
+      formContext.theme = this.previewDisplay?.theme ?? this.draft.design.theme;
+      formContext.mode = this.lookMode;
+      const look = { ...this.draft.design, ...this.previewDisplay?.design };
+      formContext.colors = sourceOf(look.palette, formContext.theme, formContext.mode, look.tone);
     }
     if (changed.has("hass")) {
       formContext.dashboards = dashboardsOf(this.hass);
+      formContext.apps = Object.keys(this.hass?.services?.notify ?? {}).filter((s) => s.startsWith("mobile_app_")).sort().map((s) => [s, s.slice(11).replace(/_/g, " ")]);
       formContext.themes = Object.keys((this.hass as { themes?: { themes?: object } } | undefined)?.themes?.themes ?? {}).sort((a, b) => a.localeCompare(b));
     }
   }
@@ -674,10 +783,7 @@ export class AmbiframeStudio extends LitElement {
 
   /** Fassung aus dem Verlauf in den Entwurf – wie jede Änderung rückgängig zu machen, gültig erst mit „Speichern“ */
   private restoreVersion(config: AmbiframeConfig): void {
-    this.mutate((c) => {
-      for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
-      Object.assign(c, structuredClone(config));
-    }, "restore-version");
+    this.mutate((c) => replaceConfig(c, config), "restore-version");
     this.view = "overview";
     this.showNote({ kind: "ok", text: t("Fassung geladen – mit „Speichern“ wiederherstellen oder rückgängig machen.") });
   }
@@ -721,11 +827,11 @@ export class AmbiframeStudio extends LitElement {
   settingQuery = "";
   findKey = "";
 
-  /** Alle Einstellungen dieser Ansicht mit ihrem Schritt – „advanced“, wenn sie nur mit „Erweitert“ zu sehen sind */
-  settingsIndex(): { step: Step; label: string; key: string; advanced: boolean }[] {
+  /** Alle Einstellungen dieser Ansicht mit ihrem Schritt */
+  settingsIndex(): { step: Step; label: string; key: string }[] {
     const c = this.draft!;
-    const of = (step: Step, fields: Field[], advanced = false) =>
-      fields.filter((f) => f.label).map((f) => ({ step, label: t(f.label), key: f.key, advanced: advanced || isAdvanced(f), help: f.help ? t(f.help) : "" }));
+    const of = (step: Step, fields: Field[]) =>
+      fields.filter((f) => f.label).map((f) => ({ step, label: t(f.label), key: f.key, help: f.help ? t(f.help) : "" }));
     const list = this.all
       ? [
           ...of("aussehen", notShownAbove(LOOK_FIELDS.filter((f) => f.key !== "design.mode"))),
@@ -738,16 +844,21 @@ export class AmbiframeStudio extends LitElement {
           ...of("laufband", HOME_TICKER_FIELDS),
           ...of("laufband", NEWS_BAND_FIELDS),
           ...of("technik", DESIGN_FIELDS),
+          ...of("technik", c.pages.some((p) => p.background?.type === "photo") ? FRAME_FIELDS : []),
           ...of("technik", SUMMARY_FIELDS),
+          ...of("steuerung", [...VOICE_PAGES_FIELDS, ...PIN_FIELDS, ...allDisplayFields(c).touch]),
+          ...of("laufband", allDisplayFields(c).tickers),
+          ...allDisplayFields(c).device.flatMap(([, fields]) => of("ort", fields)),
         ]
       : [
           ...of("inhalte", displayFields(c).filter((f) => f.key.startsWith("night.") || TICKER_KEYS.includes(f.key))),
-          ...of("inhalte", DISPLAY_DESIGN_FIELDS.filter((f) => f.key === "design.ticker_look")),
-          ...of("aussehen", notShownAbove(DISPLAY_DESIGN_FIELDS.filter((f) => f.key !== "design.css" && f.key !== "design.ticker_look" && !isMoveKey(f.key)))),
+          ...of("inhalte", DISPLAY_DESIGN_FIELDS.filter(isBandLook)),
+          ...of("aussehen", notShownAbove(DISPLAY_DESIGN_FIELDS.filter((f) => f.key !== "design.css" && !isBandLook(f) && !isMoveKey(f.key)))),
           ...of("bewegung", [...notShownAbove(DISPLAY_DESIGN_FIELDS.filter((f) => f.key.startsWith("design.ambient"))), ...this.displayMotionFields(c)]),
           ...of("bewegung", PHOTO_MOTION_FIELDS),
           ...of("bewegung", DESIGN_MOMENT_FIELDS),
           ...of("momente", eventFields(c).filter((f) => !["name", "enabled", "kind"].includes(f.key))),
+          ...of("technik", displayFields(c).filter((f) => TOUCH_KEYS.includes(f.key))),
           ...of("technik", displayFields(c).filter((f) => !ELSEWHERE.has(f.key) && !f.key.startsWith("night."))),
           ...of("technik", displayPresenceFields(c)),
           ...of("technik", DISPLAY_OFFLINE_FIELDS),
@@ -769,8 +880,8 @@ export class AmbiframeStudio extends LitElement {
     ];
   }
 
-  /** Zugeklappte Gruppe mit einer Zeile, was eingestellt ist – bleibt offen, bis man sie schließt */
-  openFolds = new Set<string>();
+  /** Offene Gruppen. Alle Einstellungen sind von Anfang an zu sehen; zu sind nur Listen, die sie je Seite oder Moment wiederholen */
+  openFolds = new Set(["look:color", "look:tiles", "look:type", "look:photos", "look:own", "look:presets", "look:transition", "look:motion", "look:ambient", "move:photos", "move:moments", "momente:notify"]);
 
   /** body als Funktion: wird erst gebaut, wenn die Gruppe offen ist (lange Listen wie Seiten und Kacheln) */
   private fold(id: string, title: string, summary: string, body: unknown) {
@@ -805,19 +916,36 @@ export class AmbiframeStudio extends LitElement {
       ${current ? nothing : html`<p class="muted small">${t("Eigene Mischung – unter „Anpassen“ eingestellt.")}</p>`}`;
   }
 
-  /** Treffer zum Suchtext – in Name und Hilfetext, höchstens acht */
-  settingMatches(): { step: Step; label: string; key: string; advanced: boolean }[] {
+  /** Orte, die keine einzelne Einstellung sind, aber gesucht werden – mit den Wörtern, unter denen man sie vermutet */
+  private places(): { step: Step; label: string; key: string; help: string }[] {
+    return [
+      { step: "inhalte", label: t("Seite bearbeiten – Kacheln anordnen und einstellen"), key: "page-edit", help: t("Dashboard, Widgets, Layout, Inhalt, Seiten gestalten") },
+      { step: "inhalte", label: t("Feste Kachel auf allen Seiten"), key: "fixed", help: t("Uhr, Datum oder Wetter immer sichtbar, Sperrfläche") },
+      { step: "inhalte", label: t("Reihenfolge der Seiten"), key: "order", help: t("Sortieren, verschieben, nach oben, nach unten, auf allen Displays gleich") },
+      { step: "inhalte", label: t("Mehrere Seiten auf einmal ändern"), key: "bulk", help: t("Auswahl, alle Seiten, Dauer, Hintergrund, Übergang, Stil gemeinsam einstellen") },
+      { step: "bewegung", label: t("Bewegtes Bild im Hintergrund"), key: "ambient", help: t("Hintergrund-Animation, Stärke, dezent bis deutlich, Papierschnitt, Sternkarte, Formen, Linien") },
+      { step: "steuerung", label: t("Räume und Geräte zum Bedienen"), key: "touch", help: t("Dashboard bearbeiten, Licht, Szenen, Skripte, Schalter") },
+    ];
+  }
+
+  /** Treffer zum Suchtext – jedes Wort in Name oder Hilfetext, höchstens acht */
+  settingMatches(): { step: Step; label: string; key: string }[] {
     const q = this.settingQuery.trim().toLowerCase();
     if (q.length < 2) return [];
-    return (this.settingsIndex() as { step: Step; label: string; key: string; advanced: boolean; help: string }[])
-      .filter((e) => e.label.toLowerCase().includes(q) || e.help.toLowerCase().includes(q))
+    const words = q.split(/\s+/);
+    return [...this.places(), ...(this.settingsIndex() as { step: Step; label: string; key: string; help: string }[])]
+      .filter((e) => words.every((w) => `${e.label} ${e.help}`.toLowerCase().includes(w)))
       .slice(0, 8);
   }
 
-  /** Zum Treffer springen: Schritt öffnen, bei Bedarf „Erweitert“ einschalten, Feld hervorheben */
-  goToSetting(e: { step: Step; key: string; advanced: boolean }): void {
-    if (e.advanced && !this.advanced) this.setAdvanced(true);
+  /** Zum Treffer springen: Schritt öffnen, Feld hervorheben */
+  goToSetting(e: { step: Step; key: string }): void {
+    if ((e.step === "steuerung" || e.key === "fixed" || e.key === "bulk") && !this.all) this.openDisplay(ALL);
     this.step = !this.all && e.step === "technik" ? "ort" : e.step;
+    if (e.key === "bulk") {
+      this.bulk = [];
+      this.bulkEdit = false;
+    }
     // Gruppe öffnen, in der die Einstellung liegt – bei Momenten im ersten Moment, zu dem sie passt
     if (e.step === "aussehen") {
       const g = e.key.startsWith("photos.") ? "photos" : lookGroupOf(e.key);
@@ -908,30 +1036,80 @@ export class AmbiframeStudio extends LitElement {
     </div>`;
   }
 
-  /** Ziehen per Finger (HTML-Ziehen geht auf Tablets nicht): an der Nummer greifen, auf einen anderen Eintrag ziehen */
   dragOver?: number;
+  private dragFrom?: number;
+  /** Ziehen mit der Maus, für beide Seitenlisten: Ziel hervorheben, beim Loslassen dorthin verschieben */
+  private mouseDrag = (ev: DragEvent): void => {
+    const row = (ev.target as HTMLElement).closest?.<HTMLElement>("li[data-i]");
+    const i = row ? Number(row.dataset.i) : undefined;
+    if (ev.type === "dragstart") {
+      this.dragFrom = i;
+      ev.dataTransfer?.setData("text/plain", row?.querySelector(".rowname")?.textContent ?? "");
+      return;
+    }
+    if (this.dragFrom === undefined) return; // eine Datei oder ein Link von anderswo
+    ev.preventDefault();
+    if (ev.type === "dragover") {
+      if (i === undefined || i === this.dragOver) return;
+      this.dragOver = i;
+    } else {
+      const from = this.dragFrom;
+      this.dragFrom = this.dragOver = undefined;
+      if (ev.type === "drop" && i !== undefined) this.moveRow(from, i);
+    }
+    this.requestUpdate();
+  };
+
+  /** Ziehen per Finger (HTML-Ziehen geht auf Tablets nicht): am Griff fassen, auf einen anderen Eintrag ziehen */
   private touchDrag(ev: PointerEvent, from: number): void {
     if (ev.pointerType === "mouse") return; // Maus: HTML-Ziehen am ganzen Eintrag
     ev.preventDefault();
     const handle = ev.currentTarget as HTMLElement;
-    const rows = [...(this.renderRoot.querySelectorAll(".playlist:not(.lib) > li") as NodeListOf<HTMLElement>)].map((li) => li.getBoundingClientRect());
+    const rows = [...handle.closest("ol")!.children];
+    const under = (e: PointerEvent) => dropIndex(e.clientY, rows.map((li) => li.getBoundingClientRect()));
     handle.setPointerCapture?.(ev.pointerId);
     const move = (e: PointerEvent) => {
-      this.dragOver = dropIndex(e.clientY, rows);
+      const to = under(e);
+      // am Rand kommt die nächste Zeile ins Bild – so geht es auch durch lange Listen
+      if (to !== from) rows[to + Math.sign(to - from)]?.scrollIntoView?.({ block: "nearest" });
+      this.dragOver = to;
       this.requestUpdate();
     };
     const up = (e: PointerEvent) => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
-      const to = e.type === "pointerup" ? dropIndex(e.clientY, rows) : from;
+      const to = e.type === "pointerup" ? under(e) : from;
       this.dragOver = undefined;
-      if (to !== from) this.movePlaylist(from, to);
+      if (to !== from) this.moveRow(from, to);
       else this.requestUpdate();
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
+  }
+
+  private moveRow(from: number, to: number): void {
+    if (!this.all) return this.movePlaylist(from, to);
+    let moved = false;
+    this.mutate((c) => (moved = movePage(c, from, to)));
+    if (moved) this.pageIdx = to;
+  }
+
+  /** Verschieben im ⋯-Menü. „Ganz nach …“ geht auch, während die Suche Zeilen ausblendet */
+  private moveItems(i: number, count: number, seeking: boolean) {
+    const last = count - 1;
+    return [
+      { icon: iconSvg("back", "up"), text: t("Nach oben"), off: seeking || i === 0, run: () => this.moveRow(i, i - 1) },
+      { icon: iconSvg("back", "down"), text: t("Nach unten"), off: seeking || i === last, run: () => this.moveRow(i, i + 1) },
+      { icon: iconSvg("back", "up"), text: t("Ganz nach oben"), off: i === 0, run: () => this.moveRow(i, 0) },
+      { icon: iconSvg("back", "down"), text: t("Ganz nach unten"), off: i === last, run: () => this.moveRow(i, last) },
+    ];
+  }
+
+  /** Griff zum Sortieren vor der Nummer */
+  private grip(i: number, seeking: boolean) {
+    return html`<span class="num ${this.findKey === "order" ? "find" : ""}" title=${seeking ? "" : t("Ziehen zum Sortieren")} @pointerdown=${(ev: PointerEvent) => !seeking && this.touchDrag(ev, i)}>${seeking ? nothing : iconSvg("grip")}${i + 1}</span>`;
   }
 
   movePlaylist(from: number, to: number): void {
@@ -941,6 +1119,7 @@ export class AmbiframeStudio extends LitElement {
       d.playlist.splice(to, 0, ...d.playlist.splice(from, 1));
     });
     this.pageIdx = to;
+    this.condOpen = this.rulesOpen = -1; // sonst stünden sie bei einer anderen Seite offen
   }
 
   private mutateDisplay(fn: (d: DisplayConfig) => void): void {
@@ -950,47 +1129,56 @@ export class AmbiframeStudio extends LitElement {
     });
   }
 
-  private async save(): Promise<void> {
-    if (!this.hass || !this.draft) return;
+  /** Speichert den Entwurf; "" = gespeichert, sonst der Grund. `quiet`: der Aufrufer zeigt ihn selbst (Assistent) */
+  private async save(quiet = false): Promise<string> {
+    if (!this.hass || !this.draft) return t("Home Assistant ist gerade nicht erreichbar.");
     // Unvollständige Momente vorher zeigen statt einer Fehlermeldung vom Server
     const missing = this.draft.events.find(needsTrigger);
     if (missing) {
+      const text = t("Beim Moment „{name}“ fehlt noch der Auslöser – bitte unter „Anpassen“ wählen oder den Moment löschen.", { name: missing.name || missing.id });
+      if (quiet) return text;
       this.view = "display";
       if (!this.displayId) this.displayId = ALL;
       this.step = "momente";
       this.openEvent = missing.id;
-      alert(t("Beim Moment „{name}“ fehlt noch der Auslöser – bitte unter „Anpassen“ wählen oder den Moment löschen.", { name: missing.name || missing.id }));
-      return;
+      alert(text);
+      return text;
     }
     // Zweimal „Speichern“ statt confirm() – das unterdrücken manche Browser (HA-App, eingebettete Fenster)
     if (this.external && !this.overwrite) {
       this.overwrite = true;
-      this.showNote({ kind: "error", text: t("Inzwischen anderswo geändert – noch einmal „Speichern“ überschreibt diese Änderungen.") });
-      return;
+      const text = t("Inzwischen anderswo geändert – noch einmal „Speichern“ überschreibt diese Änderungen.");
+      if (!quiet) this.showNote({ kind: "error", text });
+      return text;
     }
     this.saving = true;
     try {
+      const renamed = this.base ? followRenames(JSON.parse(this.base) as AmbiframeConfig, this.draft) : [];
       // was während des Speicherns geändert wird, ist noch nicht gespeichert
       const sent = JSON.stringify(this.draft);
-      await this.hass.callWS({ type: "ambiframe/config/save", config: this.draft, language: lang() });
+      const stored = await this.hass.callWS<AmbiframeConfig | undefined>({ type: "ambiframe/config/save", config: this.draft, language: lang(), ...(renamed.length && { renamed }) });
       this.saved = sent;
+      this.base = stored?.pages ? JSON.stringify(stored) : sent;
       this.external = "";
       this.overwrite = false;
       this.dirty = JSON.stringify(this.draft) !== sent;
-      this.showNote({ kind: "ok", text: t("Gespeichert – alle Displays zeigen es sofort.") });
+      if (!quiet) this.showNote({ kind: "ok", text: t("Gespeichert – alle Displays zeigen es sofort.") });
+      return "";
     } catch (e) {
-      const err = e as { message?: unknown; code?: unknown };
-      alert(t("Speichern fehlgeschlagen: {msg}", { msg: typeof err?.message === "string" ? err.message : String(err?.code ?? e) }));
+      const text = t("Speichern fehlgeschlagen: {msg}", { msg: errText(e) });
+      if (!quiet) alert(text);
+      return text;
     } finally {
       this.saving = false;
     }
   }
 
   /** Seite gestalten: Seiteneditor im Studio, „Zurück“ führt dorthin, wo man herkam */
-  private openPage(page: string): void {
+  private openPage(page: string, tile?: string): void {
     if (this.view !== "page") this.backView = this.view === "status" || this.view === "gallery" || this.view === "versions" ? "overview" : this.view;
     this.editPage = page;
     this.view = "page";
+    if (tile) void this.updateComplete.then(() => this.renderRoot.querySelector<AfPageEditor>("af-page-editor")?.open(tile));
   }
 
   /* ───────── Vorschau ───────── */
@@ -1006,10 +1194,10 @@ export class AmbiframeStudio extends LitElement {
     return { ...h, states };
   }
 
-  private previewConfig(): AmbiframeConfig | undefined {
+  private previewConfig(tryTheme = this.hoverTheme): AmbiframeConfig | undefined {
     const c = this.draft;
     const d = this.previewDisplay;
-    if (!c || !d || (!this.hoverTheme && !this.all)) return c;
+    if (!c || !d || (!tryTheme && !this.hoverColor && !this.all)) return c;
     const next = structuredClone(c);
     const pd = next.displays.find((x) => x.id === d.id)!;
     // „Alle Displays“: zeigen, wie ein Display ohne eigene Abweichungen aussieht
@@ -1019,26 +1207,36 @@ export class AmbiframeStudio extends LitElement {
       delete pd.design;
     }
     // Stil nur ansehen (Maus über einer Stil-Karte), noch nicht übernehmen
-    if (this.hoverTheme) {
-      if (this.all) next.design.theme = this.hoverTheme as AmbiframeConfig["design"]["theme"];
-      else pd.theme = this.hoverTheme as DisplayConfig["theme"];
+    if (tryTheme) {
+      if (this.all) next.design.theme = tryTheme as AmbiframeConfig["design"]["theme"];
+      else pd.theme = tryTheme as DisplayConfig["theme"];
     }
+    // Ebenso eine Palette – sie zeigt sich ohne Cover und Foto, die sonst vorgingen
+    if (this.hoverColor) Object.assign(this.all ? next.design : (pd.design ??= {}), "palette" in this.hoverColor ? { cover_colors: false, photo_colors: false } : {}, this.hoverColor, "palette" in this.hoverColor && !this.hoverColor.palette ? { palette: "stil" } : {});
     return next;
   }
+
+  private withTheme = (theme: string) => this.previewConfig(theme);
 
   /** Wie gut eine Seite einen Stil zeigt: Fotoseiten gar nicht, Wetter am besten */
   private styleWeight(id: string): number {
     const p = this.draft?.pages.find((x) => x.id === id);
-    if (!p || p.background?.type === "photo") return 0;
+    const bg = p?.background;
+    if (!p || bg?.type === "photo") return 0;
+    // „Bewegung“: nur wo die Animation hinter den Kacheln auch zu sehen ist
+    if (this.step === "bewegung" && ((bg?.type ?? "none") !== "none" || bg?.weather_art || bg?.ambient)) return 0;
     return p.widgets.some((w) => w.type === "weather" || w.type === "forecast") ? 100 : p.widgets.length;
   }
 
-  /** Seiten der Vorschau: die Bibliothek, sonst die Wiedergabe. Zeigt ein Display nur Fotos, leiht sich „Aussehen“ Seiten mit Inhalt */
+  /** Seiten der Vorschau: die Bibliothek, sonst die Wiedergabe. Zeigt ein Display nur Fotos, leihen sich „Aussehen“ und „Bewegung“ Seiten mit Inhalt */
   private previewPages(): { page: string }[] {
     const all = (this.draft?.pages ?? []).map((p) => ({ page: p.id }));
     if (this.all && this.step === "inhalte") return all;
+    // „Fotos & KI“: die Seiten mit Fotos – dort wirkt, was man einstellt
+    const photos = this.all && this.step === "technik" ? (this.draft?.pages ?? []).filter((p) => p.background?.type === "photo") : [];
+    if (photos.length) return photos.map((p) => ({ page: p.id }));
     const list = this.previewDisplay?.playlist ?? [];
-    if (this.step !== "aussehen" || list.some((e) => this.styleWeight(e.page))) return list;
+    if (!["aussehen", "bewegung"].includes(this.step) || list.some((e) => this.styleWeight(e.page))) return list;
     const rich = all.filter((e) => this.styleWeight(e.page));
     return rich.length ? rich : list;
   }
@@ -1140,8 +1338,9 @@ export class AmbiframeStudio extends LitElement {
           <h1>${t("Deine Displays")}</h1>
           <p class="muted">${t("{on} von {n} verbunden", { on: c.displays.filter((d) => this.status[d.id]?.online).length, n: c.displays.length })}</p>
         </div>
-        <button class="primary" @click=${this.addDisplay}>+ ${t("Display hinzufügen")}</button>
+        <button class="primary" @click=${() => (this.setup = "display")}>+ ${t("Display hinzufügen")}</button>
       </header>
+      ${this.renderResume()} ${this.renderFirstSteps()}
       <article class="allcard" @click=${(e: Event) => e.target instanceof HTMLButtonElement || this.openDisplay(ALL)}>
         <span class="ic big">${iconSvg("sparkle")}</span>
         <div>
@@ -1172,12 +1371,25 @@ export class AmbiframeStudio extends LitElement {
               ${DISPLAY_STEPS.map(
                 ([s, name]) => html`<button class="small ghost" aria-label=${`${d.name}: ${t(name)}`} @click=${() => (this.openDisplay(d.id), this.goStep(s))}>${anyIcon(STEP_ICON[s])}${t(name)}</button>`,
               )}
+              <button class="small ghost" aria-label=${`${d.name}: ${t("Kopieren")}`} title=${t("Neues Display mit allen Einstellungen von diesem")} @click=${() => this.duplicateDisplay(d)}>${anyIcon("mdi:content-copy")}${t("Kopieren")}</button>
             </div>
           </article>`;
         })}
       </div>
+      ${this.star
+        ? html`<p class="star">
+            <span>${t("Gefällt dir Ambiframe? Ein Stern auf GitHub hilft anderen, es zu finden.")}</span>
+            <a href=${REPO_URL} target="_blank" rel="noopener" @click=${this.dropStar}>${t("Stern geben")}</a>
+            <button class="icon" title=${t("Nicht mehr zeigen")} aria-label=${t("Nicht mehr zeigen")} @click=${this.dropStar}>${iconSvg("close")}</button>
+          </p>`
+        : nothing}
     </div>`;
   }
+
+  private dropStar = (): void => {
+    this.star = false;
+    void starDone(this.hass!);
+  };
 
   /** Welche Geräte dieses Display gerade zeigen (Name, Seite, zuletzt gesehen) */
   private renderDevices(st?: DisplayStatus) {
@@ -1204,47 +1416,26 @@ export class AmbiframeStudio extends LitElement {
     </ul>`;
   }
 
-  /** Schritt wechseln; im „Aussehen“ zeigt die Vorschau eine Seite mit Inhalt – auf einem Foto unterscheiden sich Stile kaum */
+  /** Schritt wechseln; bei „Aussehen“ und „Bewegung“ zeigt die Vorschau eine Seite mit Inhalt – auf einem Foto unterscheiden sich Stile kaum */
   private goStep(step: Step): void {
     this.step = step;
     this.pageIdx = 0;
-    if (step === "aussehen") {
+    this.bulk = null;
+    this.bulkEdit = false;
+    if (step === "aussehen" || step === "bewegung") {
       const list = this.previewPages();
       this.pageIdx = list.reduce((best, e, i) => (this.styleWeight(e.page) > this.styleWeight(list[best].page) ? i : best), 0);
     }
     this.renderRoot.querySelector(".content")?.scrollTo?.({ top: 0 });
   }
 
-  private openDisplay(id: string, wizard = false): void {
+  private openDisplay(id: string): void {
     this.displayId = id;
     this.view = "display";
-    this.wizard = wizard;
-    this.goStep(id === ALL ? "aussehen" : wizard ? "ort" : "inhalte");
+    this.goStep(id === ALL ? "aussehen" : "inhalte");
     this.hoverTheme = "";
+    this.hoverColor = undefined;
     this.openEvent = "";
-  }
-
-  /** Neues Display: sofort mit sinnvollen Vorgaben (Profil Küche), dann geführt durch die vier Schritte */
-  private beforeAdd = "";
-
-  private addDisplay = (): void => {
-    const c = this.draft!;
-    this.beforeAdd = JSON.stringify(c);
-    const name = t("Neues Display");
-    const id = uniqueId(slug(name), c.displays.map((d) => d.id));
-    this.mutate((cc) => cc.displays.push(displayFromProfile(PROFILES[0], cc, id, name)));
-    this.openDisplay(id, true);
-  };
-
-  /** Hinzufügen abbrechen: alles wie vorher */
-  private cancelAdd(): void {
-    const before = JSON.parse(this.beforeAdd) as AmbiframeConfig;
-    this.mutate((c) => {
-      for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
-      Object.assign(c, before);
-    });
-    this.wizard = false;
-    this.view = "overview";
   }
 
   /** Kennt Home Assistant das Display schon? Erst dann zeigt ein Gerät etwas an */
@@ -1262,7 +1453,6 @@ export class AmbiframeStudio extends LitElement {
     const tv = d.profile === "tv" || !!d.stream?.enabled;
     return html`
       <label class="field">${t("Name")}<input .value=${d.name} @input=${(e: Event) => this.mutateDisplay((x) => (x.name = (e.target as HTMLInputElement).value))} /></label>
-      ${this.renderRoomPick()}
       <h2>${t("Wo hängt es?")}</h2>
       <p class="muted">${t("Der Ort setzt passende Vorgaben – alles lässt sich danach ändern.")}</p>
       <div class="grid3">
@@ -1288,29 +1478,30 @@ export class AmbiframeStudio extends LitElement {
           <span class="ic">${iconSvg("tv")}</span><b>${t("Fernseher")}</b><small>${t("Als Videostream an Apple TV, Chromecast oder LG webOS")}</small>
         </button>
       </div>
+      ${tv
+        ? nothing
+        : html`<h2>${t("Was darf man hier?")}</h2>
+            <af-touch-editor .hass=${this.hass} .config=${this.draft} .display=${d} .highlight=${this.findKey} .mutate=${(fn: (c: AmbiframeConfig) => void) => this.mutate(fn)} .toAll=${this.openControl}></af-touch-editor>`}
       ${!this.isSaved(d.id)
         ? html`<p class="muted">${t("Nach dem Speichern erscheint hier der QR-Code, mit dem du das Gerät verbindest.")}</p>`
         : html`<div class="howto">
         <b>${t("Gerät verbinden")}</b>
-        <div class="pair">
-          <div class="qr">${unsafeSVG(this.qrSvg(`${location.origin}/ambiframe-display?display=${encodeURIComponent(d.id)}`))}</div>
-          <div class="pairtext">
-            <span>${t("Mit der Kamera des Tablets scannen – oder die Adresse eintippen:")}</span>
-            <code>${location.origin}/ambiframe-display?display=${d.id}</code>
-            <span class="muted">${t("Zeigt ein Gerät schon die Display-Auswahl mit einem Code? Hier eingeben:")}</span>
-            <form @submit=${(e: Event) => this.assignPair(e, d.id)}>
-              <input name="code" inputmode="numeric" maxlength="4" pattern="\\d{4}" placeholder="1234" aria-label=${t("Kopplungscode")} />
-              <button class="ghost" type="submit">${t("Verbinden")}</button>
-              ${this.pairMsg ? html`<span class="muted">${this.pairMsg}</span>` : nothing}
-            </form>
-          </div>
-        </div>
-        ${this.renderIpad(d)}
+        <af-connect .hass=${this.hass} .displayId=${d.id} .name=${d.name} ?many=${this.draft!.displays.length > 1}>${this.renderCardReload(d)}</af-connect>
       </div>`}
     `;
   }
 
   /** Nach Rückfrage löschen; bis zum Speichern lässt es sich mit „Rückgängig“ zurückholen */
+  /** Kopie anlegen und gleich ihren Namen zeigen */
+  private duplicateDisplay(d: DisplayConfig): void {
+    let id = "";
+    this.mutate((c) => (id = copyDisplay(c, d.id)));
+    this.openDisplay(id);
+    this.goStep("ort");
+    const extra = d.watchdog ? ` ${t("Die Überwachung stellst du für das neue Gerät selbst ein.")}` : "";
+    this.showNote({ kind: "ok", text: t("Kopie angelegt – gib ihr einen Namen und speichere.") + extra });
+  }
+
   private deleteDisplay(d: DisplayConfig): void {
     const question = t("„{name}“ löschen? Geräte, die es zeigen, fragen danach, welches Display sie zeigen sollen. Bis zum Speichern lässt sich das rückgängig machen.", { name: d.name });
     if (!confirm(question)) return;
@@ -1320,7 +1511,7 @@ export class AmbiframeStudio extends LitElement {
 
   /** Geteilte Seite, Stil oder Moment übernehmen (Galerie, Datei, Text) */
   private async importShared(text: string, name?: string): Promise<void> {
-    const fail = (err: unknown) => this.showNote({ kind: "error", text: t("Import fehlgeschlagen: {error}", { error: String((err as Error)?.message ?? err) }) });
+    const fail = (err: unknown) => this.showNote({ kind: "error", text: t("Import fehlgeschlagen: {error}", { error: errText(err) }) });
     let raw: Record<string, unknown> | null;
     try {
       raw = load(text) as Record<string, unknown> | null;
@@ -1357,145 +1548,21 @@ export class AmbiframeStudio extends LitElement {
     this.renderRoot.querySelector<AfPageEditor>("af-page-editor")?.importPage(page, name);
   }
 
-  private pairMsg = "";
-
-  /** iPad/iPhone: eigenes Dashboard mit der Karte – angelegt nur auf Klick, nie überschrieben */
-  private ipad?: { id: string; state: "busy" | "missing" | "exists" | "created" | "error"; msg?: string };
-
-  /** HA verlangt einen Bindestrich in der Adresse; Display-IDs haben nur a–z, 0–9 und _ */
-  private ipadUrl = (id: string): string => `ambiframe-${id.replace(/_/g, "-")}`;
-
-  private async ipadExists(url: string): Promise<boolean> {
-    const list = await this.hass!.callWS<{ url_path: string }[]>({ type: "lovelace/dashboards/list" });
-    return list.some((x) => x.url_path === url);
-  }
-
-  private async checkIpad(id: string): Promise<void> {
-    this.ipad = { id, state: "busy" };
-    try {
-      const exists = await this.ipadExists(this.ipadUrl(id));
-      if (this.ipad?.id === id) this.ipad = { id, state: exists ? "exists" : "missing" };
-    } catch {
-      if (this.ipad?.id === id) this.ipad = { id, state: "missing" };
-    }
-    this.requestUpdate();
-  }
-
-  private async createIpad(d: DisplayConfig): Promise<void> {
-    const url = this.ipadUrl(d.id);
-    this.ipad = { id: d.id, state: "busy" };
-    this.requestUpdate();
-    try {
-      // Kurz vorher noch einmal nachsehen – nie ein vorhandenes Dashboard anfassen
-      if (await this.ipadExists(url)) {
-        this.ipad = { id: d.id, state: "exists" };
-      } else if (this.hass!.panels?.[url]) {
-        // Eine andere Seite (kein Dashboard) hat die Adresse schon
-        this.ipad = { id: d.id, state: "error", msg: t("Die Adresse /{url} ist schon belegt.", { url }) };
-      } else {
-        const created = await this.hass!.callWS<{ id: string }>({ type: "lovelace/dashboards/create", url_path: url, title: `Ambiframe ${d.name}`, icon: "mdi:image-frame", show_in_sidebar: true, require_admin: false, mode: "storage" });
-        try {
-          await this.hass!.callWS({
-            type: "lovelace/config/save",
-            url_path: url,
-            config: { views: [{ type: "panel", path: "ambiframe", title: d.name, cards: [{ type: "custom:ambiframe-card", display: d.id }] }] },
-          });
-        } catch (err) {
-          // Kein leeres Dashboard zurücklassen – sonst gälte es danach als „schon da“
-          await this.hass!.callWS({ type: "lovelace/dashboards/delete", dashboard_id: created.id }).catch(() => undefined);
-          throw err;
-        }
-        this.ipad = { id: d.id, state: "created" };
-      }
-    } catch (err) {
-      this.ipad = { id: d.id, state: "error", msg: String((err as Error)?.message ?? err) };
-    }
-    this.requestUpdate();
-  }
-
-  private renderIpad(d: DisplayConfig) {
-    if (this.ipad?.id !== d.id) void this.checkIpad(d.id);
-    const st = this.ipad?.id === d.id ? this.ipad : undefined;
-    const saved = this.isSaved(d.id);
-    const url = this.ipadUrl(d.id);
-    const name = `Ambiframe ${d.name}`;
-    return html`<div class="ipad">
-      <b>${t("iPad oder iPhone (Home-Assistant-App)")}</b>
-      <p class="muted">${t("Ohne Fully: Ambiframe läuft als Karte auf einem eigenen Dashboard. Das legt Ambiframe hier für dich an.")}</p>
-      ${st?.state === "exists" || st?.state === "created"
-        ? html`<p>✓ ${st.state === "created" ? t("Dashboard „{name}“ angelegt.", { name }) : t("Dashboard „{name}“ ist schon da.", { name })} <a href=${`/${url}`} target="_top">${t("Öffnen")}</a></p>`
-        : html`<p>
-            <button class="ghost" ?disabled=${!saved || st?.state === "busy"} @click=${() => this.createIpad(d)}>${t("Dashboard für dieses Display anlegen")}</button>
-            ${!saved ? html`<span class="muted">${t("Erst speichern – dann kennt Home Assistant das Display.")}</span>` : nothing}
-            ${st?.state === "error" ? html`<span class="muted">${t("Das hat nicht geklappt: {error}", { error: st.msg ?? "" })}</span>` : nothing}
-          </p>`}
-      <ol class="muted">
-        <li>${t("Auf dem iPad die Home-Assistant-App öffnen, mit dem Benutzer des Geräts anmelden.")}</li>
-        <li>${t("Unten links auf den Namen tippen (Profil) → „Dashboard“ → „{name}“ wählen. Das gilt nur für dieses Gerät.", { name })}</li>
-      </ol>
-      <label class="check">
-        <input
-          type="checkbox"
-          .checked=${d.card_reload === true}
-          @change=${(e: Event) => {
-            const on = (e.target as HTMLInputElement).checked;
-            this.mutateDisplay((x) => {
-              if (on) x.card_reload = true;
-              else delete x.card_reload;
-            });
-          }}
-        />
-        <span><b>${t("iPad/HA-App: selbst neu laden")}</b><br /><span class="muted">${t("Einschalten, wenn das Gerät nur Ambiframe zeigt: dann holt es Updates und heilt sich selbst. Sonst zeigt die Karte einen Hinweis mit „Neu laden“, weil ein Neuladen die ganze App neu startet.")}</span></span>
-      </label>
-    </div>`;
-  }
-
-  private qrSvg(text: string): string {
-    const qr = qrcode(0, "M");
-    qr.addData(text);
-    qr.make();
-    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-  }
-
-  private async assignPair(e: Event, displayId: string): Promise<void> {
-    e.preventDefault();
-    const input = (e.target as HTMLFormElement).elements.namedItem("code") as HTMLInputElement;
-    if (!/^\d{4}$/.test(input.value)) return;
-    try {
-      await this.hass!.callWS({ type: "ambiframe/pair/assign", code: input.value, display_id: displayId });
-      this.pairMsg = t("Gesendet – das Gerät wechselt gleich zu diesem Display.");
-      input.value = "";
-    } catch {
-      this.pairMsg = t("Das hat nicht geklappt – erst speichern, wenn das Display neu ist.");
-    }
-    this.requestUpdate();
-  }
-
-  /** Raum aus HA wählen: Name, Profil, Anwesenheit und Lichtsensor kommen mit – nur im geführten Ablauf eines neuen Displays */
-  private renderRoomPick() {
-    const rooms = this.wizard ? roomsOf(this.hass) : [];
-    if (!rooms.length) return nothing;
-    return html`<label class="field"
-      >${t("Raum in Home Assistant")}
-      <select
+  private renderCardReload(d: DisplayConfig) {
+    return html`<label class="check" slot="ipad">
+      <input
+        type="checkbox"
+        .checked=${d.card_reload === true}
         @change=${(e: Event) => {
-          const room = (e.target as HTMLSelectElement).value;
-          if (!room) return;
-          const s = roomSetup(this.hass, room);
-          if (s.profile) this.applyProfile(s.profile);
-          this.mutateDisplay((d) => {
-            d.name = s.name;
-            // auch leeren: sonst bliebe der Melder des vorher gewählten Raums stehen
-            d.presence = s.presence ? { entities: [s.presence] } : undefined;
-            d.brightness = s.lux ? { entity: s.lux } : undefined;
+          const on = (e.target as HTMLInputElement).checked;
+          this.mutateDisplay((x) => {
+            if (on) x.card_reload = true;
+            else delete x.card_reload;
           });
         }}
-      >
-        <option value="">${t("auswählen …")}</option>
-        ${rooms.map((r) => html`<option value=${r}>${r}</option>`)}
-      </select>
-      <small class="muted">${t("Füllt Name, Vorgaben, Anwesenheit und Raumlicht aus.")}</small></label
-    >`;
+      />
+      <span><b>${t("iPad/HA-App: selbst neu laden")}</b><br /><span class="muted">${t("Einschalten, wenn das Gerät nur Ambiframe zeigt: dann holt es Updates und heilt sich selbst. Sonst zeigt die Karte einen Hinweis mit „Neu laden“, weil ein Neuladen die ganze App neu startet.")}</span></span>
+    </label>`;
   }
 
   private applyProfile(id: string): void {
@@ -1539,28 +1606,30 @@ export class AmbiframeStudio extends LitElement {
   private renderInhalte(d: DisplayConfig) {
     const c = this.draft!;
     const pageOf = (id: string) => c.pages.find((p) => p.id === id);
-    const unused = c.pages.filter((p) => !d.playlist.some((e) => e.page === p.id) && p.id !== d.night?.page);
     const profile = PROFILES.find((p) => p.id === d.profile);
     const at = ((this.pageIdx % Math.max(1, d.playlist.length)) + d.playlist.length) % Math.max(1, d.playlist.length);
+    // Beim Suchen fehlen Zeilen dazwischen – sortieren geht dann nicht
+    const seeking = d.playlist.length >= SEARCH_FROM && !!this.pageQuery.trim();
+    const hit = d.playlist.map((e) => !seeking || pageMatches(this.pageQuery, pageOf(e.page)));
     return html`
-      <p class="muted">${t("Die Seiten laufen nacheinander. Antippen zeigt eine Seite in der Vorschau und öffnet ihre Einstellungen.")}</p>
-      <ol class="playlist">
+      <p class="muted">${t("Die Seiten laufen nacheinander. Antippen zeigt eine Seite in der Vorschau und öffnet ihre Einstellungen, Ziehen ändert die Reihenfolge.")}</p>
+      ${d.playlist.length
+        ? html`<div class="adder bulkpick"><button aria-haspopup="dialog" @click=${() => (this.dayOpen = true)}>${iconSvg("play")} ${t("Ein Tag im Zeitraffer")}</button>
+            <button aria-haspopup="dialog" @click=${() => (this.statsOpen = true)}>${iconSvg("chart")} ${t("Seitenstatistik")}</button></div>`
+        : nothing}
+      ${this.renderPageSearch(d.playlist.length, hit.filter(Boolean).length)}
+      <ol class="playlist sort" @dragstart=${this.mouseDrag} @dragover=${this.mouseDrag} @drop=${this.mouseDrag} @dragend=${this.mouseDrag}>
         ${d.playlist.map((e, i) => {
+          if (!hit[i]) return nothing;
           const p = pageOf(e.page);
           const when = whenOf(e.show_if);
           return html`<li
             class="${at === i ? "on" : ""} ${this.dragOver === i ? "over" : ""}"
-            draggable="true"
-            title=${t("Ziehen zum Sortieren")}
-            @dragstart=${(ev: DragEvent) => ev.dataTransfer?.setData("text/plain", String(i))}
-            @dragover=${(ev: DragEvent) => ev.preventDefault()}
-            @drop=${(ev: DragEvent) => {
-              ev.preventDefault();
-              this.movePlaylist(Number(ev.dataTransfer?.getData("text/plain")), i);
-            }}
+            data-i=${i}
+            draggable=${seeking ? "false" : "true"}
             @click=${() => (this.pageIdx = i)}
           >
-            <span class="num" title=${t("Ziehen zum Sortieren")} @pointerdown=${(ev: PointerEvent) => this.touchDrag(ev, i)}>${i + 1}</span>
+            ${this.grip(i, seeking)}
             <div class="what thumbed">
               ${pageThumb(p)}
               <div>
@@ -1574,10 +1643,9 @@ export class AmbiframeStudio extends LitElement {
               </div>
             </div>
             <span class="btns" @click=${(ev: Event) => ev.stopPropagation()}>
-              <button class="small ghost" aria-label=${`${t("Gestalten")}: ${p?.name ?? e.page}`} title=${t("Kacheln der Seite anordnen und einstellen")} @click=${() => this.openPage(e.page)}>${t("Gestalten")}</button>
+              <button class="small ghost ${this.findKey === "page-edit" ? "find" : ""}" aria-label=${`${t("Seite bearbeiten")}: ${p?.name ?? e.page}`} title=${t("Kacheln der Seite anordnen und einstellen")} @click=${() => this.openPage(e.page)}>${t("Seite bearbeiten")}</button>
               ${this.rowMenuFor(`p:${i}`, p?.name ?? e.page, [
-                { icon: iconSvg("back", "up"), text: t("Nach oben"), off: i === 0, run: () => this.move(i, -1) },
-                { icon: iconSvg("back", "down"), text: t("Nach unten"), off: i === d.playlist.length - 1, run: () => this.move(i, 1) },
+                ...this.moveItems(i, d.playlist.length, seeking),
                 { icon: iconSvg("clock"), text: t("Bedingung …"), run: () => ((this.pageIdx = i), (this.condOpen = this.condOpen === i ? -1 : i)) },
                 { icon: iconSvg("timer"), text: t("Regeln …"), run: () => ((this.pageIdx = i), (this.rulesOpen = this.rulesOpen === i ? -1 : i)) },
                 {
@@ -1596,7 +1664,7 @@ export class AmbiframeStudio extends LitElement {
               ? html`<div class="opts" @click=${(ev: Event) => ev.stopPropagation()}>
             <label class="opt"><span>${t("Wann?")}</span><select @change=${(ev: Event) => this.setWhen(i, (ev.target as HTMLSelectElement).value)}>
               ${WHEN.map((w) => html`<option value=${w.id} ?selected=${when === w.id}>${t(w.name)}</option>`)}
-              ${when === "custom" || this.advanced ? html`<option value="custom" ?selected=${when === "custom"}>${t("eigene Bedingung …")}</option>` : nothing}
+              <option value="custom" ?selected=${when === "custom"}>${t("eigene Bedingung …")}</option>
             </select></label>
             <label class="opt"><span>${t("Wie oft?")}</span><select @change=${(ev: Event) => {
               const sel = ev.target as HTMLSelectElement;
@@ -1653,7 +1721,7 @@ export class AmbiframeStudio extends LitElement {
                   )}
                 </div>`
               : nothing}
-            ${this.condOpen === i || (at === i && when === "custom" && this.advanced)
+            ${this.condOpen === i || (at === i && when === "custom")
               ? html`<div class="cond" @click=${(ev: Event) => ev.stopPropagation()}>
                   ${this.form([{ key: "show_if", label: "Nur zeigen, wenn …", type: "conditions" }], { show_if: e.show_if ?? [] }, (v) =>
                     this.mutateDisplay((x) => {
@@ -1667,40 +1735,16 @@ export class AmbiframeStudio extends LitElement {
         })}
       </ol>
       <div class="adder">
-        <select aria-label=${t("Seite hinzufügen …")} @change=${(e: Event) => {
-          const v = (e.target as HTMLSelectElement).value;
-          (e.target as HTMLSelectElement).value = "";
-          if (v.startsWith("tpl:")) this.addTemplatePage(v.slice(4), true);
-          else if (v) this.mutateDisplay((x) => x.playlist.push({ page: v }));
-        }}>
-          <option value="">+ ${t("Seite hinzufügen …")}</option>
-          <optgroup label=${t("Aus der Bibliothek")}>${unused.map((p) => html`<option value=${p.id}>${p.name}</option>`)}</optgroup>
-          <optgroup label=${t("Neu aus Vorlage")}>${PAGE_TEMPLATES.map((tp) => html`<option value=${`tpl:${tp.id}`}>${t(tp.name)}</option>`)}</optgroup>
-        </select>
+        <button class="primary" @click=${() => (this.pageWizard = true)}>${iconSvg("plus")} ${t("Seite hinzufügen")}</button>
         ${profile
           ? html`<button class="ghost" @click=${() => this.mutateDisplay((x) => (x.playlist = profilePlaylist(profile, c.pages, usesPhotos(c))))}>
               ${t("Vorschlag für „{name}“ übernehmen", { name: t(profile.name) })}
             </button>`
           : nothing}
+        ${d.playlist.length > 1
+          ? html`<button class="ghost" @click=${() => (this.openDisplay(ALL), this.goStep("inhalte"), (this.bulk = c.pages.filter((p) => d.playlist.some((e) => e.page === p.id)).map((p) => p.id)))}>${t("Mehrere Seiten auf einmal ändern")}</button>`
+          : nothing}
       </div>
-      ${d.playlist.some((e) => e.show_if?.length)
-        ? html`<h2>${t("Was läuft wann?")}</h2>
-            <div class="day">
-              ${d.playlist.map(
-                (e) =>
-                  html`<span>${pageOf(e.page)?.name ?? e.page}</span>
-                    <div class="track">
-                      ${dayBands(e.show_if).map(
-                        ([a, b]) => html`<i class=${e.show_if?.some((x) => x.condition !== "time") ? "if" : ""} style="left:${a / 14.4}%;width:${(b - a) / 14.4}%"></i>`,
-                      )}
-                      <b style="left:${(new Date().getHours() * 60 + new Date().getMinutes()) / 14.4}%"></b>
-                    </div>`,
-              )}
-              <span></span>
-              <div class="hours">${[0, 6, 12, 18, 24].map((h) => html`<small>${h}</small>`)}</div>
-            </div>
-            <p class="hint">${t("Der Strich zeigt jetzt. Gestrichelt: hängt zusätzlich von einer anderen Bedingung ab.")}</p>`
-        : nothing}
       <h2>${t("Laufband")}</h2>
       <p class="muted">
         ${t("Zuhause: {on} von {n} Zeilen an · Nachrichten: {news}", {
@@ -1710,7 +1754,7 @@ export class AmbiframeStudio extends LitElement {
         })}
       </p>
       ${this.form(
-        [...TICKER_KEYS.map((k) => displayFields(c).find((f) => f.key === k)!), ...DISPLAY_DESIGN_FIELDS.filter((f) => f.key === "design.ticker_look")].filter(Boolean),
+        [...TICKER_KEYS.map((k) => displayFields(c).find((f) => f.key === k)!), ...DISPLAY_DESIGN_FIELDS.filter(isBandLook)].filter(Boolean),
         d,
         (v) => this.replaceDisplay(v),
       )}
@@ -1776,37 +1820,148 @@ export class AmbiframeStudio extends LitElement {
     </span>`;
   }
 
+  /** Suchfeld über einer langen Seitenliste, mit der Zahl der Treffer */
+  private renderPageSearch(total: number, hits: number) {
+    if (total < SEARCH_FROM) return nothing;
+    return html`<div class="pagesearch">
+      ${anyIcon("mdi:magnify")}
+      <input type="search" placeholder=${t("Seite suchen: Name oder Kachel")} aria-label=${t("Seite suchen: Name oder Kachel")} .value=${this.pageQuery} @input=${(e: Event) => (this.pageQuery = (e.target as HTMLInputElement).value)} />
+      <span class="muted" role="status">${this.pageQuery.trim() ? (hits ? t("{n} von {of}", { n: hits, of: total }) : t("Nichts gefunden")) : ""}</span>
+    </div>`;
+  }
+
   /** Bibliothek: alle Seiten, wer sie zeigt, neue aus Vorlage */
   private renderLibrary() {
     const c = this.draft!;
     const at = ((this.pageIdx % Math.max(1, c.pages.length)) + c.pages.length) % Math.max(1, c.pages.length);
+    if (this.bulk && this.bulkEdit) return this.renderBulk();
+    const picked = this.bulk;
+    const others = otherOrder(c);
+    const usersOf = (p: PageConfig) => c.displays.filter((d) => d.playlist.some((e) => e.page === p.id) || d.night?.page === p.id).map((d) => d.name);
+    const seeking = c.pages.length >= SEARCH_FROM && !!this.pageQuery.trim();
+    const found = new Set(c.pages.filter((p) => !seeking || pageMatches(this.pageQuery, p, usersOf(p))).map((p) => p.id));
+    const pick = (id: string) => (this.bulk = picked!.includes(id) ? picked!.filter((x) => x !== id) : [...picked!, id]);
     return html`
-      <p class="muted">${t("Jede Seite gibt es nur einmal – die Displays wählen in „Inhalte“, welche sie zeigen.")}</p>
-      <ol class="playlist lib">
+      <p class="muted">${t("Jede Seite gibt es nur einmal – die Displays wählen in „Inhalte“, welche sie zeigen. Ziehen ändert die Reihenfolge auf allen Displays.")}</p>
+      ${picked || !others.length
+        ? nothing
+        : html`<div class="order">
+            <p>${t("Andere Reihenfolge als in dieser Liste: {names}.", { names: others.map((d) => d.name).join(", ") })} ${t("Alle angleichen an:")}</p>
+            <div class="adder bulkpick">
+              ${others.map((d) => html`<button @click=${() => this.mutate((x) => alignOrder(x, d.id))}>${d.name}</button>`)}
+              <button @click=${() => this.mutate((x) => alignOrder(x))}>${t("diese Liste")}</button>
+            </div>
+          </div>`}
+      ${picked
+        ? html`<div class="adder bulkpick">
+            <button ?disabled=${!found.size} @click=${() => (this.bulk = [...new Set([...(seeking ? picked : []), ...found])])}>${seeking ? t("Alle Treffer dazu") : t("Alle")}</button>
+            ${c.displays.map((d) => html`<button @click=${() => (this.bulk = c.pages.filter((p) => d.playlist.some((e) => e.page === p.id)).map((p) => p.id))}>${d.name}</button>`)}
+            ${c.pages.some((p) => p.background?.type === "photo")
+              ? html`<button @click=${() => (this.bulk = c.pages.filter((p) => p.background?.type === "photo").map((p) => p.id))}>${t("Seiten mit Fotos")}</button>`
+              : nothing}
+            <button @click=${() => (this.bulk = [])}>${t("Keine")}</button>
+          </div>`
+        : c.pages.length > 1
+          ? html`<div class="adder bulkpick"><button @click=${() => (this.bulk = [])}>${t("Mehrere Seiten auf einmal ändern")}</button></div>`
+          : nothing}
+      ${this.renderPageSearch(c.pages.length, found.size)}
+      <ol class="playlist lib ${picked ? "" : "sort"}" @dragstart=${this.mouseDrag} @dragover=${this.mouseDrag} @drop=${this.mouseDrag} @dragend=${this.mouseDrag}>
         ${c.pages.map((p, i) => {
-          const users = c.displays.filter((d) => d.playlist.some((e) => e.page === p.id) || d.night?.page === p.id).map((d) => d.name);
-          return html`<li class=${at === i ? "on" : ""} @click=${() => (this.pageIdx = i)}>
-            <span class="num">${i + 1}</span>
+          if (!found.has(p.id)) return nothing;
+          if (picked) {
+            const on = picked.includes(p.id);
+            return html`<li class=${on ? "on" : ""}>
+              <label class="pickrow">
+                <input type="checkbox" .checked=${on} @change=${() => ((this.pageIdx = i), pick(p.id))} />
+                <span class="what"><b>${p.name}</b><span class="types">${this.widgetTags(p)}</span></span>
+              </label>
+            </li>`;
+          }
+          const users = usersOf(p);
+          return html`<li class="${at === i ? "on" : ""} ${this.dragOver === i ? "over" : ""}" data-i=${i} draggable=${seeking ? "false" : "true"} @click=${() => (this.pageIdx = i)}>
+            ${this.grip(i, seeking)}
             <div class="what">
               <button class="rowname" aria-current=${at === i ? "true" : "false"}>${p.name}</button>
               <span class="types">${this.widgetTags(p)}</span>
             </div>
             <span class="muted users">${users.length ? users.join(", ") : t("von keinem Display gezeigt")}</span>
-            <button class="small ghost" aria-label=${`${t("Gestalten")}: ${p.name}`} title=${t("Kacheln der Seite anordnen und einstellen")} @click=${(ev: Event) => (ev.stopPropagation(), this.openPage(p.id))}>${t("Gestalten")}</button>
+            <span class="btns" @click=${(ev: Event) => ev.stopPropagation()}>
+              <button class="small ghost ${this.findKey === "page-edit" ? "find" : ""}" aria-label=${`${t("Seite bearbeiten")}: ${p.name}`} title=${t("Kacheln der Seite anordnen und einstellen")} @click=${() => this.openPage(p.id)}>${t("Seite bearbeiten")}</button>
+              ${this.rowMenuFor(`s:${p.id}`, p.name, this.moveItems(i, c.pages.length, seeking))}
+            </span>
           </li>`;
         })}
       </ol>
-      <div class="adder">
-        <select aria-label=${t("Neue Seite aus Vorlage …")} @change=${(e: Event) => {
-          const v = (e.target as HTMLSelectElement).value;
-          (e.target as HTMLSelectElement).value = "";
-          if (v) this.addTemplatePage(v, false);
-        }}>
-          <option value="">+ ${t("Neue Seite aus Vorlage …")}</option>
-          ${PAGE_TEMPLATES.map((tp) => html`<option value=${tp.id}>${t(tp.name)}</option>`)}
-        </select>
-      </div>
+      ${picked
+        ? html`<div class="bulkbar">
+            <b role="status">${t("Gewählt: {n}", { n: picked.length })}</b>
+            <button @click=${() => (this.bulk = null)}>${t("Abbrechen")}</button>
+            <button class="primary" ?disabled=${!picked.length} @click=${() => this.openBulk()}>${t("Ändern …")}</button>
+          </div>`
+        : html`<div class="adder">
+              <button class="primary" @click=${() => (this.pageWizard = true)}>${iconSvg("plus")} ${t("Neue Seite")}</button>
+            </div>
+            ${this.renderFixedTiles()}`}
     `;
+  }
+
+  private openBulk(): void {
+    this.bulkEdit = true;
+    this.pageIdx = Math.max(0, this.draft!.pages.findIndex((p) => this.bulk!.includes(p.id)));
+    this.renderRoot.querySelector(".content")?.scrollTo?.({ top: 0 });
+  }
+
+  /** Formular für die gewählten Seiten; die Vorschau links zeigt die angetippte davon */
+  private renderBulk() {
+    const c = this.draft!;
+    const pages = c.pages.filter((p) => this.bulk!.includes(p.id));
+    return html`
+      <div class="adder bulkpick">
+        <button @click=${() => (this.bulkEdit = false)}>${iconSvg("back")} ${t("Auswahl")}</button>
+        <button @click=${() => ((this.bulk = null), (this.bulkEdit = false))}>${t("Fertig")}</button>
+      </div>
+      <h2>${t("Gewählte Seiten ändern ({n})", { n: pages.length })}</h2>
+      <p class="muted">${t("Nur was du anfasst, ändert sich – auf allen gewählten Seiten. Antippen zeigt eine Seite in der Vorschau.")}</p>
+      <div class="adder bulkpick">
+        ${pages.map((p) => {
+          const i = c.pages.indexOf(p);
+          return html`<button class=${this.pageIdx === i ? "on" : ""} aria-pressed=${this.pageIdx === i ? "true" : "false"} @click=${() => (this.pageIdx = i)}>${p.name}</button>`;
+        })}
+      </div>
+      <af-bulk-pages .hass=${this.hass} .config=${c} .ids=${pages.map((p) => p.id)} .mutate=${(fn: (c: AmbiframeConfig) => void, key?: string) => this.mutate(fn, key)}></af-bulk-pages>
+    `;
+  }
+
+  /** Feste Kacheln: welche es gibt, wo sie stehen, und die vier üblichen zum Anlegen */
+  private renderFixedTiles() {
+    const c = this.draft!;
+    const tiles = c.fixed ?? [];
+    const first = c.pages.find((p) => p.palette !== "night" && p.background?.type !== "photo") ?? c.pages[0];
+    const add = (type: string) => {
+      let id = "";
+      this.mutate((d) => (id = addFixed(d, type, this.hass)));
+      this.openPage(first.id, id);
+    };
+    return html`<h2 class=${this.findKey === "fixed" ? "find" : ""}>${t("Feste Kacheln")}</h2>
+      <p class="muted">${t("Stehen auf jeder Seite an derselben Stelle und bleiben beim Seitenwechsel ruhig stehen. Im Seiteneditor ist ihr Platz gesperrt; wo schon etwas steht, rückt die Seite zusammen.")}</p>
+      ${tiles.length
+        ? html`<ol class="playlist lib">
+            ${tiles.map((w) => {
+              const name = t(WIDGETS[w.type]?.name ?? w.type);
+              const where = w.displays?.length ? c.displays.filter((d) => w.displays!.includes(d.id)).map((d) => d.name).join(", ") : t("alle Displays");
+              return html`<li>
+                <span class="num">${anyIcon(WIDGETS[w.type]?.icon)}</span>
+                <div class="what"><button class="rowname" @click=${() => this.openPage(first.id, w.id)}>${name}</button><span class="types muted wrap">${reachText(fixedReach(c, w), c.pages.length)}</span></div>
+                <span class="muted users">${where}</span>
+                <button class="small ghost" aria-label=${`${t("Bearbeiten")}: ${name}`} @click=${() => this.openPage(first.id, w.id)}>${t("Bearbeiten")}</button>
+              </li>`;
+            })}
+          </ol>`
+        : nothing}
+      ${first
+        ? html`<div class="adder">${["clock", "date", "weather", "infoline"].map((type) => html`<button @click=${() => add(type)}>${iconSvg("plus")} ${t(WIDGETS[type].name)}</button>`)}</div>
+            <p class="muted">${t("Jede andere Kachel: auf einer Seite anklicken und „Auf allen Seiten zeigen“ ankreuzen.")}</p>`
+        : nothing}`;
   }
 
   private setWhen(i: number, id: string): void {
@@ -1820,23 +1975,31 @@ export class AmbiframeStudio extends LitElement {
     });
   }
 
-  private move(i: number, by: number): void {
-    this.mutateDisplay((x) => {
-      const [e] = x.playlist.splice(i, 1);
-      x.playlist.splice(i + by, 0, e);
-    });
-    this.pageIdx = i + by;
-  }
-
-  private addTemplatePage(id: string, toPlaylist: boolean): void {
-    const tp = PAGE_TEMPLATES.find((x) => x.id === id);
-    if (!tp) return;
-    this.mutate((c) => {
-      const pid = uniqueId(slug(t(tp.name)), c.pages.map((p) => p.id));
-      c.pages.push({ id: pid, name: t(tp.name), ...tp.build(this.hass) } as PageConfig);
-      if (toPlaylist) c.displays.find((d) => d.id === this.displayId)?.playlist.push({ page: pid });
-    });
-    this.pageIdx = toPlaylist ? (this.display?.playlist.length ?? 1) - 1 : this.draft!.pages.length - 1;
+  /** Neue Seite: Assistent für „Inhalte“ und die Bibliothek (der Seiteneditor hat denselben) */
+  private renderPageWizard() {
+    if (!this.pageWizard || !this.draft) return nothing;
+    const close = () => (this.pageWizard = false);
+    return html`<af-page-wizard
+      .hass=${this.hass}
+      .config=${this.draft}
+      .displayId=${this.all ? "" : this.displayId}
+      existing
+      @page-wizard-close=${close}
+      @page-wizard-existing=${(e: CustomEvent<string>) => {
+        close();
+        this.mutateDisplay((x) => x.playlist.push({ page: e.detail }));
+        this.pageIdx = (this.display?.playlist.length ?? 1) - 1;
+      }}
+      @page-wizard-done=${(e: CustomEvent<{ result: NewPage; edit: boolean }>) => {
+        close();
+        let id = "";
+        this.mutate((c) => (id = applyPage(c, e.detail.result)));
+        const at = this.all ? this.draft!.pages.length - 1 : (this.display?.playlist.findIndex((x) => x.page === id) ?? -1);
+        if (at >= 0) this.pageIdx = at;
+        this.showNote({ kind: "ok", text: t("„{name}“ ist angelegt. Mit „Speichern“ kommt sie aufs Display.", { name: e.detail.result.name }) });
+        if (e.detail.edit) this.openPage(id);
+      }}
+    ></af-page-wizard>`;
   }
 
   /* ───────── Aussehen (Display oder alle) ───────── */
@@ -1853,7 +2016,10 @@ export class AmbiframeStudio extends LitElement {
     const c = this.draft!;
     const d = this.all ? undefined : this.display;
     const theme: string = normalizeTheme(d?.theme ?? c.design.theme).theme; // gelöschter Stil → sein Nachfolger ist markiert
-    const palette = d?.design?.palette ?? c.design.palette;
+    const chosen = d?.design?.palette ?? c.design.palette;
+    const palette = chosen === "stil" ? undefined : chosen;
+    const wish = d?.design?.motif ?? c.design.motif;
+    const motif = wish === "dye" ? undefined : wish;
     const cover = d?.design?.cover_colors ?? c.design.cover_colors;
     const photoCol = d?.design?.photo_colors ?? c.design.photo_colors;
     const mode = d?.mode ?? c.design.mode ?? "auto";
@@ -1885,6 +2051,7 @@ export class AmbiframeStudio extends LitElement {
           ] as const
         ).map(([id, name]) => html`<button class=${this.themeFilter === id ? "on" : ""} aria-pressed=${this.themeFilter === id ? "true" : "false"} @click=${() => (this.themeFilter = id)}>${t(name)}</button>`)}
       </div>
+      <button class="small ghost compare" aria-haspopup="dialog" @click=${() => ((this.hoverTheme = ""), (this.compareOpen = true))}>${t("Zwei Stile vergleichen")}</button>
       <div @mouseleave=${() => (this.hoverTheme = "")}>
         ${(() => {
           const groups = themeGroups(this.themeFilter);
@@ -1927,36 +2094,23 @@ export class AmbiframeStudio extends LitElement {
       ${this.fold(
         "look:color",
         "Farben",
-        [palette ? t(palette === "tagesverlauf" ? "Tagesverlauf" : (PALETTES[palette]?.name ?? palette)) : t("Farben des Stils"), cover ? t("passend zum Cover") : "", photoCol ? t("passend zum Foto") : ""].filter(Boolean).join(" · "),
-        html`${this.originRow(d?.design?.palette ?? d?.design?.cover_colors ?? d?.design?.photo_colors, () =>
-          this.mutateDisplay((x) => (delete x.design?.palette, delete x.design?.cover_colors, delete x.design?.photo_colors)),
+        [paletteName(palette), cover ? t("passend zum Cover") : "", photoCol ? t("passend zum Foto") : ""].filter(Boolean).join(" · "),
+        html`${this.originRow(d?.design?.palette ?? d?.design?.motif ?? d?.design?.cover_colors ?? d?.design?.photo_colors, () =>
+          this.mutateDisplay((x) => (delete x.design?.palette, delete x.design?.tone, delete x.design?.motif, delete x.design?.cover_colors, delete x.design?.photo_colors)),
         )}
-          <div class="group palettes">
-            <span class="glabel">${t("Palette")}</span>
-            <div class="chips">
-              <button class="chip ${!palette ? "on" : ""}" @click=${() => this.setDesign("palette", undefined)}>${t("Farben des Stils")}</button>
-              ${Object.entries(PALETTES).map(
-                ([id, p]) => html`<button class="chip ${palette === id ? "on" : ""}" @click=${() => this.setDesign("palette", id)}>
-                  <span class="sw" style="background:${p.dark.accent}"></span>${t(p.name)}
-                </button>`,
-              )}
-            </div>
-          </div>
-          <div class="group auto-colors">
-            <span class="glabel">${t("Automatisch anpassen")}</span>
-            <div class="chips">
-              <!-- Tagesverlauf ist ein Wert von design.palette: ersetzt die Palette oben, wie bisher -->
-              <button class="chip ${palette === "tagesverlauf" ? "on" : ""}" title=${t("Ersetzt die Palette – die Farben wandern mit der Uhrzeit")} @click=${() => this.setDesign("palette", "tagesverlauf")}>${t("Tagesverlauf")}</button>
-              <button class="chip ${cover ? "on" : ""}" @click=${() => this.setDesign("cover_colors", !cover)}>${t("Farben passend zum Cover")}</button>
-              <button
-                class="chip ${photoCol ? "on" : ""}"
-                title=${t("Akzent und Karten nehmen die Farben des gezeigten Fotos an – läuft Musik mit Cover-Farben, gehen die vor.")}
-                @click=${() => this.setDesign("photo_colors", !photoCol)}
-              >
-                ${t("Farben passend zum Foto")}
-              </button>
-            </div>
-          </div>
+          ${palettePicker({
+            theme,
+            mode: this.lookMode,
+            value: { palette, tone: d?.design?.tone ?? c.design.tone, cover_colors: cover, photo_colors: photoCol, motif },
+            // „wie entworfen“ nur hier, obwohl alle Displays eine Palette bzw. ein anderes Bild haben
+            set: (x) =>
+              this.setDesigns({
+                ...x,
+                ...("palette" in x && !x.palette && d && c.design.palette ? { palette: "stil" } : {}),
+                ...("motif" in x && !x.motif && d && c.design.motif ? { motif: "dye" } : {}),
+              }),
+            peek: (x) => (this.hoverColor = x),
+          })}
           ${this.lookForm("color")}`,
       )}
       ${this.fold(
@@ -1969,7 +2123,7 @@ export class AmbiframeStudio extends LitElement {
         html`${this.originRow(d?.design?.card_style ?? d?.design?.gap ?? d?.design?.radius ?? d?.design?.glass, () =>
             this.mutateDisplay((x) => (delete x.design?.card_style, delete x.design?.gap, delete x.design?.radius, delete x.design?.glass)),
           )}
-          <p class="muted">${t("Wie die Karten der Kacheln aussehen – einzelne Kacheln stellst du beim Gestalten einer Seite ein.")}</p>
+          <p class="muted">${t("Wie die Karten der Kacheln aussehen – einzelne Kacheln stellst du beim Bearbeiten einer Seite ein.")}</p>
           ${TILE_CHOICES.map(([group, key, choices]) => {
             const current = ({ card_style: cardStyle, gap, radius } as Record<string, unknown>)[key];
             return html`<div class="group">
@@ -2001,9 +2155,7 @@ export class AmbiframeStudio extends LitElement {
             this.form(DISPLAY_PHOTO_FIELDS, d, (v) => this.replaceDisplay(v), this.shared()),
           )
         : nothing}
-      ${this.advanced || (d ?? c).design?.colors || (d ?? c).design?.css
-        ? this.fold("look:own", "Eigene Farben und CSS", (d ?? c).design?.colors || (d ?? c).design?.css ? t("eigene Farben gesetzt") : t("keine"), this.renderOwnColors())
-        : nothing}
+      ${this.fold("look:own", "Eigene Farben und CSS", (d ?? c).design?.colors || (d ?? c).design?.css ? t("eigene Farben gesetzt") : t("keine"), this.renderOwnColors())}
       ${this.fold("look:presets", "Eigene Stile", t("{n} gespeichert", { n: (c.design.presets ?? []).length }), this.renderPresets())}
     `;
   }
@@ -2048,7 +2200,7 @@ export class AmbiframeStudio extends LitElement {
     try {
       this.look = await this.hass!.callWS({ type: "ambiframe/look/suggest", colors: pal.slice(0, 5).map(hexOf) });
     } catch (e) {
-      this.look = { error: (e as { message?: string }).message ?? String(e) };
+      this.look = { error: errText(e) };
     }
   }
 
@@ -2059,7 +2211,7 @@ export class AmbiframeStudio extends LitElement {
     const d = this.all ? undefined : this.display;
     this.setTop("theme", l.theme);
     this.setDesign("accent", l.accent);
-    this.setDesign("ambient", { ...((this.all ? c.design.ambient : d?.design?.ambient) ?? {}), type: l.ambient });
+    this.setDesign("ambient", { ...((this.all ? c.design.ambient : d?.design?.ambient) ?? {}), type: !l.ambient || l.ambient === "none" ? "signature" : (l.ambient as AmbientKind) });
     this.look = undefined;
   }
 
@@ -2074,7 +2226,7 @@ export class AmbiframeStudio extends LitElement {
         ? html`<div class="look-card">
             <span class="sw" style="background:${l.accent}"></span>
             <div>
-              <b>${t(THEME_DEFS.find((x) => x.id === l.theme)?.name ?? l.theme)}</b> · ${t(ambientName(l.ambient ?? "none"))}
+              <b>${t(THEME_DEFS.find((x) => x.id === l.theme)?.name ?? l.theme)}</b> · ${t(ambientName(!l.ambient || l.ambient === "none" ? "signature" : l.ambient))}
               ${l.reason ? html`<small>${l.reason}</small>` : nothing}
             </div>
             <button class="small" @click=${() => this.applyLook()}>${t("Übernehmen")}</button>
@@ -2086,36 +2238,72 @@ export class AmbiframeStudio extends LitElement {
 
   /* ───────── Bewegung: alles, was sich bewegt, an einer Stelle ───────── */
 
+  /** Zuletzt gewählte Hintergrund-Animation: Aus- und wieder Einschalten bringt sie zurück */
+  private lastAmbient?: AmbientKind;
+
   private renderBewegung() {
     const c = this.draft!;
     const d = this.all ? undefined : this.display;
-    const amb = d?.design?.ambient?.type ?? c.design.ambient?.type;
+    const own = (this.all ? c.design.ambient : d?.design?.ambient) ?? {};
+    const chosen = d?.design?.ambient?.type ?? c.design.ambient?.type ?? "signature";
+    const strength = d?.design?.ambient?.strength ?? c.design.ambient?.strength ?? 1;
+    const set = (type: AmbientKind) => this.setDesign("ambient", { ...own, type });
+    const theme = d?.theme ?? c.design.theme;
+    const mode = this.lookMode;
+    const life = lifeOf(theme);
+    const mine = (d?.design?.motif ?? c.design.motif) === "none" ? undefined : sceneOf(theme);
+    // Ohne eigenes Bild zeigt „passend zum Stil“ die Signatur
+    const amb = chosen === "scene" && !mine ? "signature" : chosen;
+    // abgeschaffte Effekte stehen in alten Konfigs, zeigen aber nichts – also „Aus“
+    const on = AMBIENT_OPTIONS.some(([id]) => id === amb && id !== "none");
+    const picture = isScene(amb) ? amb : amb === "scene" ? mine : undefined;
+    const still = motionOf({ ...c.design, ...d?.design, theme }, undefined, theme).idle === "off";
+    const design = { ...c.design, ...d?.design };
+    const look = sceneLook(theme, mode, sourceOf(design.palette, theme, mode, design.tone));
     return html`
-      <p class="muted">${t("Seitenwechsel, Zahlen, Atmosphäre, Fotos und Momente – alles, was sich bewegt, an einer Stelle. Die Vorschau spielt jede Wahl gleich ab.")}</p>
-      ${this.renderMotion()}
-      ${this.fold(
-        "look:ambient",
-        "Atmosphäre",
-        t(ambientName(amb ?? "none")),
-        html`${this.originRow(d?.design?.ambient?.type, () => this.mutateDisplay((x) => delete x.design?.ambient))}
-          <p class="muted">${t("Eine ruhige Bewegung im Hintergrund – nachts automatisch aus.")}</p>
-          ${AMBIENT_GROUPS.map(
-            ([group, kinds]) => html`<div class="group">
-              <span class="glabel">${t(group)}</span>
-              <div class="chips">
-                ${kinds.map(
-                  (k) => html`<button
-                    class="chip ${(amb ?? "none") === k ? "on" : ""}"
-                    @click=${() => this.setDesign("ambient", { ...((this.all ? c.design.ambient : d?.design?.ambient) ?? {}), type: k })}
-                  >
-                    ${t(ambientName(k))}
-                  </button>`,
+      <p class="muted">${t("Seitenwechsel, Zahlen, Hintergrund, Fotos und Momente – alles, was sich bewegt, an einer Stelle. Die Vorschau spielt jede Wahl gleich ab.")}</p>
+      <label class="bg-life" data-key="ambient">
+        <span class="switch"><input type="checkbox" .checked=${on} @change=${(e: Event) => {
+          if ((e.target as HTMLInputElement).checked) return set(this.lastAmbient ?? "signature");
+          this.lastAmbient = chosen;
+          set("none");
+        }} /><span></span></span>
+        <span class="txt"
+          ><b>${t("Hintergrund-Animation")}</b>
+          <small>${!on ? t("Aus – der Hintergrund steht still.") : picture ? t(SCENES[picture][1]) : amb !== "signature" ? t(ambientName(amb)) : life ? t(life.hint) : t("Dieser Stil bleibt ganz still.")}</small></span
+        >
+      </label>
+      ${life
+        ? html`${this.originRow(d?.design?.ambient, () => this.mutateDisplay((x) => delete x.design?.ambient))}
+            ${on && still ? html`<p class="hint">${t("Steht gerade still, weil unter Stimmung „Still“ oder „Stillstehen“ gewählt ist.")}</p>` : nothing}
+            <div class="scns" style=${look}>
+              <button type="button" class="scn ${amb === "signature" ? "on" : ""}" aria-pressed=${amb === "signature" ? "true" : "false"} title=${t(life.hint)} @click=${() => set("signature")}>
+                <span class="scn-pic lit" aria-hidden="true"></span><b>${t("Signatur des Stils")}</b><small>${t("Leises Licht, kaum zu merken")}</small>
+              </button>
+              ${mine ? sceneTile(mine, amb === "scene", () => set("scene"), mode, t("Passend zum Stil"), t("{name} – wechselt mit dem Stil", { name: t(SCENES[mine][0]) }), strength) : nothing}
+              ${isScene(amb) ? sceneTile(amb, true, () => set(amb), mode, undefined, t("Bleibt bei jedem Stil"), strength) : nothing}
+            </div>
+            <div class="group" data-key="design.ambient.strength">
+              <span class="glabel">${t("Wie deutlich?")}</span>
+              <div class="seg">${STRENGTHS.map(([n, name]) => html`<button class=${strength === n ? "on" : ""} aria-pressed=${strength === n ? "true" : "false"} @click=${() => this.setDesign("ambient", { ...own, strength: n })}>${t(name)}</button>`)}</div>
+              <p class="muted small">${t("Jede Stufe bewegt sich deutlich weiter und schneller als die davor.")}</p>
+            </div>
+            ${this.fold("look:scenes", "Alle bewegten Bilder", t("{n} Bilder, jedes in den Farben deines Stils", { n: Object.keys(SCENES).length }), () => html`<div style=${look}>${sceneGallery(amb, set, mode)}</div>`)}
+            ${this.fold(
+              "look:ambient",
+              "Lichtstimmung, Tempo und Farbe",
+              picture || amb === "signature" ? "" : t(ambientName(amb)),
+              html`<p class="muted">${t("Nachts automatisch aus. Je Seite änderbar.")}</p>
+                ${AMBIENT_GROUPS.map(
+                  ([group, kinds]) => html`<div class="group">
+                    <span class="glabel">${t(group)}</span>
+                    <div class="chips">${kinds.map((k) => html`<button class="chip ${amb === k ? "on" : ""}" @click=${() => set(k)}>${t(ambientName(k))}</button>`)}</div>
+                  </div>`,
                 )}
-              </div>
-            </div>`,
-          )}
-          ${this.lookForm("ambient")}`,
-      )}
+                ${this.lookForm("ambient")}`,
+            )}`
+        : nothing}
+      ${this.renderMotion()}
       ${this.all ? nothing : html`<h2 class="sub">${t("Für alle Displays")}</h2>`}
       ${this.globalFold("move:photos", "Fotos", photoMotionName(c.photos?.motion), () =>
         this.form(PHOTO_MOTION_FIELDS, c, (v) => this.mutate((cc) => (cc.photos = (v as AmbiframeConfig).photos))),
@@ -2180,7 +2368,7 @@ export class AmbiframeStudio extends LitElement {
     const c = this.draft!;
     return html`${this.form(DESIGN_MOMENT_FIELDS, c, (v) => this.setAllDesign(v))}
       ${c.events.length
-        ? html`<div class="motion-list">
+        ? this.fold("move:events", "Je Moment", String(c.events.length), () => html`<div class="motion-list">
             ${c.events.map(
               (ev) => html`<div class="motion-item">
                 <b>${ev.name || ev.title || ev.id}</b>
@@ -2192,7 +2380,7 @@ export class AmbiframeStudio extends LitElement {
                 )}
               </div>`,
             )}
-          </div>`
+          </div>`)
         : html`<p class="muted">${t("Noch keine Momente angelegt.")}</p>`}`;
   }
 
@@ -2226,7 +2414,7 @@ export class AmbiframeStudio extends LitElement {
                   )}
                 </div>`
               : nothing}
-            <button class="small ghost" @click=${() => this.openPage(p.id)}>${t("Seite gestalten")}</button>`,
+            <button class="small ghost" @click=${() => this.openPage(p.id)}>${t("Seite bearbeiten")}</button>`,
         ),
       )}`;
   }
@@ -2275,11 +2463,16 @@ export class AmbiframeStudio extends LitElement {
   }
 
   private setDesign(key: string, value: unknown): void {
+    this.setDesigns({ [key]: value });
+  }
+
+  private setDesigns(change: object): void {
     const apply = (design: Record<string, unknown>) => {
-      if (value === undefined) delete design[key];
-      else design[key] = value;
+      for (const [key, value] of Object.entries(change))
+        if (value === undefined) delete design[key];
+        else design[key] = value;
     };
-    if (this.all) this.forAll([key], (c) => apply(c.design as Record<string, unknown>));
+    if (this.all) this.forAll(Object.keys(change), (c) => apply(c.design as Record<string, unknown>));
     else
       this.mutateDisplay((x) => {
         x.design = { ...(x.design ?? {}) };
@@ -2297,11 +2490,11 @@ export class AmbiframeStudio extends LitElement {
     const set = (v: Record<string, any>) =>
       d ? this.replaceDisplay(v) : this.setAllDesign(v);
     const own = d ? d.design?.colors : c.design.colors;
-    return html`<details>
+    return html`<details open>
         <summary>${t("Eigene Farben · Dunkel")}</summary>
         ${this.form(colorFields("dark"), target, set)}
       </details>
-      <details>
+      <details open>
         <summary>${t("Eigene Farben · Hell")}</summary>
         ${this.form(colorFields("light"), target, set)}
       </details>
@@ -2310,7 +2503,7 @@ export class AmbiframeStudio extends LitElement {
             ${t("Eigene Farben zurücksetzen")}
           </button></p>`
         : nothing}
-      <details>
+      <details open>
         <summary>${t("Eigenes CSS")}</summary>
         ${this.form(
           d ? DISPLAY_DESIGN_FIELDS.filter((f) => f.key === "design.css") : SHAPE_FIELDS.filter((f) => f.key === "design.css"),
@@ -2371,7 +2564,7 @@ export class AmbiframeStudio extends LitElement {
         this.importText = null;
         this.showNote({ kind: "ok", text: t("Stil übernommen – mit „Speichern“ dauerhaft machen.") });
       } catch (err) {
-        this.showNote({ kind: "error", text: t("Import fehlgeschlagen: {error}", { error: String((err as Error)?.message ?? err) }) });
+        this.showNote({ kind: "error", text: t("Import fehlgeschlagen: {error}", { error: errText(err) }) });
       }
     };
     const themeName = (id: unknown) => THEME_DEFS.find((x) => x.id === id)?.name ?? String(id ?? "");
@@ -2467,7 +2660,7 @@ export class AmbiframeStudio extends LitElement {
         : nothing}`;
   }
 
-  /** Die ganze Konfiguration als YAML – ansehen, ändern, übernehmen (Technik für alle, nur „Erweitert“) */
+  /** Die ganze Konfiguration als YAML – ansehen, ändern, übernehmen (Technik für alle) */
   private renderYaml() {
     if (!this.yaml && this.draft) this.yaml = toYaml(this.draft);
     return html`<textarea class="code yaml" spellcheck="false" .value=${this.yaml} @input=${(e: Event) => (this.yaml = (e.target as HTMLTextAreaElement).value)}></textarea>
@@ -2520,9 +2713,9 @@ export class AmbiframeStudio extends LitElement {
     this.summaryNote = t("Gemini schreibt …");
     try {
       const s = await this.hass!.callWS<{ headline: string }>({ type: "ambiframe/summary/generate" });
-      this.summaryNote = `Fertig: „${s.headline}“`;
+      this.summaryNote = t("Fertig: „{headline}“", { headline: s.headline });
     } catch (err) {
-      this.summaryNote = (err as { message?: string }).message ?? t("Fehlgeschlagen");
+      this.summaryNote = errText(err);
     }
   }
 
@@ -2565,9 +2758,24 @@ export class AmbiframeStudio extends LitElement {
       <h2>${t("Laufband für Zuhause")}</h2>
       <p class="muted">${t("Ein Band am unteren Rand über allen Seiten – es erscheint nur, solange eine Zeile zutrifft: Fenster offen, Waschmaschine fertig, Akku leer.")}</p>
       <p class="hint">${t("{on} von {n} Zeilen sind an. Jede Zeile lässt sich abschalten, ändern oder auf einzelne Displays beschränken.", { on: lines.filter((l) => l.enabled !== false).length, n: lines.length })}</p>
+      ${this.formAll(allDisplayFields(c).tickers.filter((f) => f.key === "home_ticker"))}
       ${this.form(HOME_TICKER_FIELDS, c, set)}
       <h2>${t("Nachrichten-Laufband")}</h2>
       ${this.form(NEWS_BAND_FIELDS, c, set)}
+      ${c.design.news_band?.enabled ? this.formAll(allDisplayFields(c).tickers.filter((f) => f.key === "ticker")) : nothing}
+      <h2>${t("Auf welchen Seiten")}</h2>
+      <p class="muted">${t("Für jede Seite einzeln – z. B. keine Laufbänder über Webcams, Fotos oder Videos. Dieselbe Einstellung steht auch bei der Seite selbst.")}</p>
+      ${this.form(
+        c.pages.map((p) => ({ ...PAGE_FIELDS.find((f) => f.key === "tickers")!, key: p.id, label: p.name, help: undefined }) as Field),
+        Object.fromEntries(c.pages.map((p) => [p.id, p.tickers])),
+        (v) =>
+          this.mutate((cc) => {
+            for (const p of cc.pages) {
+              if (v[p.id]) p.tickers = v[p.id];
+              else delete p.tickers;
+            }
+          }),
+      )}
     `;
   }
 
@@ -2581,6 +2789,9 @@ export class AmbiframeStudio extends LitElement {
           ? t("Momente gelten für alle Displays. Auf der Seite eines Displays schaltest du einzelne für dieses Display ab.")
           : t("Momente gelten für alle Displays – hier legst du fest, welche dieses Display zeigt.")}
       </p>
+      <div class="adder">
+        <button class="primary" @click=${() => (this.momentWizard = true)}>${iconSvg("plus")} ${t("Neuer Moment")}</button>
+      </div>
       <div class="moments">
         ${c.events.map((ev) => {
           const open = this.openEvent === ev.id;
@@ -2650,14 +2861,6 @@ export class AmbiframeStudio extends LitElement {
         })}
       </div>
       ${this.fold("momente:notify", "Benachrichtigungen aus Home Assistant", this.notifySummary(), this.renderNotify())}
-      <h2>${t("Neuer Moment")}</h2>
-      <div class="grid3">
-        ${MOMENT_TEMPLATES.map(
-          (m) => html`<button class="choice small" @click=${() => this.addMoment(m)}>
-            <span class="ic">${iconSvg(m.icon)}</span><b>${t(m.name)}</b>
-          </button>`,
-        )}
-      </div>
       <af-sound-library
         .hass=${this.hass}
         .sounds=${c.sounds ?? []}
@@ -2765,42 +2968,9 @@ export class AmbiframeStudio extends LitElement {
     `;
   }
 
-  /** Zustand in Worten, wie HA ihn zeigt (übersetzt) – sonst der Rohwert */
-  private stateText(entity: string | undefined, state: string): string {
-    const obj = entity ? this.hass?.states[entity] : undefined;
-    try {
-      return (obj && this.hass?.formatEntityState?.(obj, state)) || state;
-    } catch {
-      return state;
-    }
-  }
-
-    /** Ein Moment als Satz: Wenn … dann … */
+  /** Ein Moment als Satz: Wenn … dann … */
   private sentence(ev: EventConfig, short = false): string {
-    // ohne Namen in HA: „binary_sensor.haustuer_klingel“ → „haustuer klingel“
-    const name = (id?: string) => (id ? ((this.hass?.states[id]?.attributes.friendly_name as string | undefined) ?? id.split(".").pop()!.replace(/_/g, " ")) : "…");
-    const opens = ["door", "window", "garage_door", "opening"].includes(String(this.hass?.states[ev.entity ?? ""]?.attributes.device_class));
-    const says = STATE_SAYS[ev.to ?? ""];
-    const who = name(ev.entity);
-    const when =
-      ev.kind === "media"
-        ? t("Wenn Musik läuft")
-        : ev.to === "*"
-          ? t("Wenn {name} sich meldet", { name: who })
-          : (ev.to ?? "on") === "on"
-            ? t(opens ? "Wenn {name} aufgeht" : /^(binary_sensor|event)\./.test(ev.entity ?? "") ? "Wenn {name} auslöst" : "Wenn {name} angeht", { name: who })
-            : ev.to === "off"
-              ? t(opens ? "Wenn {name} zugeht" : "Wenn {name} ausgeht", { name: who })
-              : says
-                ? t(says, { name: who })
-              : t("Wenn {name} „{state}“ meldet", { name: who, state: this.stateText(ev.entity, ev.to!) });
-    const what =
-      ev.kind === "control"
-        ? t(CONTROL_TEXT[ev.action ?? "next"], { page: this.draft?.pages.find((p) => p.id === ev.page)?.name ?? "…" })
-        : t(KIND_TEXT[ev.kind] ?? ev.kind);
-    const then = t("dann {what}", { what });
-    // kurz: das Abzeichen daneben nennt das „dann …“ schon
-    return short && KIND_TEXT[ev.kind] ? `${when}${ev.sound ? t(" mit Ton") : ""}` : `${when}, ${then}${ev.sound ? t(" mit Ton") : ""}`;
+    return momentSentence(this.hass, ev, this.draft?.pages, short);
   }
 
   private toggleEvent(id: string, on: boolean): void {
@@ -2816,7 +2986,7 @@ export class AmbiframeStudio extends LitElement {
   private notifySummary(): string {
     const n = this.draft?.notify ?? {};
     const where = n.target === "present" ? t("nur wo jemand ist") : n.target === "wave" ? t("nacheinander") : t("überall");
-    return [`${n.duration ?? 30} s`, n.layout === "headline" ? t("Schlagzeile") : t("Karte"), where].join(" · ");
+    return [`${n.duration ?? 30} s`, t(INFO_LOOK_OPTIONS.find(([id]) => id === n.layout)?.[1] ?? "wie alle Momente"), where].join(" · ");
   }
 
   /** Benachrichtigungen: wie man sie schickt, die Entitäten dieser Installation und die Vorgaben – mit Test in der Vorschau */
@@ -2847,40 +3017,93 @@ export class AmbiframeStudio extends LitElement {
     (this.renderRoot.querySelector(".preview af-display") as AfDisplay | null)?.testEvent(id);
   }
 
-  private addMoment(m: (typeof MOMENT_TEMPLATES)[number]): void {
-    const id = uniqueId(m.id, this.draft!.events.map((e) => e.id));
-    const event = momentFrom(this.hass, m, id);
-    this.mutate((c) => c.events.push(event));
-    this.openEvent = id;
-    // neuer Moment: mit „Wann?“ anfangen
-    this.momentTab = "wann";
+  /** Neuer Moment: Assistent – aussuchen, anpassen, ansehen */
+  private renderMomentWizard() {
+    if (!this.momentWizard || !this.draft) return nothing;
+    const close = () => (this.momentWizard = false);
+    return html`<af-moment-wizard
+      .hass=${this.hass}
+      .config=${this.draft}
+      .displayId=${this.all ? "" : this.displayId}
+      @moment-wizard-close=${close}
+      @moment-wizard-done=${(e: CustomEvent<{ result: NewMoment; edit: boolean }>) => {
+        close();
+        let id = "";
+        this.mutate((c) => (id = applyMoment(c, e.detail.result)));
+        this.openEvent = e.detail.edit ? id : "";
+        this.momentTab = "wann";
+        this.showNote({ kind: "ok", text: t("„{name}“ ist angelegt. Mit „Speichern“ kommt der Moment auf deine Displays.", { name: e.detail.result.event.name || e.detail.result.event.title }) });
+        // Er steht ganz unten in der Liste
+        void this.updateComplete.then(() => {
+          const row = [...this.renderRoot.querySelectorAll<HTMLElement>(".moments > .moment")].pop();
+          row?.scrollIntoView?.({ block: e.detail.edit ? "start" : "center" });
+          row?.querySelector<HTMLElement>(".btns button")?.focus({ preventScroll: true });
+        });
+      }}
+    ></af-moment-wizard>`;
   }
 
   /* ───────── Technik (Display) bzw. Fotos & KI (alle) ───────── */
+
+  /** Alle Seiten mit Fotos als Hintergrund: Anordnung, Rahmen, Ken Burns … – dieselben Felder wie in der Seite selbst */
+  private renderFrames() {
+    const pages = this.draft!.pages.filter((p) => p.background?.type === "photo");
+    if (!pages.length) return html`<p class="muted">${t("Noch keine Seite zeigt Fotos. Lege unter „Seiten“ eine mit der Vorlage „Bilderrahmen“ an.")}</p>`;
+    return pages.map(
+      (p) => html`${pages.length > 1 ? html`<h4>${p.name}</h4>` : nothing}
+        ${this.form(FRAME_FIELDS, p, (v) =>
+          this.mutate((c) => {
+            const page = c.pages.find((x) => x.id === p.id);
+            if (page) Object.assign(page, v, { widgets: page.widgets, id: page.id });
+          }),
+        )}`,
+    );
+  }
 
   private renderTechnik() {
     const c = this.draft!;
     if (this.all)
       return html`
-        <details open><summary>${t("Fotos")}</summary>${this.form(DESIGN_FIELDS, c, (v) => this.mutate((cc) => (cc.photos = (v as AmbiframeConfig).photos)))}</details>
-        <details>
+        <details open><summary>${t("Fotos")}</summary>${this.form(DESIGN_FIELDS, c, (v) => this.mutate((cc) => (cc.photos = (v as AmbiframeConfig).photos)))}<af-hidden-photos .hass=${this.hass} .config=${c}></af-hidden-photos></details>
+        <details open><summary>${t("Bilderrahmen")}</summary>${this.renderFrames()}</details>
+        <details open>
           <summary>${t("KI-Zusammenfassung")}</summary>
           ${this.form(SUMMARY_FIELDS, c, (v) => this.mutate((cc) => (cc.summary = (v as AmbiframeConfig).summary)))}
           ${c.summary?.enabled
             ? html`<p><button class="small ghost" @click=${() => void this.generateSummary()}>${t("Jetzt erstellen")}</button> <span class="muted">${this.summaryNote}</span></p>`
             : nothing}
         </details>
-        ${this.advanced ? html`<details><summary>${t("Für Fortgeschrittene: YAML")}</summary>${this.renderYaml()}</details>` : nothing}
+        <details><summary>${t("Für Fortgeschrittene: YAML")}</summary>${this.renderYaml()}</details>
       `;
     const d = this.display!;
     return html`
       <p class="muted">${t("Einmal einrichten und vergessen: Bedienung, Neustart, Ton und Videostream.")}</p>
       <details open><summary>${t("Display")}</summary>${this.form(displayFields(c).filter((f) => !ELSEWHERE.has(f.key) && !f.key.startsWith("night.")), d, (v) => this.replaceDisplay(v))}</details>
-      <details><summary>${t("Anwesenheit und Helligkeit")}</summary>${this.form(displayPresenceFields(c), d, (v) => this.replaceDisplay(v))}</details>
-      <details><summary>${t("Ohne Verbindung")}</summary>${this.form(DISPLAY_OFFLINE_FIELDS, d, (v) => this.replaceDisplay(v))}</details>
-      <details><summary>${t("Töne")}</summary>${this.form(DISPLAY_SOUND_FIELDS, d, (v) => this.replaceDisplay(v))}</details>
-      <details><summary>${t("Videostream")}</summary>${this.form(DISPLAY_STREAM_FIELDS, d, (v) => this.replaceDisplay(v))}</details>
+      <details open><summary>${t("Anwesenheit und Helligkeit")}</summary>${this.form(displayPresenceFields(c), d, (v) => this.replaceDisplay(v))}</details>
+      <details open><summary>${t("Ohne Verbindung")}</summary>${this.form(DISPLAY_OFFLINE_FIELDS, d, (v) => this.replaceDisplay(v))}</details>
+      <details open><summary>${t("Töne")}</summary>${this.form(DISPLAY_SOUND_FIELDS, d, (v) => this.replaceDisplay(v))}</details>
+      <details open><summary>${t("Videostream")}</summary>${this.form(DISPLAY_STREAM_FIELDS, d, (v) => this.replaceDisplay(v))}</details>
     `;
+  }
+
+  /** Reiter „Gerät“ für alle Displays zusammen */
+  private renderAllDevices() {
+    return html`
+      <p class="muted">${t("Eine Änderung hier gilt für alle vorhandenen Displays. Wo sie sich unterscheiden, steht „verschieden“, bis du etwas auswählst.")}</p>
+      ${allDisplayFields(this.draft!).device.map(([name, fields]) => html`<details open><summary>${t(name)}</summary>${this.formAll(fields)}</details>`)}
+      <p class="muted">${t("Raum, Neustart-Taste, HA-App, Dashboard in Fully und Videostream gehören zu einem bestimmten Gerät. Sie stehen beim einzelnen Display unter Gerät.")}</p>
+    `;
+  }
+
+  /** Ein Formular über alle Displays – geschrieben wird nur, was man anfasst */
+  private formAll(own: Field[]) {
+    const { fields, value } = bulkForm(this.draft!.displays, own, "Gilt für {n} der {of} Displays.");
+    return this.form(fields, value, (v) => {
+      for (const [key, x] of changedValues(fields, value, v)) {
+        const f = own.find((o) => o.key === key);
+        if (f && x !== MIXED) this.mutate((c) => (c.displays = setEach(c.displays, f, x)), `all:${key}`);
+      }
+    });
   }
 
   private replaceDisplay(v: Record<string, unknown>): void {
@@ -2896,7 +3119,6 @@ export class AmbiframeStudio extends LitElement {
     return html`<af-form
       .hass=${this.hass}
       .inherit=${inherit}
-      .advanced=${this.advanced}
       .highlight=${this.findKey}
       .fields=${fields}
       .value=${value}
@@ -2914,14 +3136,19 @@ export class AmbiframeStudio extends LitElement {
   private renderDisplay() {
     const d = this.display;
     if (!this.all && !d) return nothing;
-    const all = this.all ? ALL_STEPS : this.wizard ? WIZARD_STEPS : DISPLAY_STEPS;
+    const all = this.all ? ALL_STEPS : DISPLAY_STEPS;
     // „Technik“ eines Displays liegt im Reiter „Gerät“
-    const step: Step = !this.all && !this.wizard && this.step === "technik" ? "ort" : this.step;
+    const step: Step = !this.all && this.step === "technik" ? "ort" : this.step;
     const idx = Math.max(0, all.findIndex(([s]) => s === step));
     const body =
       step === "ort" && d
-        ? html`${this.renderOrt(d)}${this.wizard ? nothing : html`<h2>${t("Technik")}</h2>${this.renderTechnik()}
-              <button class="ghost danger delete-display" @click=${() => this.deleteDisplay(d)}>${anyIcon("mdi:delete-outline")}<span>${t("Display löschen …")}</span></button>`}`
+        ? html`${this.renderOrt(d)}
+              <h2>${t("Technik")}</h2>
+              ${this.renderTechnik()}
+              <div class="display-end">
+              <button class="ghost" @click=${() => this.duplicateDisplay(d)}>${anyIcon("mdi:content-copy")}<span>${t("Display kopieren")}</span></button>
+              <button class="ghost danger delete-display" @click=${() => this.deleteDisplay(d)}>${anyIcon("mdi:delete-outline")}<span>${t("Display löschen …")}</span></button>
+              </div>`
         : step === "inhalte"
           ? this.all
             ? this.renderLibrary()
@@ -2934,22 +3161,29 @@ export class AmbiframeStudio extends LitElement {
               ? this.renderMomente()
               : step === "laufband"
                 ? this.renderLaufband()
-                : this.renderTechnik();
+                : step === "steuerung"
+                ? html`<af-touch-editor .hass=${this.hass} .config=${this.draft} .highlight=${this.findKey} .mutate=${(fn: (c: AmbiframeConfig) => void) => this.mutate(fn)}></af-touch-editor>
+                    <h2>${t("So reagieren die Displays")}</h2>
+                    ${this.formAll(allDisplayFields(this.draft!).touch)}
+                    <af-pin-editor .hass=${this.hass} .config=${this.draft} .highlight=${this.findKey} .mutate=${(fn: (c: AmbiframeConfig) => void) => this.mutate(fn)}></af-pin-editor>`
+                : step === "ort"
+                  ? this.renderAllDevices()
+                  : this.renderTechnik();
     return html`<div class="workspace ${this.previewHidden ? "nopreview" : ""}">
       <div class="tabs">
         <div class="tablist" role="tablist" aria-label=${this.all ? t("Alle Displays") : d!.name} @keydown=${tabKeys}>
           ${all.map(
-            ([s, name, q], i) => html`<button
+            ([s, name, q]) => html`<button
               role="tab"
               id=${`tab-${s}`}
               aria-controls="tabpanel"
               aria-selected=${step === s ? "true" : "false"}
               tabindex=${step === s ? "0" : "-1"}
-              class="tab ${step === s ? "on" : ""} ${this.wizard && i < idx ? "done" : ""}"
+              class="tab ${step === s ? "on" : ""}"
               title=${t(q)}
               @click=${() => this.goStep(s)}
             >
-              ${this.wizard ? html`<span class="n">${i + 1}</span>` : anyIcon(STEP_ICON[s])}<span>${t(name)}</span>
+              ${anyIcon(STEP_ICON[s])}<span>${t(name)}</span>
             </button>`,
           )}
         </div>
@@ -2961,32 +3195,9 @@ export class AmbiframeStudio extends LitElement {
       <main class="content">
         <h1 class="sr">${this.all ? t("Alle Displays") : d!.name}</h1>
         <div id="tabpanel" role="tabpanel" aria-labelledby=${`tab-${all[idx][0]}`}>
-          ${this.wizard && step === "ort" ? nothing : html`<p class="lead">${t(all[idx][2])}</p>`}
+          <p class="lead">${t(all[idx][2])}</p>
           ${body}
         </div>
-        ${this.wizard
-          ? html`<footer class="wiz">
-              <button class="ghost" @click=${() => this.cancelAdd()}>${t("Verwerfen")}</button>
-              <span class="spacer"></span>
-              ${idx > 0 ? html`<button class="ghost" @click=${() => this.goStep(all[idx - 1][0])}>${t("Zurück")}</button>` : nothing}
-              ${idx < all.length - 1
-                ? html`<button class="primary" @click=${() => this.goStep(all[idx + 1][0])}>${t("Weiter")}</button>`
-                : html`<button
-                    class="primary"
-                    @click=${async () => {
-                      await this.save();
-                      if (this.dirty) return; // nicht gespeichert (Fehler, fehlender Auslöser): hier bleiben
-                      // weiter mit dem QR-Code zum Verbinden
-                      this.wizard = false;
-                      this.goStep("ort");
-                      await this.updateComplete;
-                      this.renderRoot.querySelector(".howto")?.scrollIntoView?.({ block: "center" });
-                    }}
-                  >
-                    ${t("Fertig – speichern")}
-                  </button>`}
-            </footer>`
-          : nothing}
       </main>
     </div>`;
   }
@@ -3035,19 +3246,26 @@ export class AmbiframeStudio extends LitElement {
     this.photoHealth = { folder, icloud };
   }
 
+  private openControl = (): void => {
+    this.openDisplay(ALL);
+    this.goStep("steuerung");
+  };
+
   /** „Zeigen“ bei einem Hinweis: an die passende Stelle im Studio */
   private goTo(go?: HealthGo): void {
     if (!go) return;
-    if (go.tab === "seiten" && go.pageId) return this.openPage(go.pageId);
+    if (go.tab === "seiten" && go.pageId) return this.openPage(go.pageId, go.widgetId);
     if (go.tab === "ereignisse") {
       this.openDisplay(ALL);
       this.step = "momente";
       this.openEvent = go.eventId ?? "";
       return;
     }
+    if (go.touch) return this.openControl();
     if (go.tab === "wiedergabe") {
       this.openDisplay(go.displayId ?? this.draft?.displays[0]?.id ?? ALL);
       this.step = "inhalte";
+      this.findKey = "";
       return;
     }
     // Fotos und KI
@@ -3080,25 +3298,134 @@ export class AmbiframeStudio extends LitElement {
   }
 
   /** Erster Start: Einrichtungsassistent (Ort, Inhalte, Momente, Fotos, Gerät) */
-  private renderWizard() {
+  /** „Später“: in dieser Sitzung nicht noch einmal fragen – es geht jederzeit in der Kachel */
+  private placeAsked = false;
+  private placeChoice?: HolidayPlace;
+
+  /** Feiertage ohne Land und Region: einmal nachfragen, egal auf welchem Weg die Seite dazukam */
+  private renderPlace() {
     const c = this.draft;
-    if (!c || c.setup_complete !== false || this.wizardSkipped) return nothing;
+    if (!c || c.holidays || this.placeAsked || c.setup_complete === false || !c.pages.some((p) => p.widgets?.some((w) => w.type === "holidays"))) return nothing;
+    const close = (save: boolean) => {
+      const place = this.renderRoot.querySelector<AfHolidayPlace>("dialog.place af-holiday-place")?.place;
+      this.placeAsked = true;
+      if (save && place) this.mutate((cc) => (cc.holidays = place));
+      this.requestUpdate();
+    };
+    return html`<dialog class="place" aria-labelledby="place-title" ${ref((el) => el && !(el as HTMLDialogElement).open && queueMicrotask(() => el.isConnected && (el as HTMLDialogElement).showModal?.()))}
+      @holiday-place=${(e: CustomEvent<HolidayPlace>) => (e.stopPropagation(), (this.placeChoice = e.detail))} @cancel=${() => close(false)}>
+      <h2 id="place-title">${t("Welche Feiertage gelten bei dir?")}</h2>
+      <p>${t("Feiertage und Schulferien hängen von Land und Region ab. Du kannst das später in der Kachel „Feiertage“ ändern.")}</p>
+      <af-holiday-place .hass=${this.hass} .value=${this.placeChoice}></af-holiday-place>
+      <div class="btns"><button class="ghost" @click=${() => close(false)}>${t("Später")}</button><button class="primary" @click=${() => close(true)}>${t("Übernehmen")}</button></div>
+    </dialog>`;
+  }
+
+  /* ───────── Einrichten ───────── */
+
+  /** Solange der erste Start nicht abgeschlossen ist, richtet der Assistent das vorhandene Display ein, danach immer ein neues */
+  private openSetup(): void {
+    this.setup = this.draft?.setup_complete === false ? "first" : "display";
+  }
+
+  private saveSetup = async (config: AmbiframeConfig): Promise<string> => {
+    this.mutate((c) => replaceConfig(c, config));
+    const error = await this.save(true);
+    // Nicht gespeichert: Entwurf wie vorher, der Assistent bleibt offen
+    if (error) {
+      this.undo();
+      this.future = [];
+      this.syncUndo();
+    } else pauseSetup(false);
+    return error;
+  };
+
+  private renderWizard() {
+    if (!this.setup || !this.draft) return nothing;
     return html`<af-wizard
       .hass=${this.hass}
-      .config=${c}
-      mode="first"
-      @wizard-done=${(e: CustomEvent<{ config: AmbiframeConfig; displayId: string }>) => {
-        this.mutate((cc) => Object.assign(cc, e.detail.config));
-        this.wizardSkipped = true;
-        void this.save().then(() => this.openDisplay(e.detail.displayId));
+      .config=${this.draft}
+      .mode=${this.setup}
+      .unsaved=${this.dirty}
+      .save=${this.saveSetup}
+      @wizard-done=${(e: CustomEvent<{ displayId: string; linked: boolean }>) => {
+        if (this.setup === "first") {
+          showFirstSteps(true);
+          this.showSteps = true;
+        }
+        this.setup = "";
+        void this.loadStatus();
+        if (this.showSteps || e.detail.linked) return void (this.view = "overview");
+        this.openDisplay(e.detail.displayId);
+        this.goStep("ort");
       }}
       @wizard-close=${() => {
-        // Nicht wieder fragen – „+ Display hinzufügen“ führt später ebenso durch die Schritte
-        this.wizardSkipped = true;
-        this.mutate((cc) => (cc.setup_complete = true));
-        void this.save();
+        if (this.setup === "first") pauseSetup(true);
+        this.setup = "";
       }}
     ></af-wizard>`;
+  }
+
+  /** Einrichtung zwischendurch geschlossen */
+  private renderResume() {
+    if (this.setup) return nothing;
+    const first = this.draft!.setup_complete === false;
+    if (!first && !readProgress("display")) return nothing;
+    return html`<section class="setupcard">
+      <span class="ic big">${iconSvg("sparkle")}</span>
+      <div>
+        <h2>${first ? t("Einrichtung fortsetzen") : t("Neues Display fertig einrichten")}</h2>
+        <span class="muted">${readProgress(first ? "first" : "display") ? t("Deine Antworten sind noch da. Es dauert nur ein paar Minuten.") : t("Es dauert nur ein paar Minuten.")}</span>
+      </div>
+      <div class="btns">
+        <button class="ghost" @click=${() => this.dropSetup(first)}>${t("Nicht mehr zeigen")}</button>
+        <button class="primary" @click=${() => (this.setup = first ? "first" : "display")}>${t("Fortsetzen")}</button>
+      </div>
+    </section>`;
+  }
+
+  private dropSetup(first: boolean): void {
+    clearProgress(first ? "first" : "display");
+    this.requestUpdate();
+    if (!first) return;
+    pauseSetup(false);
+    const alone = !this.dirty;
+    this.mutate((c) => (c.setup_complete = true));
+    // Andere offene Änderungen nicht ungefragt mitspeichern
+    if (alone) void this.save();
+  }
+
+  /** Kurze Liste nach der ersten Einrichtung – erledigt sich von selbst */
+  private renderFirstSteps() {
+    const c = this.draft!;
+    if (!this.showSteps || c.setup_complete === false) return nothing;
+    const first = c.displays[0];
+    const own = !!(c.photos.icloud || c.photos.google || (c.photos.folder && this.photoHealth?.folder));
+    const list: [boolean, string, string, () => void][] = [
+      [Object.values(this.status).some((s) => s.online || s.last_seen), t("Gerät verbinden"), t("Tablet, iPad oder Fernseher"), () => (this.openDisplay(first.id), this.goStep("ort"))],
+      [own && usesPhotos(c), t("Eigene Fotos zeigen"), t("Aus iCloud, Google Fotos oder Home Assistant"), () => (this.openDisplay(ALL), this.goStep("technik"))],
+    ];
+    if (c.events.length) list.push([Object.keys(this.momentLast).length > 0, t("Einen Moment ausprobieren"), t("Zum Beispiel die Klingel"), () => (this.openDisplay(ALL), this.goStep("momente"))]);
+    if (controlAreas(this.hass).length) list.push([c.displays.some((d) => d.touch === "control"), t("Licht und Heizung antippen"), t("Räume direkt am Display bedienen"), () => (this.openDisplay(first.id), this.goStep("ort"))]);
+    const open = list.filter(([done]) => !done).length;
+    if (!open) return nothing;
+    return html`<section class="firststeps" aria-labelledby="firststeps">
+      <header>
+        <h2 id="firststeps">${t("Erste Schritte")}</h2>
+        <span class="muted">${t("{n} von {all} erledigt", { n: list.length - open, all: list.length })}</span>
+        <button class="ghost small" @click=${() => {
+          showFirstSteps(false);
+          this.showSteps = false;
+        }}>${t("Ausblenden")}</button>
+      </header>
+      <ul>
+        ${list.map(
+          ([done, name, hint, go]) => html`<li class=${done ? "done" : ""}>
+            <button ?disabled=${done} @click=${go}><i aria-hidden="true">${done ? iconSvg("check") : nothing}</i><span><b>${name}</b><small>${done ? t("Erledigt") : hint}</small></span></button>
+          </li>`,
+        )}
+      </ul>
+    </section>`;
   }
 
   /** Seite gestalten: Seitenliste, Raster und Eigenschaften – Änderungen landen im selben Entwurf */
@@ -3107,14 +3434,13 @@ export class AmbiframeStudio extends LitElement {
     return html`<div class="pageview">
       <div class="pagehead">
         <button class="back" @click=${() => (this.view = this.backView)}>${iconSvg("back")} ${back}</button>
-        <span class="muted">${t("Seiten gestalten – Kacheln anordnen und einstellen")}</span>
+        <span class="muted">${t("Seite bearbeiten – Kacheln anordnen und einstellen")}</span>
       </div>
       <af-page-editor
         .hass=${this.hass}
         .config=${this.draft}
         .pageId=${this.editPage}
         .displayId=${(this.all ? this.draft?.displays[0]?.id : this.displayId) ?? ""}
-        .advanced=${this.advanced}
         @change=${(e: CustomEvent<{ fn: (c: AmbiframeConfig) => void; coalesce: string }>) => this.mutate(e.detail.fn, e.detail.coalesce)}
         @change-end=${() => (this.coalesceKey = "")}
         @note=${(e: CustomEvent<Note>) => this.showNote(e.detail)}
@@ -3122,20 +3448,27 @@ export class AmbiframeStudio extends LitElement {
     </div>`;
   }
 
-  private setAdvanced(on: boolean): void {
-    this.advanced = on;
-    try {
-      localStorage.setItem(ADVANCED_KEY, on ? "1" : "0");
-    } catch {
-      /* privater Modus */
-    }
+  private changesLabel(): string {
+    const n = countChanges(this.changes());
+    return n === 1 ? t("1 Änderung") : n ? t("{n} Änderungen", { n }) : t("Änderungen");
+  }
+
+  /** Leiste unter dem Kopf: Beim letzten Mal ist etwas ungespeichert geblieben */
+  private renderOffer(kept: DraftBackup) {
+    const when = new Date(kept.at).toLocaleString(locale(), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+    return html`<div class="offer" role="status">
+      ${anyIcon("mdi:content-save-alert-outline")}
+      <span><b>${t("Nicht gespeicherte Änderungen gefunden")}</b> ${t("Stand: {when}.", { when })}${kept.base !== fingerprint(this.base) ? ` ${t("Seitdem wurde anderswo gespeichert.")}` : ""}</span>
+      <button class="ghost" @click=${() => (dropDraft(), (this.offer = undefined))}>${t("Verwerfen")}</button>
+      <button class="primary" @click=${() => this.resume(kept)}>${t("Weitermachen")}</button>
+    </div>`;
   }
 
   render() {
     if (!this.draft) return html`<div class="loading">${t("Lädt …")}</div>`;
     // auf einer Seite, die aus einem Display geöffnet wurde, bleibt das Display im Wechsler gewählt
     const inDisplay = this.view === "display" || (this.view === "page" && this.backView === "display");
-    return html`<div class="app">
+    return html`<div class="app" @holiday-place=${(e: CustomEvent<HolidayPlace>) => this.mutate((c) => (c.holidays = e.detail), "holidays")}>
       <div class="bar">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
         <button class="brand" title=${t("Übersicht")} @click=${() => (this.view = "overview")}>${brandMark(22)}<b>Ambiframe</b></button>
@@ -3153,18 +3486,6 @@ export class AmbiframeStudio extends LitElement {
           ${this.draft.displays.map((x) => html`<option value=${x.id} ?selected=${inDisplay && !this.all && x.id === this.displayId}>${x.name}</option>`)}
         </select>
         <span class="spacer"></span>
-        ${this.newVersion
-          ? html`<button
-              class="ghost"
-              title=${t("Ambiframe wurde aktualisiert.")}
-              @click=${async () => {
-                if (this.dirty) await this.save();
-                if (!this.dirty) await this.reloadFresh();
-              }}
-            >
-              ${this.dirty ? t("Speichern und neue Fassung laden") : t("Neue Fassung laden")}
-            </button>`
-          : nothing}
         ${this.renderHealth()}
         ${this.view === "display"
           ? html`<button class="icon hist" title=${t("Einstellung suchen (⌘K)")} aria-label=${t("Einstellung suchen (⌘K)")} @click=${() => this.openSearch()}>${anyIcon("mdi:magnify")}</button>`
@@ -3177,19 +3498,18 @@ export class AmbiframeStudio extends LitElement {
             ? html`<div class="menu" role="menu" @click=${() => (this.moreOpen = false)}>
                 <button role="menuitem" class="phone" ?disabled=${!this.canUndo} @click=${() => this.undo()}>${iconSvg("undo")}<span>${t("Rückgängig")}</span></button>
                 <button role="menuitem" class="phone" ?disabled=${!this.canRedo} @click=${() => this.redo()}>${iconSvg("redo")}<span>${t("Wiederholen")}</span></button>
+                ${this.dirty ? html`<button role="menuitem" class="phone" @click=${() => (this.changesOpen = true)}>${anyIcon("mdi:format-list-bulleted")}<span>${this.changesLabel()}</span></button>` : nothing}
+                <button role="menuitem" @click=${() => this.openSetup()}>${anyIcon("mdi:auto-fix")}<span>${t("Einrichtungsassistent")}</span><small>${t("Ein weiteres Display Schritt für Schritt – vorhandene bleiben, wie sie sind")}</small></button>
                 <button role="menuitem" @click=${() => (this.view = "gallery")}>${anyIcon("mdi:image-multiple-outline")}<span>${t("Galerie")}</span><small>${t("Seiten, Stile und Momente teilen und übernehmen")}</small></button>
                 <button role="menuitem" @click=${() => (this.view = "status")}>${anyIcon("mdi:heart-pulse")}<span>${t("Zustand")}</span><small>${t("Geräte, Akku, Fehler, Selbstheilung")}</small></button>
                 <button role="menuitem" @click=${() => (this.view = "versions")}>${anyIcon("mdi:history")}<span>${t("Verlauf")}</span><small>${t("Frühere Fassungen ansehen und zurückholen")}</small></button>
-                <button role="menuitemcheckbox" aria-checked=${this.advanced ? "true" : "false"} @click=${() => this.setAdvanced(!this.advanced)}>
-                  ${anyIcon(this.advanced ? "mdi:checkbox-marked-outline" : "mdi:checkbox-blank-outline")}<span>${t("Erweitert")}</span><small>${t("Eigene Bedingungen, Farben, CSS und YAML")}</small>
-                </button>
-                ${this.dirty ? html`<button role="menuitem" class="danger" @click=${() => this.load()}>${anyIcon("mdi:undo-variant")}<span>${t("Verwerfen")}</span><small>${t("Alle ungespeicherten Änderungen zurücknehmen")}</small></button>` : nothing}
+                <button role="menuitem" @click=${() => (this.reportOpen = true)}>${anyIcon("mdi:bug-outline")}<span>${t("Fehler melden")}</span><small>${t("Fertiger Bericht ohne private Daten")}</small></button>
+                ${this.dirty ? html`<button role="menuitem" class="danger" @click=${() => this.discard()}>${anyIcon("mdi:undo-variant")}<span>${t("Verwerfen")}</span><small>${t("Alle ungespeicherten Änderungen zurücknehmen")}</small></button>` : nothing}
               </div>`
             : nothing}
         </span>
-        ${this.wizard && this.view === "display"
-          ? nothing
-          : this.dirty || this.saving
+        ${this.dirty ? html`<button class="ghost changes" title=${t("Ansehen, was du geändert hast")} aria-haspopup="dialog" @click=${() => (this.changesOpen = true)}>${this.changesLabel()}</button>` : nothing}
+        ${this.dirty || this.saving
           ? html`<button class="primary save" ?disabled=${this.saving} @click=${() => this.save()}>${this.saving ? t("Speichert …") : t("Speichern")}</button>`
           : html`<span class="saved" role="status">${iconSvg("check")}<span class="hl">${t("Gespeichert")}</span></span>`}
       </div>
@@ -3197,7 +3517,67 @@ export class AmbiframeStudio extends LitElement {
             ${iconSvg(this.note.kind === "error" ? "warning" : "check")}<span>${this.note.text}</span>
             <button class="icon" aria-label=${t("Schließen")} @click=${() => (this.note = null)}>${iconSvg("close")}</button>
           </div>` : nothing}
+      ${this.newVersion
+        ? html`<div class="offer" role="status">
+            ${anyIcon("mdi:update")}
+            <span><b>${t("Ambiframe wurde aktualisiert.")}</b> ${t("Dieses Fenster zeigt noch die alte Fassung. Neue Einstellungen fehlen hier.")}</span>
+            <button
+              class="primary"
+              @click=${async () => {
+                if (this.dirty) await this.save();
+                if (!this.dirty) await this.reloadFresh();
+              }}
+            >
+              ${this.dirty ? t("Speichern und neue Fassung laden") : t("Neue Fassung laden")}
+            </button>
+          </div>`
+        : nothing}
+      ${this.offer ? this.renderOffer(this.offer) : nothing}
       ${this.searchOpen ? this.renderSearchOverlay() : nothing}
+      ${this.dayOpen && this.display ? html`<af-day-view .hass=${this.hass} .config=${this.draft} display=${this.display.id} @close=${() => (this.dayOpen = false)}></af-day-view>` : nothing}
+      ${this.statsOpen && this.display
+        ? html`<af-stats-view
+            .hass=${this.hass}
+            .config=${this.draft}
+            display=${this.display.id}
+            @open-page=${(e: CustomEvent<string>) => {
+              this.statsOpen = false;
+              this.openPage(e.detail);
+            }}
+            @close=${() => (this.statsOpen = false)}
+          ></af-stats-view>`
+        : nothing}
+      ${this.reportOpen ? html`<af-bug-report .hass=${this.hass} @close=${() => (this.reportOpen = false)}></af-bug-report>` : nothing}
+      ${this.compareOpen && this.previewDisplay
+        ? html`<af-style-compare
+            .hass=${this.hass}
+            .config=${this.draft}
+            .withTheme=${this.withTheme}
+            display=${this.previewDisplay.id}
+            ?portrait=${!this.all && this.previewDisplay.orientation === "portrait"}
+            theme=${normalizeTheme((this.all ? undefined : this.display?.theme) ?? this.draft!.design.theme).theme}
+            page=${this.currentPage() ?? ""}
+            .mode=${this.previewMode === "light" || this.previewMode === "dark" ? this.previewMode : undefined}
+            @close=${() => (this.compareOpen = false)}
+            @pick=${(e: CustomEvent<string>) => {
+              this.compareOpen = false;
+              this.setTop("theme", e.detail);
+            }}
+          ></af-style-compare>`
+        : nothing}
+      ${this.changesOpen
+        ? html`<af-changes
+            .changes=${this.changes()}
+            .conflict=${!!this.external}
+            @close=${() => (this.changesOpen = false)}
+            @go=${(e: CustomEvent<NonNullable<Change["go"]>>) => this.goToChange(e.detail)}
+            @discard=${() => this.discard()}
+            @save=${() => {
+              this.changesOpen = false;
+              void this.save();
+            }}
+          ></af-changes>`
+        : nothing}
       ${this.view === "overview"
         ? this.renderOverview()
         : this.view === "page"
@@ -3213,16 +3593,21 @@ export class AmbiframeStudio extends LitElement {
                 .issues=${checkHealth(this.draft, this.hass, this.status as never, this.photoHealth, __WB_VERSION__)}
                 .version=${__WB_VERSION__}
                 @go=${(e: CustomEvent<HealthGo>) => this.goTo(e.detail)}
+                @report=${() => (this.reportOpen = true)}
               ></af-status-view>`
             : this.renderDisplay()}
       ${this.renderWizard()}
+      ${this.renderPageWizard()}${this.renderMomentWizard()}
+      ${this.renderPlace()}
     </div>`;
   }
 
-  static styles = [styleThumbCss, css`
+  static styles = [styleThumbCss, paletteCss, sceneGalleryCss, css`
     :host {
       display: block;
       height: 100%;
+      /* vererbt sich in alle Rollbereiche und Unterelemente – sonst weiße Leisten im dunklen Studio */
+      scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent;
       --s-bg: var(--primary-background-color, #0f1114);
       --s-card: var(--card-background-color, #181b20);
       --s-ink: var(--primary-text-color, #eceef2);
@@ -3272,8 +3657,28 @@ export class AmbiframeStudio extends LitElement {
       font-weight: 600;
       min-height: 40px;
     }
-    .bar .save {
+    .bar .save,
+    .bar .changes {
       min-height: 40px;
+      white-space: nowrap;
+    }
+    .offer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 12px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--s-line);
+      background: color-mix(in srgb, var(--s-warn) 14%, var(--s-bg));
+    }
+    .offer span {
+      flex: 1 1 260px;
+    }
+    .offer .ic {
+      flex: none;
+      width: 22px;
+      height: 22px;
+      color: var(--s-warn);
     }
     .spacer {
       flex: 1;
@@ -3352,14 +3757,6 @@ export class AmbiframeStudio extends LitElement {
         display: inline;
       }
     }
-    /* Hinweis auf verborgene Felder – wie ein Link, schaltet „Erweitert“ ein */
-    button.more {
-      border: 0;
-      background: none;
-      padding: 4px 0;
-      font-size: 12px;
-      color: var(--s-acc-ink);
-    }
     button.ghost {
       background: transparent;
     }
@@ -3402,6 +3799,11 @@ export class AmbiframeStudio extends LitElement {
       width: 16px;
       height: 16px;
       vertical-align: -3px;
+    }
+    /* aus der Suche: hier geht es weiter */
+    button.small.find {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
     }
     button.small .ic {
       margin-right: 4px;
@@ -3451,6 +3853,110 @@ export class AmbiframeStudio extends LitElement {
       align-items: flex-end;
       gap: 16px;
       margin-bottom: 20px;
+    }
+    .setupcard {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 16px;
+      padding: 16px 20px;
+      border: 1px solid var(--s-acc);
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--s-acc) 8%, var(--s-card));
+    }
+    .setupcard > div:not(.btns) {
+      flex: 1 1 240px;
+    }
+    .setupcard .btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .setupcard h2,
+    .firststeps h2 {
+      margin: 0;
+      font-size: 17px;
+    }
+    .firststeps {
+      margin-bottom: 16px;
+      padding: 16px 20px;
+      border: 1px solid var(--s-line);
+      border-radius: 14px;
+      background: var(--s-card);
+    }
+    .firststeps header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+    }
+    .firststeps header .muted {
+      flex: 1;
+    }
+    .firststeps ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 4px 16px;
+      margin: 8px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .firststeps li button {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 8px 0;
+      border: 0;
+      background: none;
+      text-align: left;
+    }
+    .firststeps li button:disabled {
+      opacity: 1;
+      cursor: default;
+    }
+    .firststeps li small {
+      display: block;
+      color: var(--s-mute);
+    }
+    .firststeps li i {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border: 2px solid var(--s-line);
+      border-radius: 50%;
+    }
+    .firststeps li.done i {
+      border-color: transparent;
+      background: var(--s-acc);
+      color: var(--s-on-acc);
+    }
+    .firststeps li.done b {
+      font-weight: 400;
+      color: var(--s-mute);
+    }
+    .star {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 0 8px;
+      margin: 24px 0 0;
+      font-size: 13px;
+      text-align: center;
+      color: var(--s-mute);
+    }
+    .star a {
+      padding: 8px 0;
+      color: inherit;
+    }
+    .star button {
+      border: 0;
+      background: none;
+      padding: 8px;
     }
     .allcard {
       display: grid;
@@ -3524,6 +4030,8 @@ export class AmbiframeStudio extends LitElement {
     .screen af-display {
       position: absolute;
       inset: 0;
+    }
+    .mini af-display {
       pointer-events: none;
     }
     .meta {
@@ -3655,21 +4163,6 @@ export class AmbiframeStudio extends LitElement {
       height: 18px;
       vertical-align: 0;
     }
-    .tab .n {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      display: grid;
-      place-items: center;
-      font-size: 12px;
-      border: 1px solid var(--s-line);
-    }
-    .tab.on .n,
-    .tab.done .n {
-      background: var(--s-acc);
-      border-color: var(--s-acc);
-      color: var(--s-on-acc);
-    }
     .tab.prevtoggle {
       margin-left: auto;
     }
@@ -3799,57 +4292,11 @@ export class AmbiframeStudio extends LitElement {
       border-color: var(--s-acc);
       background: color-mix(in srgb, var(--s-acc) 12%, var(--s-card));
     }
-    .pair {
-      display: flex;
-      gap: 16px;
-      align-items: flex-start;
-      flex-wrap: wrap;
-    }
-    .pair .qr {
-      width: 132px;
-      flex: none;
-      background: #fff;
-      border-radius: 8px;
-      padding: 4px;
-    }
-    .pairtext {
-      display: grid;
-      gap: 6px;
-      flex: 1;
-      min-width: 220px;
-    }
-    .pairtext form {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
-    .pairtext input {
-      width: 7ch;
-      font-size: 16px;
-      padding: 4px 8px;
-      letter-spacing: 0.15em;
-    }
-    .ipad {
-      margin-top: 8px;
-      padding-top: 12px;
-      border-top: 1px dashed var(--s-line);
-    }
-    .ipad .check {
+    .howto .check {
       display: flex;
       gap: 8px;
       align-items: flex-start;
       margin-top: 8px;
-    }
-    .ipad ol {
-      margin: 8px 0 0;
-      padding-left: 20px;
-    }
-    .ipad p {
-      margin: 6px 0;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
     }
     .howto {
       margin-top: 16px;
@@ -3924,6 +4371,38 @@ export class AmbiframeStudio extends LitElement {
     .playlist li.on {
       border-color: var(--s-acc);
     }
+    .pagesearch {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 12px;
+      padding: 0 14px;
+      border: 1px solid var(--s-line);
+      border-radius: 12px;
+      background: var(--s-card);
+    }
+    .pagesearch:focus-within {
+      border-color: var(--s-acc);
+    }
+    .pagesearch .ic {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      color: var(--s-mute);
+    }
+    .pagesearch input {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 0;
+      border: 0;
+      outline: 0;
+      background: none;
+    }
+    .pagesearch .muted {
+      white-space: nowrap;
+      font-size: 13px;
+    }
     /* Einstellung suchen – links über den Schritten */
     .setsearch {
       position: relative;
@@ -3965,6 +4444,38 @@ export class AmbiframeStudio extends LitElement {
       color: var(--s-mute);
       flex: none;
     }
+    .playlist.sort li {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+    }
+    .playlist.lib.sort li {
+      grid-template-columns: 40px minmax(0, 1fr) auto auto;
+    }
+    .sort .num {
+      display: inline-flex;
+      align-items: center;
+      font-size: 13px;
+    }
+    .sort .num .ic {
+      width: 20px;
+      height: 20px;
+      margin-left: -4px;
+    }
+    .sort li:hover .num .ic {
+      color: var(--s-ink);
+    }
+    .order {
+      margin: 0 0 16px;
+      padding: 12px 14px;
+      border: 1px solid var(--s-line);
+      border-radius: 12px;
+      font-size: 14px;
+    }
+    .order p {
+      margin: 0;
+    }
+    .order .bulkpick {
+      margin: 10px 0 0;
+    }
     .playlist .num {
       color: var(--s-mute);
       text-align: center;
@@ -3990,6 +4501,9 @@ export class AmbiframeStudio extends LitElement {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .types.wrap {
+      white-space: normal;
     }
     /* Eintrag: Mini-Raster der Seite vor dem Namen */
     .what.thumbed {
@@ -4037,6 +4551,51 @@ export class AmbiframeStudio extends LitElement {
       flex-wrap: wrap;
       gap: 8px;
       margin-top: 12px;
+    }
+    .bulkpick {
+      margin: 0 0 12px;
+    }
+    .bulkpick button {
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    .bulkpick .on {
+      border-color: var(--s-acc);
+    }
+    .pickrow {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      gap: 8px;
+      align-items: center;
+      cursor: pointer;
+    }
+    .pickrow input {
+      width: 18px;
+      height: 18px;
+      margin: 0 auto;
+      accent-color: var(--s-acc);
+    }
+    /* bleibt beim Blättern durch viele Seiten erreichbar */
+    .bulkbar {
+      position: sticky;
+      bottom: 12px;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--s-acc);
+      border-radius: 14px;
+      background: var(--s-card);
+      box-shadow: 0 10px 30px #0006;
+    }
+    .bulkbar b {
+      margin-right: auto;
+    }
+    .adder + .moments {
+      margin-top: 16px;
     }
     .themes {
       display: grid;
@@ -4120,8 +4679,13 @@ export class AmbiframeStudio extends LitElement {
       font-size: 12px;
       color: var(--s-bad);
     }
-    .delete-display {
+    .display-end {
       margin-top: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .display-end button {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -4239,6 +4803,30 @@ export class AmbiframeStudio extends LitElement {
     }
     .switch input:checked + span::after {
       transform: translateX(20px);
+    }
+    /* Signatur: weiches Licht statt einer Zeichnung */
+    .scn-pic.lit {
+      background: radial-gradient(60% 70% at 30% 30%, color-mix(in srgb, var(--af-accent) 34%, transparent), transparent), var(--scn-art, none) center / cover, var(--af-bg);
+    }
+    /* Hintergrund-Animation: ein Schalter, darunter in einem Satz, was man sieht */
+    .bg-life {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 0 0 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--s-line);
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .bg-life .switch {
+      flex: none;
+    }
+    .bg-life small {
+      display: block;
+      margin-top: 2px;
+      font-size: 14px;
+      opacity: 0.72;
     }
     details {
       border: 1px solid var(--s-line);
@@ -4517,18 +5105,6 @@ export class AmbiframeStudio extends LitElement {
       margin: 16px 0 0;
       font-size: 14px;
     }
-    .wiz {
-      position: sticky;
-      /* gleicht den Innenabstand von .content aus – sonst liefe darunter noch Inhalt durch */
-      bottom: -64px;
-      display: flex;
-      gap: 8px;
-      z-index: 4;
-      padding: 12px 24px;
-      margin: 24px -24px -64px;
-      border-top: 1px solid var(--s-line);
-      background: var(--s-bg);
-    }
     .preview {
       border-right: 1px solid var(--s-line);
       background: color-mix(in srgb, var(--s-ink) 3%, var(--s-bg));
@@ -4613,12 +5189,23 @@ export class AmbiframeStudio extends LitElement {
       }
       .bar .brand,
       .bar .hl,
+      .bar .changes,
       .bar .hist.undo,
       .bar .hist.redo {
         display: none;
       }
       .menu button[class].phone {
         display: grid;
+      }
+      /* Neben „Speichern“ ragte das Menü links aus dem Bild */
+      .bar {
+        position: relative;
+      }
+      .bar > .rel {
+        position: static;
+      }
+      .bar > .rel > .menu {
+        right: 8px;
       }
       .tabs,
       .preview,
@@ -4671,11 +5258,6 @@ export class AmbiframeStudio extends LitElement {
       }
       .content {
         padding: 16px 14px 96px;
-      }
-      .wiz {
-        bottom: 0;
-        padding: 12px 14px;
-        margin: 24px -14px -96px;
       }
       .preview {
         position: sticky;
@@ -4870,6 +5452,35 @@ export class AmbiframeStudio extends LitElement {
       font-size: 12px;
     }
     /* Einstellung suchen (⌘K) */
+    dialog.place {
+      width: min(460px, calc(100vw - 32px));
+      box-sizing: border-box;
+      padding: 24px;
+      border: 1px solid var(--s-line);
+      border-radius: 18px;
+      background: var(--s-card);
+      color: var(--s-ink);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+    }
+    dialog.place::backdrop {
+      background: rgba(0, 0, 0, 0.45);
+    }
+    dialog.place h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      font-weight: 600;
+    }
+    dialog.place p {
+      margin: 0 0 18px;
+      line-height: 1.5;
+      color: var(--s-mute);
+    }
+    dialog.place .btns {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+    }
     .scrim {
       position: fixed;
       inset: 0;
@@ -4989,48 +5600,6 @@ export class AmbiframeStudio extends LitElement {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-    }
-    /* „Was läuft wann?“ – ein Band je Seite über 24 Stunden */
-    .day {
-      display: grid;
-      grid-template-columns: minmax(60px, max-content) minmax(0, 1fr);
-      gap: 6px 10px;
-      align-items: center;
-      font-size: 12px;
-    }
-    .day span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      max-width: 140px;
-    }
-    .day .track {
-      position: relative;
-      height: 12px;
-      border-radius: 6px;
-      background: var(--s-line);
-    }
-    .day .track i {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      border-radius: 6px;
-      background: var(--s-acc);
-    }
-    .day .track i.if {
-      background: repeating-linear-gradient(90deg, var(--s-acc) 0 6px, transparent 6px 10px);
-    }
-    .day .track b {
-      position: absolute;
-      top: -3px;
-      bottom: -3px;
-      width: 2px;
-      background: var(--s-ink, currentColor);
-    }
-    .day .hours {
-      display: flex;
-      justify-content: space-between;
-      color: var(--s-mute);
     }
     /* Wiedergabeliste: eigene Bedingung unter dem Eintrag */
     .playlist li .cond {

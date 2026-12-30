@@ -3,7 +3,7 @@ import { lookOnly, missingEntities, replaceEntity } from "../src/share";
 
 describe("Teilen", () => {
   it("lässt Hausteile aus dem Stil weg", () => {
-    expect(lookOnly({ theme: "glas", home_ticker: [1], news_band: {}, presets: [] })).toEqual({ theme: "glas" });
+    expect(lookOnly({ theme: "glas", ticker_size: "large", home_ticker: [1], news_band: {}, presets: [] })).toEqual({ theme: "glas" });
   });
   it("findet fehlende Entitäten, ignoriert Dateinamen und vorhandene", () => {
     const hass = { states: { "sensor.da": {} } } as any;

@@ -54,6 +54,7 @@ export class AfAmbient extends LitElement {
     calm: { type: Boolean },
     tint: {},
     small: { type: Boolean },
+    rest: { type: Boolean, reflect: true },
   };
 
   type: AmbientKind = "none";
@@ -65,6 +66,8 @@ export class AfAmbient extends LitElement {
   tint?: string;
   /** Kleine Vorschau im Editor: weniger Teilchen */
   small = false;
+  /** Grafik schonen: ein Standbild */
+  rest = false;
 
   private raf = 0;
   private particles: Particle[] = [];
@@ -85,6 +88,9 @@ export class AfAmbient extends LitElement {
       overflow: hidden;
       pointer-events: none;
       display: block;
+    }
+    :host([rest]) * {
+      animation-play-state: paused !important;
     }
     canvas,
     .layer {
@@ -397,9 +403,13 @@ export class AfAmbient extends LitElement {
     this.resize?.disconnect();
   }
 
+  private get still(): boolean {
+    return this.rest || reducedMotion();
+  }
+
   private onVisibility = (): void => {
     cancelAnimationFrame(this.raf);
-    if (!document.hidden && CANVAS.has(this.type) && !reducedMotion()) this.raf = requestAnimationFrame(this.frame);
+    if (!document.hidden && CANVAS.has(this.type) && !this.still) this.raf = requestAnimationFrame(this.frame);
   };
 
   protected updated(changed: PropertyValues): void {
@@ -407,7 +417,7 @@ export class AfAmbient extends LitElement {
       cancelAnimationFrame(this.raf);
       return;
     }
-    if (changed.has("type") || changed.has("strength") || changed.has("small")) this.setupParticles();
+    if (changed.has("type") || changed.has("strength") || changed.has("small") || changed.has("rest")) this.setupParticles();
     if (changed.has("tint")) this.colorAt = 0;
   }
 
@@ -433,7 +443,7 @@ export class AfAmbient extends LitElement {
       const n = fx.counts[this.strength - 1];
       this.fxState = fx.init(this.fxContext(c, 0, 0), this.small ? Math.max(1, Math.ceil(n / 3)) : n);
       cancelAnimationFrame(this.raf);
-      if (reducedMotion()) this.draw(0);
+      if (this.still) this.draw(0);
       else this.raf = requestAnimationFrame(this.frame);
       return;
     }
@@ -471,7 +481,7 @@ export class AfAmbient extends LitElement {
       }));
     }
     cancelAnimationFrame(this.raf);
-    if (reducedMotion()) this.draw(0);
+    if (this.still) this.draw(0);
     else this.raf = requestAnimationFrame(this.frame);
   }
 

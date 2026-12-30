@@ -1,16 +1,16 @@
 // Haustier, Tagesbilanz, WLAN-QR-Code und Fortschritt eines Auftrags (z. B. 3D-Druck)
 import { locale, t } from "../i18n";
-import qrcode from "qrcode-generator";
-import { css, html, nothing, svg } from "lit";
+import { qrSvg } from "../qr";
+import { css, html, nothing } from "lit";
 import { anyIcon } from "../icons";
 import { printerScene } from "./scenes";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
-import { ago, fmt, fmtTime, stateOf } from "../util";
+import { addDays } from "../calendar";
+import { ago, cssUrl, fmt, fmtTime, startOfDay, stateOf } from "../util";
+import { flatSources, type EnergySource } from "../year";
 import { AfTickingWidget, AfWidget, define } from "./base";
 
-const startOfDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const WEEKDAY = (d: Date) => d.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
 
 /* ───────────────────────── Haustier ───────────────────────── */
@@ -151,7 +151,7 @@ class AfPet extends AfTickingWidget {
     try {
       const hist = await hass.callWS<Record<string, { s: string; lu?: number; lc?: number }[]>>({
         type: "history/history_during_period",
-        start_time: startOfDay().toISOString(),
+        start_time: startOfDay(new Date()).toISOString(),
         entity_ids: [id],
         minimal_response: true,
         no_attributes: true,
@@ -170,7 +170,7 @@ class AfPet extends AfTickingWidget {
       /* ohne Verlauf eben nur die Zahl */
     }
     try {
-      const start = startOfDay(new Date(Date.now() - (days - 1) * 864e5));
+      const start = addDays(new Date(), 1 - days);
       const stats = await hass.callWS<Record<string, { start: number; change?: number }[]>>({
         type: "recorder/statistics_during_period",
         statistic_ids: [id],
@@ -190,7 +190,7 @@ class AfPet extends AfTickingWidget {
     const today = s ? Math.round(parseFloat(s.state)) : NaN;
     const last = this.times.at(-1);
     // Heute aus dem Zähler (aktueller als die Statistik)
-    const isToday = (d: Date) => startOfDay(d).getTime() === startOfDay().getTime();
+    const isToday = (d: Date) => startOfDay(d).getTime() === startOfDay(new Date()).getTime();
     const days = this.history.map((h) => (isToday(h.day) && Number.isFinite(today) ? { ...h, count: today } : h));
     const max = Math.max(1, ...days.map((d) => d.count));
     const past = days.filter((d) => !isToday(d.day));
@@ -252,6 +252,17 @@ export const dayAverage = (days: (number | null)[]): number | null => {
 export const vsTone = (dir: "up" | "down" | "same", solar: boolean): "up" | "down" | "" => (dir === "same" ? "" : (dir === "up") === solar ? "down" : "up");
 const isSolar = (r: { icon?: string }): boolean => /solar|sun/.test(r.icon ?? "");
 
+/** Zeichen der Währung, die in Home Assistant eingestellt ist */
+export const currencySign = (hass?: Hass): string => {
+  const currency = hass?.config?.currency;
+  if (!currency || currency === "EUR") return "€";
+  try {
+    return new Intl.NumberFormat(locale(), { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency")!.value;
+  } catch {
+    return currency;
+  }
+};
+
 /** Abweichung vom Ø: „▲ 12 % über Ø“; null bei zu wenig Daten */
 export const vsAverage = (value: number, avg: number | null): { dir: "up" | "down" | "same"; pct: number } | null => {
   if (avg == null || avg < 0.05) return null;
@@ -285,18 +296,70 @@ interface BalanceRow {
   cost?: string;
   /** Nur zeigen, wenn an dem Tag etwas war (Wäsche, Laden) */
   hide_zero?: boolean;
+  /** Aus dem Energie-Dashboard: alle Zähler dieser Zeile (zwei Tarife, zwei Dächer) und ihre Kosten-Zähler, in kWh bzw. m³ … */
+  ids?: string[];
+  costs?: string[];
+  /** … mal diesem Faktor für die Anzeige (1 m³ = 1000 L); der Preis gilt für kWh bzw. m³ mal `per` */
+  factor?: number;
+  per?: number;
+  /** Eingespeist: mehr davon ist gut */
+  fed?: boolean;
 }
 
 interface BalanceGroup {
   label: string;
   rows: BalanceRow[];
+  /** Ein Akku verschiebt Sonne in die Nacht – dann lässt sich der Anteil aus Tageswerten nicht sagen */
+  battery?: boolean;
 }
+
+interface OwnMeter {
+  entity?: string;
+  cost?: string;
+  price?: number;
+  /** Gas: kWh je m³ (Brennwert mal Zustandszahl) */
+  kwh?: number;
+}
+const METERS = { units: { energy: "kWh", volume: "m³" } };
+
+/**
+ * Strom, Gas und Wasser aus dem Energie-Dashboard, je Sorte eine Gruppe. `costs`: Kosten-Zähler, die HA zu einem Zähler
+ * selbst führt. Eigene Zähler (gas, water) ersetzen die aus dem Dashboard. `inKwh`: Gaszähler, die in kWh zählen.
+ */
+export const energyGroups = (
+  sources: EnergySource[],
+  costs: Record<string, string>,
+  o: { energy?: string[]; gas?: OwnMeter; water?: OwnMeter },
+  metric = true,
+  inKwh: (id: string) => boolean = () => false,
+): BalanceGroup[] => {
+  const own = (type: "gas" | "water"): EnergySource[] => (o[type]?.entity ? [{ type, stat_energy_from: o[type].entity, stat_cost: o[type].cost }] : []);
+  const all = flatSources(sources).filter((s) => o.energy?.includes(s.type === "gas" || s.type === "water" ? s.type : "power") && !own(s.type as "gas").length);
+  all.push(...own("gas"), ...own("water"));
+  const row = (type: string, name: string, icon: string, unit: string, extra: Partial<BalanceRow> = {}, side: "stat_energy_from" | "stat_energy_to" = "stat_energy_from"): BalanceRow[] => {
+    const hit = all.filter((s) => s.type === type && s[side]);
+    if (!hit.length) return [];
+    return [{ name, icon, unit, entity: hit[0][side]!, ids: hit.map((s) => s[side]!), costs: extra.fed ? [] : hit.flatMap((s) => s.stat_cost ?? costs[s[side]!] ?? []), ...extra }];
+  };
+  const gas = all.find((s) => s.type === "gas")?.stat_energy_from;
+  const kwh = gas && inKwh(gas) ? 1 : o.gas?.kwh;
+  return [
+    {
+      label: t("Strom"),
+      battery: all.some((s) => s.type === "battery"),
+      rows: [...row("grid", t("Aus dem Netz"), "pylon", "kWh"), ...row("solar", t("Solar"), "solar", "kWh"), ...row("grid", t("Eingespeist"), "plug", "kWh", { fed: true, hide_zero: true }, "stat_energy_to")],
+    },
+    { label: t("Gas"), rows: row("gas", t("Verbrauch"), "flame", kwh ? "kWh" : metric ? "m³" : "ft³", { price: o.gas?.price, per: kwh || 1, factor: kwh || (metric ? 1 : 35.3147) }) },
+    { label: t("Wasser"), rows: row("water", t("Verbrauch"), "drop", metric ? "L" : "gal", { price: o.water?.price, per: 1, factor: metric ? 1000 : 264.172, decimals: 0 }) },
+  ].filter((g) => g.rows.length);
+};
 
 /**
  * Tagesbilanz aus der Langzeit-Statistik. Optionen: groups [{label, rows: [{name, icon, entity, type, unit, decimals,
  * price, cost, hide_zero}]}], switch_hour (bis dahin der Vortag, danach heute; Standard 18), label,
  * period (week = Wochenrückblick: letzte Woche, sonntags ab switch_hour die laufende; Vergleich mit Ø 4 Wochen, Tagesbalken),
- * profile {entity, solar} (Stundenverlauf: wann wie viel Strom, PV darübergelegt), compare (false = ohne Vergleich mit Ø 7 Tage).
+ * energy [power, gas, water] (aus dem Energie-Dashboard; eigene groups ersetzen den Strom), gas {entity, kwh, price, cost},
+ * water {entity, price, cost}, profile {entity, solar} (Stundenverlauf: wann wie viel Strom, PV darübergelegt), compare (false = ohne Vergleich mit Ø 7 Tage).
  */
 class AfBalance extends AfTickingWidget {
   static properties = { ...AfWidget.properties, values: { state: true }, hours: { state: true } };
@@ -317,7 +380,7 @@ class AfBalance extends AfTickingWidget {
       .hero {
         font-size: calc(52px * var(--af-fs, 1));
         line-height: 1.08;
-        margin-top: 14px;
+        margin-top: calc(14px * var(--af-dense, 1));
         text-wrap: balance;
       }
       .hero.far {
@@ -348,7 +411,7 @@ class AfBalance extends AfTickingWidget {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
         gap: 22px;
-        margin-top: 22px;
+        margin-top: max(12px, calc(22px * var(--af-dense, 1)));
       }
       .group {
         background: var(--af-card, var(--af-surface));
@@ -358,7 +421,7 @@ class AfBalance extends AfTickingWidget {
         backdrop-filter: var(--af-card-filter, none);
         -webkit-backdrop-filter: var(--af-card-filter, none);
         box-shadow: var(--af-card-shadow, none);
-        padding: 26px 30px;
+        padding: max(16px, calc(26px * var(--af-dense, 1))) max(20px, calc(30px * var(--af-dense, 1)));
       }
       /* passen Name und Wert nicht nebeneinander, rutscht der Wert in die nächste Zeile */
       .row {
@@ -366,12 +429,13 @@ class AfBalance extends AfTickingWidget {
         flex-wrap: wrap;
         align-items: baseline;
         gap: 14px;
-        margin-top: 18px;
+        margin-top: calc(18px * var(--af-dense, 1));
       }
       .row .ic {
         font-size: calc(24px * var(--af-fs, 1));
         color: var(--af-accent);
-        align-self: center;
+        /* auf der Zeile des Namens, nicht mittig neben Wert, Kosten und Vergleich */
+        transform: translateY(0.2em);
       }
       .name {
         flex: 1;
@@ -382,7 +446,7 @@ class AfBalance extends AfTickingWidget {
       .val {
         flex: none;
         margin-left: auto;
-        font-size: 34px;
+        font-size: min(34px, calc(34px * var(--af-fs, 1)));
         text-align: right;
       }
       .val small {
@@ -444,14 +508,14 @@ class AfBalance extends AfTickingWidget {
         min-height: 150px;
         display: flex;
         flex-direction: column;
-        margin-top: 22px;
+        margin-top: max(12px, calc(22px * var(--af-dense, 1)));
         background: var(--af-card, var(--af-surface));
         border: var(--af-card-border, 1px solid var(--af-line));
         border-radius: var(--af-card-radius, 32px);
         backdrop-filter: var(--af-card-filter, none);
         -webkit-backdrop-filter: var(--af-card-filter, none);
         box-shadow: var(--af-card-shadow, none);
-        padding: 22px 30px 16px;
+        padding: max(14px, calc(22px * var(--af-dense, 1))) 30px 16px;
       }
       .phead {
         display: flex;
@@ -497,7 +561,7 @@ class AfBalance extends AfTickingWidget {
         display: grid;
         grid-template-columns: repeat(24, 1fr);
         gap: 5px;
-        margin-top: 24px;
+        margin-top: calc(24px * var(--af-dense, 1));
         min-height: 0;
       }
       .h {
@@ -538,7 +602,7 @@ class AfBalance extends AfTickingWidget {
       }
       .h span {
         text-align: left;
-        font-size: calc(13px * var(--af-fs, 1));
+        font-size: calc(18px * var(--af-fs, 1));
         color: var(--af-ink-3);
         height: 1.4em;
         margin-top: 4px;
@@ -549,6 +613,7 @@ class AfBalance extends AfTickingWidget {
   private values: Record<string, { value: number | null; cost: number | null; avg: number | null }> = {};
   private hours: { use: (number | null)[]; solar: (number | null)[] } | null = null;
   private key = "";
+  private groups?: BalanceGroup[];
 
   /** period: week = Wochenrückblick (Mo–So) statt eines Tages */
   private get week(): boolean {
@@ -564,27 +629,46 @@ class AfBalance extends AfTickingWidget {
 
   /** Beginn des gezeigten Zeitraums (Mitternacht; bei Woche der Montag) */
   private get start(): Date {
-    const d = startOfDay();
+    const d = startOfDay(new Date());
     if (!this.week) return addDays(d, this.offset);
     return addDays(d, -((d.getDay() + 6) % 7) + this.offset * 7);
   }
 
   protected willUpdate(): void {
     // Neu laden: anderer Tag, Umschaltung um 18 Uhr oder alle 15 Minuten
-    const key = `${startOfDay().getTime()}|${this.offset}|${this.week}|${Math.floor(Date.now() / 900e3)}|${JSON.stringify(this.options.groups ?? [])}`;
+    const key = `${startOfDay(new Date()).getTime()}|${this.offset}|${this.week}|${Math.floor(Date.now() / 900e3)}|${JSON.stringify([this.options.groups, this.options.energy, this.options.gas, this.options.water])}`;
     if (this.hass && key !== this.key) {
       this.key = key;
       void this.load();
     }
   }
 
-  private async stat(id: string, type: "change" | "mean"): Promise<number | null> {
+  /** Eigene Gruppen, dazu Strom, Gas und Wasser aus dem Energie-Dashboard oder von eigenen Zählern */
+  private async sources(): Promise<BalanceGroup[]> {
+    const o = this.options as { groups?: BalanceGroup[]; energy?: string[]; gas?: OwnMeter; water?: OwnMeter };
+    const own = o.groups ?? [];
+    if (!o.energy?.length && !o.gas?.entity && !o.water?.entity) return own;
+    const ask = <T>(msg: Record<string, unknown>, none: T) => (o.energy?.length ? this.hass!.callWS<T>(msg).catch(() => none) : none);
+    const [prefs, info] = await Promise.all([ask<{ energy_sources?: EnergySource[] }>({ type: "energy/get_prefs" }, {}), ask<{ cost_sensors?: Record<string, string> }>({ type: "energy/info" }, {})]);
+    const list = prefs.energy_sources ?? [];
+    const unit: Record<string, unknown> = {};
+    const gas = [o.gas?.entity, ...list.filter((s) => s.type === "gas").map((s) => s.stat_energy_from)].filter((id): id is string => !!id);
+    // Zähler ohne Entität (nur Statistik, z. B. vom Versorger) nennen ihre Einheit nur hier
+    const bare = gas.filter((id) => !(unit[id] = stateOf(this.hass, id)?.attributes.unit_of_measurement));
+    if (bare.length) for (const m of await this.hass!.callWS<{ statistic_id: string; statistics_unit_of_measurement?: string }[]>({ type: "recorder/get_statistics_metadata", statistic_ids: bare }).catch(() => [])) unit[m.statistic_id] = m.statistics_unit_of_measurement;
+    const energy = own.length ? o.energy?.filter((k) => k !== "power") : o.energy;
+    const found = energyGroups(list, info.cost_sensors ?? {}, { ...o, energy }, this.hass!.config?.unit_system?.volume !== "gal", (id) => /(Wh|J|cal)$/.test(String(unit[id] ?? "")));
+    return [...own, ...found];
+  }
+
+  private async stat(id: string, type: "change" | "mean", extra: object = {}): Promise<number | null> {
     try {
       const r = await this.hass!.callWS<Record<string, number | null>>({
         type: "recorder/statistic_during_period",
         statistic_id: id,
         calendar: { period: this.week ? "week" : "day", offset: this.offset },
         types: [type],
+        ...extra,
       });
       const v = r[type];
       return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -594,7 +678,7 @@ class AfBalance extends AfTickingWidget {
   }
 
   /** Änderungen der 7 Tage (bzw. 4 Wochen) vor dem gezeigten Zeitraum (für den Vergleich) – eine Abfrage für alle Zeilen */
-  private async averages(ids: string[]): Promise<Record<string, number | null>> {
+  private async averages(ids: string[], extra: object = {}): Promise<Record<string, number | null>> {
     if (!ids.length || this.options.compare === false) return {};
     try {
       const day = this.start;
@@ -605,6 +689,7 @@ class AfBalance extends AfTickingWidget {
         start_time: addDays(day, this.week ? -28 : -7).toISOString(),
         end_time: day.toISOString(),
         types: ["change"],
+        ...extra,
       });
       return Object.fromEntries(ids.map((id) => [id, dayAverage((r[id] ?? []).filter((x) => x.start < day.getTime()).map((x) => x.change ?? null))]));
     } catch {
@@ -613,14 +698,18 @@ class AfBalance extends AfTickingWidget {
   }
 
   /** Stundenwerte des gezeigten Tags (bei Woche: Tageswerte): Verbrauch und PV */
-  private async profile(): Promise<void> {
+  private async profile(groups: BalanceGroup[]): Promise<void> {
     const p = this.options.profile as { entity?: string; solar?: string } | undefined;
     const req = ++this.profileReq;
-    if (!p?.entity) return void (this.hours = null);
+    // Ohne eigenen Zähler: der Strom aus dem Energie-Dashboard
+    const auto = (icon: string) => (p?.entity ? [] : (groups.flatMap((g) => g.rows ?? []).find((r) => r.ids && r.icon === icon)?.ids ?? []));
+    const use = p?.entity ? [p.entity] : auto("pylon");
+    const solar = p?.solar ? [p.solar] : auto("solar");
+    if (!use.length) return void (this.hours = null);
     try {
       const day = this.start;
       const slots = this.week ? 7 : 24;
-      const ids = [p.entity, p.solar].filter(Boolean) as string[];
+      const ids = [...use, ...solar];
       const r = await this.hass!.callWS<Record<string, { start: number; change?: number }[]>>({
         type: "recorder/statistics_during_period",
         statistic_ids: ids,
@@ -628,10 +717,14 @@ class AfBalance extends AfTickingWidget {
         start_time: day.toISOString(),
         end_time: addDays(day, this.week ? 7 : 1).toISOString(),
         types: ["change"],
+        ...(p?.entity ? {} : METERS),
       });
       if (req !== this.profileReq) return; // inzwischen ein anderer Tag angefragt (z. B. Umschaltung um 18 Uhr)
-      const byHour = (id?: string) => (id ? slotValues(r[id] ?? [], day, this.week, kwhFactor(stateOf(this.hass, id)?.attributes.unit_of_measurement)) : Array(slots).fill(null));
-      this.hours = { use: byHour(p.entity), solar: byHour(p.solar) };
+      const byHour = (list: string[]) =>
+        list
+          .map((id) => slotValues(r[id] ?? [], day, this.week, p?.entity ? kwhFactor(stateOf(this.hass, id)?.attributes.unit_of_measurement) : 1))
+          .reduce<(number | null)[]>((sum, one) => sum.map((v, i) => (v == null && one[i] == null ? null : (v ?? 0) + (one[i] ?? 0))), Array(slots).fill(null));
+      this.hours = { use: byHour(use), solar: byHour(solar) };
     } catch {
       if (req === this.profileReq) this.hours = null;
     }
@@ -642,17 +735,38 @@ class AfBalance extends AfTickingWidget {
 
   private async load(): Promise<void> {
     const req = ++this.loadReq;
-    const rows = ((this.options.groups ?? []) as BalanceGroup[]).flatMap((g) => g.rows ?? []);
-    void this.profile();
-    const avg = await this.averages([...new Set(rows.filter((r) => (r.type ?? "change") === "change").map((r) => r.entity))]);
+    const groups = await this.sources();
+    if (req !== this.loadReq) return;
+    const rows = groups.flatMap((g) => g.rows ?? []);
+    void this.profile(groups);
+    const [avg, meterAvg] = await Promise.all([
+      this.averages([...new Set(rows.filter((r) => !r.ids && (r.type ?? "change") === "change").map((r) => r.entity))]),
+      this.averages([...new Set(rows.flatMap((r) => r.ids ?? []))], METERS),
+    ]);
     const entries = await Promise.all(
       rows.map(async (r) => {
+        if (r.ids) return [`${r.entity}|${r.cost ?? ""}`, await this.meters(r, meterAvg)] as const;
         const value = await this.stat(r.entity, r.type ?? "change");
         const cost = r.cost ? await this.stat(r.cost, "change") : value != null && r.price != null ? value * r.price : null;
         return [`${r.entity}|${r.cost ?? ""}`, { value, cost, avg: avg[r.entity] ?? null }] as const;
       }),
     );
-    if (req === this.loadReq) this.values = Object.fromEntries(entries); // ältere Antwort überschreibt keine neuere
+    if (req !== this.loadReq) return; // ältere Antwort überschreibt keine neuere
+    this.groups = groups;
+    this.values = Object.fromEntries(entries);
+  }
+
+  /** Zeile aus dem Energie-Dashboard: alle ihre Zähler zusammen, umgerechnet für die Anzeige */
+  private async meters(r: BalanceRow, avg: Record<string, number | null>) {
+    const sum = (list: (number | null)[]) => (list.some((v) => v != null) ? list.reduce<number>((a, v) => a + (v ?? 0), 0) : null);
+    const f = r.factor ?? 1;
+    const [raw, paid] = await Promise.all([Promise.all(r.ids!.map((id) => this.stat(id, "change", METERS))).then(sum), Promise.all((r.costs ?? []).map((id) => this.stat(id, "change"))).then(sum)]);
+    const usual = r.ids!.map((id) => avg[id] ?? null);
+    return {
+      value: raw == null ? null : raw * f,
+      cost: paid ?? (raw != null && r.price != null ? raw * (r.per ?? 1) * r.price : null),
+      avg: usual.includes(null) ? null : sum(usual)! * f,
+    };
   }
 
   /** Vergleich mit dem Ø der 7 Tage davor – nur für ganze Tage (gestern), ein halber Tag wäre immer „weniger“ */
@@ -665,11 +779,14 @@ class AfBalance extends AfTickingWidget {
   }
 
   /** PV-Anteil: wie viel vom Verbrauch hat die Solaranlage gedeckt? (Zeile mit Sonnen-Icon + Zeile mit gleicher Einheit) */
-  private solarShare(rows: BalanceRow[]) {
+  private solarShare({ rows, battery }: BalanceGroup) {
+    if (battery) return nothing;
     const solar = rows.find(isSolar);
     const grid = rows.find((r) => r !== solar && (r.type ?? "change") === "change" && this.unitOf(r) === (solar ? this.unitOf(solar) : ""));
     if (!solar || !grid) return nothing;
-    const pv = this.values[`${solar.entity}|${solar.cost ?? ""}`]?.value ?? 0;
+    // Eingespeistes hat das Haus nicht verbraucht
+    const fed = rows.find((r) => r.fed);
+    const pv = Math.max(0, (this.values[`${solar.entity}|${solar.cost ?? ""}`]?.value ?? 0) - ((fed && this.values[`${fed.entity}|`]?.value) ?? 0));
     const use = this.values[`${grid.entity}|${grid.cost ?? ""}`]?.value ?? 0;
     if (pv <= 0.01 || use + pv <= 0) return nothing;
     const share = Math.round((pv / (use + pv)) * 100);
@@ -680,15 +797,16 @@ class AfBalance extends AfTickingWidget {
   }
 
   /** Hauptaussage: die erste Zeile der ersten Gruppe – Zeitraum, Menge und der Vergleich in Worten */
-  private hero(r: BalanceRow | undefined) {
+  private hero(g: BalanceGroup | undefined) {
+    const r = g?.rows[0];
     const v = r && this.values[`${r.entity}|${r.cost ?? ""}`];
     if (!r || v?.value == null) return nothing;
     const c = this.offset === 0 ? null : vsAverage(v.value, v.avg);
     const amount = `${fmt(v.value, Math.abs(v.value) >= 100 ? 0 : 1)} ${this.unitOf(r)}`;
     const when = this.week ? (this.offset < 0 ? t("Letzte Woche") : t("Diese Woche")) : this.offset < 0 ? t("Gestern") : t("Heute bis jetzt");
     const vs = !c ? "" : c.dir === "same" ? t("so viel wie sonst") : c.dir === "up" ? t("{n} % mehr als sonst", { n: c.pct }) : t("{n} % weniger als sonst", { n: c.pct });
-    const cost = v.cost != null && v.cost > 0.004 ? `${fmt(v.cost, 2)} €` : "";
-    return html`<div class="hero display num ${this.ctx?.far ? "far" : ""}">${when} ${amount}${vs || cost ? html`<small class=${c?.dir ?? ""}>${[vs, cost].filter(Boolean).join(" · ")}</small>` : nothing}</div>`;
+    const cost = v.cost != null && v.cost > 0.004 ? `${fmt(v.cost, 2)} ${currencySign(this.hass)}` : "";
+    return html`<div class="hero display num ${this.ctx?.far ? "far" : ""}">${when} ${amount}${vs || cost || r.ids ? html`<small class=${c?.dir ?? ""}>${[r.ids && g!.label, vs, cost].filter(Boolean).join(" · ")}</small>` : nothing}</div>`;
   }
 
   /** Wann wie viel Strom: 24 Stundenbalken, PV als zweite Farbe darüber, Spitze und Grundlast in Worten */
@@ -745,7 +863,7 @@ class AfBalance extends AfTickingWidget {
       : this.offset < 0
         ? t("Gestern, {date}", { date: fmtDay(day, { weekday: "long", day: "numeric", month: "long" }) })
         : t("Heute bis jetzt");
-    const groups = ((o.groups ?? []) as BalanceGroup[])
+    const groups = (this.groups ?? [])
       .map((g) => ({
         ...g,
         rows: (g.rows ?? []).filter((r) => {
@@ -755,7 +873,7 @@ class AfBalance extends AfTickingWidget {
       }))
       .filter((g) => g.rows.length);
     return html`<div class="bal"><div class="label">${o.label ?? t("Energie-Bilanz")} · ${when}</div>
-      ${this.hero(groups[0]?.rows[0])}
+      ${this.hero(groups[0])}
       ${this.ctx?.far ? nothing : groups.length
         ? html`<div class="groups">
             ${groups.map(
@@ -771,16 +889,16 @@ class AfBalance extends AfTickingWidget {
                     <span class="name">${r.name}</span>
                     <span class="val display num"
                       >${fmt(value, dec)}<small>${unit}</small>${v.cost != null && v.cost > 0.004
-                        ? html`<span class="cost">${fmt(v.cost, 2)} €</span>`
-                        : nothing}${this.compare(value, v.avg, isSolar(r))}</span
+                        ? html`<span class="cost">${fmt(v.cost, 2)} ${currencySign(this.hass)}</span>`
+                        : nothing}${this.compare(value, v.avg, isSolar(r) || !!r.fed)}</span
                     >
                   </div>`;
                 })}
-                ${this.solarShare(g.rows)}
+                ${this.solarShare(g)}
               </div>`,
             )}
           </div>`
-        : html`<div class="calm">${t("Noch keine Werte für diesen Tag.")}</div>`}
+        : html`<div class="calm">${o.energy?.length && this.groups?.length === 0 ? t("Im Energie-Dashboard von Home Assistant ist dafür noch nichts eingetragen.") : t("Noch keine Werte für diesen Tag.")}</div>`}
       ${this.renderProfile()}</div>`;
   }
 }
@@ -844,7 +962,7 @@ class AfQr extends AfWidget {
       // Fertiges QR-Bild (z. B. aus der Fritzbox) – Zugangsdaten stehen nur im Bild
       return html`<div class="wrap">
         ${label}
-        <div class="tile"><div class="qrimg" role="img" aria-label="QR-Code" style=${`background-image:url("${String(o.image).replace(/"/g, "%22")}")`}></div></div>
+        <div class="tile"><div class="qrimg" role="img" aria-label="QR-Code" style=${`background-image:${cssUrl(String(o.image))}`}></div></div>
         ${o.ssid ? html`<div class="ssid display">${o.ssid}</div>` : nothing}
         <div class="hint">${o.hint ?? t("Handy-Kamera auf den Code halten")}</div>
       </div>`;
@@ -852,15 +970,9 @@ class AfQr extends AfWidget {
     if (!o.ssid) return html`<div class="wrap">${label}<div class="hint">${t("Netzname und Passwort im Studio eintragen.")}</div></div>`;
     const type = o.encryption ?? (o.password ? "WPA" : "nopass");
     const data = `WIFI:T:${type};S:${esc(String(o.ssid))};${type === "nopass" ? "" : `P:${esc(String(o.password ?? ""))};`}${o.hidden ? "H:true;" : ""};`;
-    const qr = qrcode(0, "M");
-    qr.addData(data, "Byte");
-    qr.make();
-    const n = qr.getModuleCount();
-    let path = "";
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) path += `M${c} ${r}h1v1h-1z`;
     return html`<div class="wrap">
       ${label}
-      <div class="tile">${svg`<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" aria-label="QR-Code"><path d=${path} fill="#000"/></svg>`}</div>
+      <div class="tile">${qrSvg(data)}</div>
       <div class="ssid display">${o.ssid}</div>
       ${o.show_password && o.password ? html`<div class="pass num">${t("Passwort")}: ${o.password}</div>` : nothing}
       <div class="hint">${o.hint ?? t("Handy-Kamera auf den Code halten")}</div>

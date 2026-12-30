@@ -2,6 +2,7 @@
 import { t } from "../i18n";
 import { css, html, nothing } from "lit";
 import { iconSvg } from "../icons";
+import { keepLive } from "../live";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
 import { fmtTime } from "../util";
@@ -12,7 +13,6 @@ export interface Summary {
   points: string[];
   period: "morning" | "midday" | "evening";
   generated_at: string;
-  model?: string;
 }
 
 const LABEL: Record<string, string> = { morning: "Heute", midday: "Heute Nachmittag", evening: "Heute Abend & morgen" };
@@ -20,19 +20,16 @@ const LABEL: Record<string, string> = { morning: "Heute", midday: "Heute Nachmit
 /** Ein Abo pro Seite reicht – alle Widgets teilen sich den letzten Stand */
 let latest: Summary | null | undefined;
 const listeners = new Set<() => void>();
-let subscription: Promise<unknown> | undefined;
+let stop: (() => void) | undefined;
 const subscribe = (hass: Hass) => {
-  subscription ??= hass.connection
-    .subscribeMessage<{ summary: Summary | null }>(
-      (msg) => {
-        latest = msg.summary;
-        listeners.forEach((l) => l());
-      },
-      { type: "ambiframe/summary/subscribe" },
-    )
-    .catch(() => {
-      subscription = undefined;
-    });
+  stop ??= keepLive<{ summary: Summary | null }>(
+    hass,
+    (msg) => {
+      latest = msg.summary;
+      listeners.forEach((l) => l());
+    },
+    { type: "ambiframe/summary/subscribe" },
+  );
 };
 
 /** Zusammenfassung. Optionen: style (plain | card), label, size (Schriftgröße der Punkte, px). */

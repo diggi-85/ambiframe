@@ -65,11 +65,15 @@ describe("Fernansicht", () => {
 
   it("Wäsche: das früheste Ende steht groß, die anderen darunter", () => {
     const hass = hassOf(wm, s("binary_sensor.tr", "on"), s("sensor.a", at(17, 45).toISOString()), s("sensor.b", at(18, 17).toISOString()));
-    expect(farOf(hass, w("appliances", { items }))).toMatchObject({ big: "17:45", text: "Waschmaschine fertig", sub: "Trockner 18:17" });
-    // ohne Endzeit und Fortschritt (Steckdose mit Messung) steht die Leistung groß, nicht nur ein Symbol
+    expect(farOf(hass, w("appliances", { items }))).toMatchObject({
+      big: "17:45",
+      text: "Waschmaschine fertig",
+      runs: [{ name: "Waschmaschine", machine: "washer" }, { name: "Trockner", machine: "dryer", end: at(18, 17) }],
+    });
+    // Steckdose mit Messung: Leistung und Kosten bleiben Nebensache, auch wenn es sonst nichts zu sagen gibt
     const plug = [{ name: "Waschmaschine", running: "binary_sensor.wm", power: "sensor.watt", cost: "sensor.euro" }];
     const plain = hassOf(s("binary_sensor.wm", "on"), s("sensor.watt", "34.6"), s("sensor.euro", "0.89"));
-    expect(farOf(plain, w("appliances", { items: plug }))).toMatchObject({ big: "35 W", machine: "washer", text: "Waschmaschine läuft", sub: "bisher 0,89 €" });
+    expect(farOf(plain, w("appliances", { items: plug }))).toMatchObject({ big: undefined, text: "Waschmaschine läuft", runs: [{ machine: "washer", facts: "35 W · bisher 0,89 €" }] });
   });
 
   it("Wetter: Temperatur groß, Regen vor der Bewölkung", () => {

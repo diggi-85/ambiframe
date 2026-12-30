@@ -1,73 +1,54 @@
 // Formular-Baukasten des Editors: Felder aus einem Schema, HA-Entitätssuche wenn verfügbar
-import { t } from "../i18n";
+import { t, tParts } from "../i18n";
 import { dump, load } from "js-yaml";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { anyIcon, iconSvg } from "../icons";
-import type { Hass } from "../types";
+import type { EventConfig, Hass, HolidayPlace } from "../types";
+import { nameOf } from "../util";
 import { define } from "../widgets/base";
+import { isScene } from "../scenes";
+import type { ColorSource } from "../styles";
+import { momentArt, momentArtStyles, motifOf, wasteArt } from "../moment-art";
+import { photoPicture, photoPictureCss } from "./photo-pictures";
+import { MOTIF_GROUPS } from "./motif-groups";
+import { sceneGallery, sceneGalleryCss, sceneLook } from "./scene-gallery";
 import "./feed-check";
+import "./holiday-place";
 import "./airplay-pair";
+import "./music-library";
+import "./year-poster";
 
 export type Field = {
   key: string;
   label: string;
   help?: string;
   when?: (value: Record<string, any>) => boolean;
-  /** Nur im Editor-Modus „Erweitert“; fehlt = anhand des Schlüssels (ADVANCED_KEYS) */
-  advanced?: boolean;
+  /** Zwischenüberschrift in langen Formularen */
+  group?: string;
+  /** Link unter dem Feld; öffnet einen neuen Tab, damit der Entwurf im Studio offen bleibt */
+  link?: (value: Record<string, any>) => { href: string; text: string } | undefined;
 } & (
-  | { type: "text" | "textarea" | "icon" | "color"; placeholder?: string; suggestions?: [string, string][]; /** Rückmeldung unter dem Feld */ check?: "feed" }
+  | { type: "text" | "textarea" | "icon" | "color"; placeholder?: string; suggestions?: [string, string][]; /** Rückmeldung unter dem Feld */ check?: "feed" | "video" }
   | { type: "number"; min?: number; max?: number; step?: number; placeholder?: string }
   | { type: "boolean"; default?: boolean }
-  | { type: "select"; options: [string | number | boolean | undefined, string][] | ((value: Record<string, any>) => [string | undefined, string][]) }
-  | { type: "entity"; domains?: string[]; placeholder?: string; /** Koppeln-Knopf darunter (Apple TV) */ check?: "airplay" }
+  | { type: "select"; /** Knöpfe mit Bild statt einer Liste; moment und scene (bewegte Bilder) zum Aufklappen */ pictures?: "photo" | "moment" | "scene"; options: [string | number | boolean | undefined, string][] | ((value: Record<string, any>) => [string | undefined, string][]) }
+  | { type: "entity"; domains?: string[]; /** nur Entitäten dieser Integration */ platform?: string; placeholder?: string; /** Koppeln-Knopf darunter (Apple TV) */ check?: "airplay" }
   | { type: "entities"; domains?: string[] }
-  | { type: "list"; fields: Field[]; itemLabel?: (item: any, i: number) => string; addLabel?: string; newItem?: () => any }
+  | { type: "list"; fields: Field[]; itemLabel?: (item: any, i: number) => string; addLabel?: string; newItem?: () => any; max?: number; /** Einträge kommen aus der Mediathek von Music Assistant */ library?: boolean }
   | { type: "object"; fields: Field[] }
   | { type: "autolist"; fields?: Field[]; domains?: string[]; autoLabel?: string; offValue?: unknown }
   | { type: "yaml" }
+  /** Land und Region – gilt für alle Seiten, steht deshalb nicht in den Optionen der Kachel */
+  | { type: "place" }
+  /** Jahresbild als Poster speichern – steht nicht in den Optionen */
+  | { type: "poster" }
   | { type: "conditions" }
   /** Mehrfachauswahl als Knöpfe; Optionen werden beim Zeichnen geholt */
-  | { type: "multi"; options: (value: Record<string, any>, hass?: Hass) => [string, string][] }
+  | { type: "multi"; pictures?: "photo"; options: (value: Record<string, any>, hass?: Hass) => [string, string][] }
 );
 
-/** Feinwerte, die der einfache Editor-Modus ausblendet (letzter Teil des Schlüssels) */
-const ADVANCED_KEYS = new Set([
-  "attribute",
-  "text_attribute",
-  "decimals",
-  "unit",
-  "min",
-  "max",
-  "cold",
-  "warm",
-  "refresh",
-  "radius",
-  "speed",
-  "interval",
-  "cooldown",
-  "hold_after",
-  "period",
-  "timeout",
-  "volume",
-  "event_types",
-  "quiet_action",
-  "show_if",
-  "css",
-  "typeface",
-  "from",
-  "sub",
-  "secondary",
-  "transition",
-  "watchdog",
-  "pause_minutes",
-  "ambient",
-]);
-
-export const isAdvanced = (f: Field): boolean => f.advanced ?? ADVANCED_KEYS.has(f.key.split(".").pop() ?? "");
-
 /** Was Formulare über die Konfiguration wissen müssen (setzt der Editor) */
-export const formContext: { displays: [string, string][]; pages: [string, string][]; dashboards: [string, string][]; themes: string[] } = { displays: [], pages: [], dashboards: [], themes: [] };
+export const formContext: { displays: [string, string][]; pages: [string, string][]; dashboards: [string, string][]; themes: string[]; /** Sprachassistenten von HA, ohne Eintrag = der bevorzugte */ pipelines: [string | undefined, string][]; /** Seiten per Sprache ist an */ voicePages: boolean; /** Geräte mit der HA-App: notify-Aktion und Name */ apps: [string, string][]; holidays?: HolidayPlace; /** Stil des Displays in der Vorschau, hell oder dunkel */ theme?: string; mode?: "light" | "dark"; colors?: ColorSource } = { displays: [], pages: [], dashboards: [], themes: [], pipelines: [[undefined, "der bevorzugte von Home Assistant"]], voicePages: false, apps: [] };
 
 export const getPath = (obj: any, path: string): any => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
@@ -202,12 +183,10 @@ export class AfForm extends LitElement {
     fields: { attribute: false },
     value: { attribute: false },
     pickers: { state: true },
-    advanced: { type: Boolean },
     highlight: { attribute: false },
-    essentials: { type: Number },
-    more: { state: true },
     openHelp: { state: true },
     openItems: { state: true },
+    artsOpen: { state: true },
     inherit: { attribute: false },
     unlocked: { state: true },
   };
@@ -215,18 +194,14 @@ export class AfForm extends LitElement {
   hass?: Hass;
   fields: Field[] = [];
   value: Record<string, any> = {};
-  /** false = einfacher Modus: Feinwerte ausblenden */
-  advanced = true;
   /** Schlüssel eines Felds, das angesteuert werden soll (Suche nach Einstellungen) */
   highlight = "";
-  /** So viele Felder zeigt das Formular gleich – der Rest (und alles „Erweiterte“) liegt unter „Mehr“. Eingestellte Felder bleiben immer sichtbar. */
-  essentials = 6;
-  /** „Mehr“ aufgeklappt */
-  more = false;
   /** Felder mit aufgeklapptem Hilfetext (i) */
   openHelp = new Set<string>();
   /** Aufgeklappte Listeneinträge, je Liste ihre Nummern */
   openItems = new Map<string, Set<number>>();
+  /** Bildauswahl der Momente aufgeklappt */
+  artsOpen = false;
   /** Gemeinsame Werte („wie alle Displays“): gesetzt = jedes Feld zeigt den gemeinsamen Wert, „Nur hier anders“ gibt es frei */
   inherit?: Record<string, any>;
   /** Felder, die per „Nur hier anders“ freigegeben sind, aber noch keinen eigenen Wert haben */
@@ -250,14 +225,7 @@ export class AfForm extends LitElement {
     this.nameControls();
     if (!changed.has("highlight") || !this.highlight) return;
     const field = this.renderRoot.querySelector<HTMLElement>(`.field[data-key="${CSS.escape(this.highlight)}"]`);
-    if (!field) {
-      // Gesuchtes Feld liegt unter „Mehr“: aufklappen und noch einmal versuchen
-      if (!this.more && this.fields.some((f) => f.key === this.highlight)) {
-        this.more = true;
-        void this.updateComplete.then(() => this.updated(new Map([["highlight", ""]])));
-      }
-      return;
-    }
+    if (!field) return;
     // zugeklappte Abschnitte („Töne“, „Videostream“) öffnen, dann hinscrollen und kurz aufleuchten lassen
     const details = this.closest("details");
     if (details) details.open = true;
@@ -292,17 +260,25 @@ export class AfForm extends LitElement {
     this.emit(setPath(this.value, key, v));
   }
 
-  private entityInput(value: string | undefined, domains: string[] | undefined, onChange: (v: string | undefined) => void, placeholder = "") {
+  /** Gleichbleibende Funktion je Integration – sonst baut HAs Auswahlfeld seine Liste bei jedem Zeichnen neu */
+  private filters = new Map<string, (s: { entity_id: string }) => boolean>();
+  private ofPlatform(platform: string) {
+    if (!this.filters.has(platform)) this.filters.set(platform, (s) => this.hass?.entities?.[s.entity_id]?.platform === platform);
+    return this.filters.get(platform)!;
+  }
+
+  private entityInput(value: string | undefined, domains: string[] | undefined, onChange: (v: string | undefined) => void, placeholder = "", platform?: string) {
     if (this.pickers && this.hass) {
       return html`<ha-entity-picker
         .hass=${this.hass}
         .value=${value ?? ""}
         .includeDomains=${domains}
+        .entityFilter=${platform ? this.ofPlatform(platform) : undefined}
         allow-custom-entity
         @value-changed=${(e: CustomEvent) => onChange(e.detail.value || undefined)}
       ></ha-entity-picker>`;
     }
-    const listId = `ents-${(domains ?? ["alle"]).join("-")}`;
+    const listId = `ents-${(domains ?? ["alle"]).join("-")}${platform ? `__${platform}` : ""}`;
     const name = value ? (this.hass?.states[value]?.attributes.friendly_name as string | undefined) : undefined;
     return html`<input
         list=${listId}
@@ -317,21 +293,22 @@ export class AfForm extends LitElement {
     const domainSets = new Set<string>();
     const walk = (fields: Field[]) =>
       fields.forEach((f) => {
-        if (f.type === "entity" || f.type === "entities" || f.type === "autolist") domainSets.add((("domains" in f && f.domains) || ["alle"]).join("-"));
+        if (f.type === "entity" || f.type === "entities" || f.type === "autolist") domainSets.add((("domains" in f && f.domains) || ["alle"]).join("-") + ("platform" in f && f.platform ? `__${f.platform}` : ""));
         if (f.type === "conditions") domainSets.add("alle");
       });
     walk(this.fields);
     const ids = Object.keys(this.hass.states).sort();
     return [...domainSets].map((set) => {
-      const domains = set === "alle" ? null : set.split("-");
-      const list = domains ? ids.filter((id) => domains.includes(id.split(".")[0])) : ids;
+      const [kinds, platform] = set.split("__");
+      const domains = kinds === "alle" ? null : kinds.split("-");
+      const list = ids.filter((id) => (!domains || domains.includes(id.split(".")[0])) && (!platform || this.ofPlatform(platform)({ entity_id: id })));
       return html`<datalist id=${`ents-${set}`}>${list.map((id) => html`<option value=${id}>${this.hass!.states[id].attributes.friendly_name ?? ""}</option>`)}</datalist>`;
     });
   }
 
   private renderList(f: Extract<Field, { type: "list" }>, items: any[], onChange: (items: any[]) => void) {
     // Ab drei Einträgen zugeklappt – sonst wird z. B. das Laufband eine endlose Liste
-    const open = this.openItems.get(f.key) ?? new Set(items.length < 3 ? items.map((_, i) => i) : []);
+    const open = this.openItems.get(f.key) ?? new Set(items.length < 3 && !f.library ? items.map((_, i) => i) : []);
     const setOpen = (next: Set<number>) => (this.openItems = new Map(this.openItems).set(f.key, next));
     const toggle = (i: number) => {
       const next = new Set(open);
@@ -357,11 +334,13 @@ export class AfForm extends LitElement {
     const asItem = (item: any) => (typeof item === "string" ? { value: item } : (item ?? {}));
     return html`<div class="list">
       ${items.map(asItem).map((item, i) => {
-        const name = t(f.itemLabel?.(item, i) ?? `#${i + 1}`);
+        const title = f.itemLabel?.(item, i) ?? `#${i + 1}`;
+        // Ohne eigenen Namen steht dort die Entitäts-ID – besser der Name aus Home Assistant
+        const name = this.hass?.states[title] ? nameOf(this.hass, title) : t(title);
         return html`<div class="item ${open.has(i) ? "open" : ""} ${onOff && item.enabled === false ? "off" : ""}">
           <div class="item-head">
             <button class="item-title" aria-expanded=${open.has(i) ? "true" : "false"} @click=${() => toggle(i)}>
-              <span class="chev">${iconSvg("forward")}</span><span>${name}</span>
+              <span class="chev">${iconSvg("forward")}</span>${f.library && item.image ? html`<img src=${item.image} alt="" referrerpolicy="no-referrer" @load=${(e: Event) => ((e.target as HTMLElement).hidden = false)} @error=${(e: Event) => ((e.target as HTMLElement).hidden = true)} />` : nothing}<span>${name}</span>
             </button>
             <span class="tools">
               ${onOff
@@ -382,7 +361,6 @@ export class AfForm extends LitElement {
           ${open.has(i)
             ? html`<af-form
             .hass=${this.hass}
-            .advanced=${this.advanced}
             .fields=${f.fields}
             .value=${item}
             @value-changed=${(e: CustomEvent) => onChange(items.map((x, j) => (j === i ? e.detail.value : x)))}
@@ -390,13 +368,25 @@ export class AfForm extends LitElement {
             : nothing}
         </div>`;
       })}
-      <button
+      ${f.library
+        ? html`<af-music-library
+            .hass=${this.hass}
+            .chosen=${items.map((x) => x.uri)}
+            @pick=${(e: CustomEvent) => {
+              const at = items.findIndex((x) => x.uri === e.detail.uri);
+              if (at < 0) onChange([...items, e.detail]);
+              else remove(at);
+            }}
+          ></af-music-library>`
+        : items.length >= (f.max ?? Infinity)
+        ? nothing
+        : html`<button
         class="add"
         @click=${() => {
           setOpen(new Set([...open, items.length]));
           onChange([...items, f.newItem?.() ?? {}]);
         }}
-      >+ ${t(f.addLabel ?? "Hinzufügen")}</button>
+      >+ ${t(f.addLabel ?? "Hinzufügen")}</button>`}
     </div>`;
   }
 
@@ -406,6 +396,8 @@ export class AfForm extends LitElement {
     const shared = !!this.inherit && f.type !== "list" && f.type !== "conditions";
     const locked = shared && ownV === undefined && !this.unlocked.has(f.key);
     const v = locked ? getPath(this.inherit, f.key) : ownV;
+    if (f.type === "place") return html`<af-holiday-place .hass=${this.hass} .value=${formContext.holidays}></af-holiday-place>`;
+    if (f.type === "poster") return html`<af-year-poster .theme=${formContext.theme} .hass=${this.hass} .options=${this.value}></af-year-poster>`;
     let control: TemplateResult;
     switch (f.type) {
       case "text": {
@@ -443,13 +435,57 @@ export class AfForm extends LitElement {
         break;
       case "select": {
         const options = typeof f.options === "function" ? f.options(this.value) : f.options;
+        if (f.pictures === "moment") {
+          const pic = (id: unknown) => {
+            const own = id === "icon" ? undefined : ((id as string | undefined) ?? motifOf(this.value as EventConfig, this.hass));
+            const waste = wasteArt(own === "bins" ? [String(this.value.title ?? "")] : []);
+            return id === "none" ? html`<span class="mart none">–</span>` : momentArt(own, this.value.icon, waste.tones, waste.sacks);
+          };
+          const now = options.find(([val]) => val === v) ?? options[0];
+          const pick = ([val, label]: (typeof options)[number]) => html`<button type="button" class="pick ${v === val ? "on" : ""}" aria-pressed=${v === val ? "true" : "false"} @click=${() => this.set(f.key, val)}>${pic(val)}<span>${t(label)}</span></button>`;
+          // Über 150 Bilder: erst zeichnen, wenn jemand aufklappt
+          control = html`<details class="arts" @toggle=${(e: Event) => (this.artsOpen = (e.target as HTMLDetailsElement).open)}>
+            <summary>${pic(v)}<span>${t(now[1])}</span></summary>
+            ${this.artsOpen
+              ? html`<div class="artgrid">
+                  ${options.slice(0, 3).map(pick)}
+                  ${MOTIF_GROUPS.map(([name, ids]) => html`<h4>${t(name)}</h4>${ids.map((id) => pick(options.find(([val]) => val === id)!))}`)}
+                </div>`
+              : nothing}
+          </details>`;
+          break;
+        }
+        if (f.pictures === "scene") {
+          const mode = formContext.mode ?? "dark";
+          const now = options.find(([val]) => val === v) ?? options[0];
+          control = html`<details class="arts scenes">
+            <summary><span>${t(now[1])}</span></summary>
+            <div class="plain">
+              ${options
+                .filter(([val]) => !isScene(val as string | undefined))
+                .map(([val, label]) => html`<button type="button" class="pick ${v === val ? "on" : ""}" aria-pressed=${v === val ? "true" : "false"} @click=${() => this.set(f.key, val)}>${t(label)}</button>`)}
+            </div>
+            <div style=${sceneLook(this.value.theme ?? formContext.theme ?? "signature", mode, this.value.theme ? { ...formContext.colors, set: undefined } : formContext.colors)}>${sceneGallery(v as string | undefined, (k) => this.set(f.key, k), mode)}</div>
+          </details>`;
+          break;
+        }
+        if (f.pictures) {
+          control = html`<div class="pics">
+            ${options.map(
+              ([val, label]) => html`<button type="button" class="pick ${v === val ? "on" : ""}" aria-pressed=${v === val ? "true" : "false"} @click=${() => this.set(f.key, val)}>
+                ${photoPicture(val as string | undefined)}<span>${t(label)}</span>
+              </button>`,
+            )}
+          </div>`;
+          break;
+        }
         control = html`<select
           @change=${(e: Event) => {
             const i = (e.target as HTMLSelectElement).selectedIndex;
             this.set(f.key, options[i][0]);
           }}
         >
-          ${options.map(([val, label]) => html`<option ?selected=${v === val || (v === undefined && val === undefined)}>${t(label)}</option>`)}
+          ${options.map(([val, label]) => html`<option ?selected=${v === val || (v === undefined && val === undefined)}>${tParts(label)}</option>`)}
         </select>`;
         break;
       }
@@ -468,7 +504,7 @@ export class AfForm extends LitElement {
         </div>`;
         break;
       case "entity":
-        control = this.entityInput(v, f.domains, (x) => this.set(f.key, x), f.placeholder);
+        control = this.entityInput(v, f.domains, (x) => this.set(f.key, x), f.placeholder, f.platform);
         break;
       case "entities": {
         const list: string[] = Array.isArray(v) ? v : [];
@@ -482,14 +518,14 @@ export class AfForm extends LitElement {
       }
       case "multi": {
         const list: string[] = Array.isArray(v) ? v : [];
-        control = html`<div class="chips">
+        control = html`<div class=${f.pictures ? "pics" : "chips"}>
           ${f.options(this.value, this.hass).map(
             ([val, label]) => html`<button
               class="pick ${list.includes(val) ? "on" : ""}"
               aria-pressed=${list.includes(val) ? "true" : "false"}
               @click=${() => this.set(f.key, list.includes(val) ? list.filter((x) => x !== val) : [...list, val])}
             >
-              ${label}
+              ${f.pictures ? photoPicture(val) : nothing}<span>${label}</span>
             </button>`,
           )}
         </div>`;
@@ -500,7 +536,7 @@ export class AfForm extends LitElement {
         break;
       case "object":
         control = html`<div class="nested">
-          <af-form .hass=${this.hass} .advanced=${this.advanced} .fields=${f.fields} .value=${v ?? {}} @value-changed=${(e: CustomEvent) => this.set(f.key, Object.keys(e.detail.value).length ? e.detail.value : undefined)}></af-form>
+          <af-form .hass=${this.hass} .fields=${f.fields} .value=${v ?? {}} @value-changed=${(e: CustomEvent) => this.set(f.key, Object.keys(e.detail.value).length ? e.detail.value : undefined)}></af-form>
         </div>`;
         break;
       case "autolist": {
@@ -554,10 +590,12 @@ export class AfForm extends LitElement {
         );
         break;
     }
-    const wide = ["list", "object", "autolist", "yaml", "conditions", "textarea", "entities"].includes(f.type);
-    const group = !!f.label && ["list", "object", "conditions", "entities", "multi", "autolist"].includes(f.type);
+    const pictured = "pictures" in f && !!f.pictures;
+    const wide = pictured || ["list", "object", "autolist", "yaml", "conditions", "textarea", "entities"].includes(f.type);
+    const group = !!f.label && (pictured || ["list", "object", "conditions", "entities", "multi", "autolist"].includes(f.type));
     // Kurze Hilfe steht gleich da, lange erst über (i) – so bleibt das Formular ruhig
     const help = f.help ? t(f.help) : "";
+    const link = f.link?.(this.value);
     const short = help.length <= 70;
     const open = short || this.openHelp.has(f.key);
     const scope = shared
@@ -602,36 +640,99 @@ export class AfForm extends LitElement {
         : nothing}
       <div class="ctl" role=${group ? "group" : nothing} aria-labelledby=${group ? `l-${f.key}` : nothing}>${control}${scope}</div>
       ${help && open ? html`<div class="help">${help}</div>` : nothing}
-      ${f.type === "text" && f.check === "feed" ? html`<af-feed-check .hass=${this.hass} .feed=${v ?? ""}></af-feed-check>` : nothing}
+      ${link ? html`<a class="more-link" href=${link.href} target="_blank" rel="noopener">${t(link.text)} ↗</a>` : nothing}
+      ${f.type === "text" && f.check ? html`<af-feed-check .hass=${this.hass} .video=${f.check === "video"} .feed=${v ?? ""}></af-feed-check>` : nothing}
       ${f.type === "entity" && f.check === "airplay" ? html`<af-airplay-pair .hass=${this.hass} .entity=${v ?? ""}></af-airplay-pair>` : nothing}
     </div>`;
   }
 
   render() {
     const shown = this.fields.filter((f) => !f.when || f.when(this.value));
-    // Wichtig: zuerst die Felder ohne „Erweitert“ bis zur Grenze, dazu alles, was schon eingestellt ist
-    let room = this.essentials;
-    const set = (f: Field) => getPath(this.value, f.key) !== undefined;
-    const front = new Set(
-      shown.filter((f) => {
-        if (set(f)) return true;
-        if (isAdvanced(f) && !this.advanced) return false;
-        return room-- > 0;
-      }),
-    );
-    const rest = shown.filter((f) => !front.has(f));
-    // „Erweitert“ im Menü zeigt alles aufgeklappt
-    const open = this.more || this.advanced;
-    return html`${this.datalists()}${shown.filter((f) => front.has(f)).map((f) => this.renderField(f))}
-    ${rest.length
-      ? html`<button class="morebtn" aria-expanded=${open ? "true" : "false"} @click=${() => (this.more = !this.more)}>
-            <span>${open ? t("Weniger") : t("Mehr")}</span><small>${open ? "" : rest.slice(0, 3).map((f) => t(f.label)).filter(Boolean).join(", ") + (rest.length > 3 ? " …" : "")}</small><b>${open ? "–" : `+${rest.length}`}</b>
-          </button>
-          ${open ? html`<div class="moreset">${rest.map((f) => this.renderField(f))}</div>` : nothing}`
-      : nothing}`;
+    // Feste Reihenfolge, damit beim Tippen nichts wandert: erst alles ohne Gruppe, dann Gruppe für Gruppe
+    const groups = [...new Set([undefined, ...shown.map((f) => f.group)])].filter((g) => shown.some((f) => f.group === g));
+    return html`${this.datalists()}${groups.map((g) => html`${g && groups.length > 1 ? html`<h4>${t(g)}</h4>` : nothing}${shown.filter((f) => f.group === g).map((f) => this.renderField(f))}`)}`;
   }
 
-  static styles = css`
+  static styles = [photoPictureCss, momentArtStyles, sceneGalleryCss, css`
+    /* Zeichnungen der Momente: ruhig, unter der Maus einmal in Bewegung */
+    .arts {
+      --af-ink: var(--primary-text-color, currentColor);
+      --af-bg: var(--card-background-color, var(--s-card, #fff));
+      --af-accent: var(--primary-color, #03a9f4);
+      --af-good: #4c9a63;
+      --af-alert: #d0453a;
+      --af-cold: #4a90c2;
+    }
+    /* Bewegte Bilder: oben die schlichten Möglichkeiten, darunter die Galerie */
+    .scenes .plain {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0 14px;
+    }
+    .arts summary {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .arts summary .mart {
+      flex: none;
+      width: 56px;
+    }
+    .artgrid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+      max-height: 420px;
+      margin-top: 10px;
+      padding: 2px;
+      overflow: auto;
+    }
+    .artgrid h4 {
+      grid-column: 1 / -1;
+      margin: 14px 2px 2px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .artgrid .pick {
+      display: grid;
+      align-content: start;
+      gap: 6px;
+      padding: 10px 8px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      line-height: 1.25;
+      text-align: center;
+      color: inherit;
+    }
+    .artgrid .pick.on {
+      color: inherit;
+      background: color-mix(in srgb, var(--primary-color, #03a9f4) 14%, transparent);
+      border-color: var(--primary-color, #03a9f4);
+    }
+    .artgrid .mart,
+    .mart.none {
+      --own: 28px;
+      box-sizing: border-box;
+      padding: 0 8px;
+    }
+    .mart.none {
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      font-size: 24px;
+      opacity: 0.5;
+    }
+    .arts summary .mart *,
+    .artgrid .pick:not(:hover, :focus-visible) .mart * {
+      animation: none !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .artgrid .mart * {
+        animation: none !important;
+      }
+    }
     :host {
       display: block;
       font-size: 14px;
@@ -643,6 +744,13 @@ export class AfForm extends LitElement {
       gap: 8px 12px;
       align-items: center;
       padding: 8px 0;
+    }
+    .item-title img {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      object-fit: cover;
+      flex: none;
     }
     .field.wide {
       grid-template-columns: minmax(0, 1fr);
@@ -663,6 +771,13 @@ export class AfForm extends LitElement {
       color: var(--secondary-text-color);
       font-size: 14px;
     }
+    .more-link {
+      grid-column: 1 / -1;
+      justify-self: start;
+      color: var(--primary-color);
+      font-size: 13px;
+      padding: 4px 0;
+    }
     .help {
       grid-column: 1 / -1;
       color: var(--secondary-text-color);
@@ -674,6 +789,12 @@ export class AfForm extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
+    }
+    /* lange Wörter („Mitteilungszentrale“) trennen, sonst liegt das ? auf dem Schalter */
+    .lbl label {
+      min-width: 0;
+      overflow-wrap: break-word;
+      hyphens: auto;
     }
     .info {
       width: 24px;
@@ -769,39 +890,11 @@ export class AfForm extends LitElement {
         min-height: 28px;
       }
     }
-    /* „Mehr“: weitere Felder dieses Abschnitts */
-    .morebtn {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      width: 100%;
-      margin: 6px 0 2px;
-      padding: 10px 12px;
-      min-height: 44px;
-      border: 1px dashed var(--divider-color, rgba(127, 127, 127, 0.3));
-      border-radius: 10px;
-      background: none;
-      color: var(--primary-text-color);
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
-    }
-    .morebtn small {
-      flex: 1;
-      min-width: 0;
-      color: var(--secondary-text-color);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .morebtn b {
+    /* Zwischenüberschrift langer Formulare */
+    h4 {
+      margin: 24px 0 4px;
+      font-size: 14px;
       font-weight: 600;
-      color: var(--secondary-text-color);
-    }
-    .moreset {
-      border-left: 2px solid var(--divider-color, rgba(127, 127, 127, 0.25));
-      padding-left: 12px;
-      margin-top: 4px;
     }
     /* Schmal (Handy, enge Spalte): Beschriftung über dem Feld */
     :host {
@@ -1035,7 +1128,7 @@ export class AfForm extends LitElement {
       padding: 4px 4px 4px 12px;
       background: rgba(127, 127, 127, 0.12);
     }
-  `;
+  `];
 }
 
 define("af-form", AfForm);

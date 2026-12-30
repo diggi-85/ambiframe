@@ -1,14 +1,15 @@
 // Wetter-Widget: variant = now | card | hourly | daily | line
 import { t } from "../i18n";
-import { css, html, nothing, svg, type PropertyValues } from "lit";
+import { css, html, nothing, svg, unsafeCSS, type PropertyValues } from "lit";
 import { unsafeSVG } from "lit/directives/unsafe-svg.js";
 import type { DisplayContext, Forecast } from "../data";
 import { PATHS, iconSvg, weatherIcon, weatherLabel } from "../icons";
 import { weatherArt, weatherArtStyles, windKmh } from "./weather-art";
 import { rainOf, toHours, type Hour } from "../statement";
-import { widgetStyles } from "../styles";
+import { ENSO, widgetStyles } from "../styles";
 import { compass, dayDiff, fmt, fmtUnit, stateOf, weekdayShort } from "../util";
 import { AfWidget, DENSITY_LIMITS, define } from "./base";
+import { compOf, dayOrbits, dayStyles, formOf, hourCells, hourLayers, warmth, hourStars, hourStep, hourStyles, nowStyles, type DayCell, type HourCell } from "./forms";
 
 interface Day {
   t: Date;
@@ -27,7 +28,11 @@ class AfWeather extends AfWidget {
   static styles = [
     widgetStyles,
     weatherArtStyles,
+    hourStyles,
     css`
+      :host([now="enso"]) {
+        --enso: ${unsafeCSS(ENSO)};
+      }
       .now > .ic {
         font-size: 76px;
         color: var(--af-accent);
@@ -71,8 +76,11 @@ class AfWeather extends AfWidget {
       .card > * {
         width: 100%;
       }
+      .card .bigic svg.ic {
+        stroke-width: calc(0.3px + var(--af-clock-weight, 300) * 0.0019px);
+      }
       .card .bigic {
-        font-size: 60px;
+        font-size: 72px;
         color: var(--af-accent-text);
         margin-top: 26px;
       }
@@ -187,7 +195,7 @@ class AfWeather extends AfWidget {
       }
       .t3 {
         fill: var(--af-ink-3);
-        font-size: calc(16px * var(--af-fs, 1));
+        font-size: calc(18px * var(--af-fs, 1));
       }
       .tc {
         fill: var(--af-cold);
@@ -234,6 +242,8 @@ class AfWeather extends AfWidget {
         position: absolute;
         top: 0;
         bottom: 0;
+        left: var(--a);
+        right: calc(100% - var(--b));
         border-radius: var(--af-bar-radius, 3px);
         background: var(--af-bar-fill, linear-gradient(90deg, var(--af-cold), var(--af-accent)));
       }
@@ -278,9 +288,13 @@ class AfWeather extends AfWidget {
         color: var(--af-accent);
       }
     `,
+    dayStyles,
+    nowStyles,
   ];
 
   private size = { w: 0, h: 0 };
+  /** Höhe ohne den Überstand mancher Formen (Farbfelder reichen bis an den Rand) – sonst hinge die Form von sich selbst ab */
+  private room = 0;
   private resize?: ResizeObserver;
   private onForecast = () => this.requestUpdate();
   private listeningTo?: DisplayContext;
@@ -295,8 +309,10 @@ class AfWeather extends AfWidget {
       const w = this.offsetWidth;
       const h = this.offsetHeight;
       if (w !== this.size.w || h !== this.size.h) {
+        const { marginTop, marginBottom } = getComputedStyle(this);
         this.size = { w, h };
-        if (this.options.variant === "hourly") this.requestUpdate();
+        this.room = h + (parseFloat(marginTop) || 0) + (parseFloat(marginBottom) || 0);
+        if (this.options.variant === "hourly" || this.options.variant === "daily") this.requestUpdate();
       }
     });
     this.resize.observe(this);
@@ -349,6 +365,8 @@ class AfWeather extends AfWidget {
     const s = stateOf(this.hass, this.options.entity);
     if (!s) return html`<div class="faint">${t("Wetter-Entität fehlt")}</div>`;
     const a = s.attributes;
+    this.removeAttribute("now");
+    if (this.options.variant !== "hourly" && this.options.variant !== "daily") this.removeAttribute("flow");
     switch (this.options.variant ?? "now") {
       case "line":
         return html`<div class="line">${this.small(s.state)}<span class="num">${fmtUnit(a.temperature, 0, "°")}</span><span>${weatherLabel(s.state)}</span></div>`;
@@ -375,9 +393,14 @@ class AfWeather extends AfWidget {
             </div>
             <div>${this.renderDaily(Math.max(2, Math.min(5, Math.floor((this.offsetHeight - 40) / 50))))}</div>
           </div>`;
-        return html`<div class="now">
+        // Aufbau des Stils („Form: schlicht“ lässt ihn weg); braucht Höhe – flache Kacheln bleiben schlicht
+        const comp = this.options.form === "plain" || (this.offsetHeight && this.offsetHeight < 400) ? "" : compOf(this.ctx);
+        if (comp) this.setAttribute("now", comp);
+        if (comp === "field") this.style.setProperty("--tone", warmth(Number(a.temperature), a.temperature_unit));
+        const temp = fmtUnit(a.temperature, 0, "°");
+        return html`<div class="now" style="--c:${temp.length}">
           ${this.art(s.state, a)}
-          <div class="temp display num">${fmtUnit(a.temperature, 0, "°")}</div>
+          <div class="temp display num">${temp}</div>
           <div class="cond">${weatherLabel(s.state)}</div>
           ${today ? html`<div class="range num">${t("Heute {lo}° bis {hi}°", { lo: fmt(today.lo, 0), hi: fmt(today.hi, 0) })}</div>` : nothing}
           <div class="meta num">
@@ -412,10 +435,13 @@ class AfWeather extends AfWidget {
     const pts = this.hours().slice(0, Number(this.options.hours) || 12);
     const W = this.size.w || 668;
     const H = Math.max(88, Math.min(220, (this.size.h || 254) - 40));
-    const flat = H < 140; // flache Kachel (Hochformat): ohne Regenprozente, dafür nichts abgeschnitten
+    const flat = (this.room || 254) < 180; // flache Kachel (Hochformat): ohne Regenprozente, dafür nichts abgeschnitten
     const rain = flat ? pts.find((p) => p.pp >= 30) : undefined;
     const label = html`<div class="label">${this.options.label ?? t("Nächste Stunden")}${rain ? html` · <span class="wet">${t("Regen ab {h} Uhr", { h: rain.t.getHours() })}, ${fmt(rain.pp, 0)} %</span>` : nothing}</div>`;
     if (pts.length < 2) return label;
+    const form = flat || W < 300 ? "curve" : formOf("hours", this.ctx, this.options.form);
+    this.setAttribute("flow", form);
+    if (form !== "curve") return html`${label}${this.formed(form, pts, W, (this.size.h || 254) - 40)}`;
     const top = flat ? 52 : 76;
     const bot = H - (flat ? 26 : 34);
     const temps = pts.map((p) => p.temp);
@@ -457,6 +483,27 @@ class AfWeather extends AfWidget {
       </svg>`;
   }
 
+  private get unit(): unknown {
+    return stateOf(this.hass, this.options.entity)?.attributes.temperature_unit;
+  }
+
+  /** Stunden in der Form des Stils (forms.ts): so viele, wie nebeneinander passen; Regen je Gruppe der höchste Wert */
+  private formed(form: Exclude<ReturnType<typeof formOf<"hours">>, "curve">, pts: Hour[], W: number, H: number) {
+    const drawn = form === "layers" || form === "stars";
+    const step = hourStep(drawn ? "table" : form, pts.length, W);
+    const picked = pts.filter((_, i) => i % step === 0);
+    const temps = picked.map((p) => p.temp);
+    const lo = Math.min(...temps);
+    // unter 4° Unterschied nicht dramatisieren
+    const v = (temp: number) => (temp - lo) / Math.max(4, Math.max(...temps) - lo);
+    const unit = this.unit;
+    const cells = picked.map((p, i): HourCell => {
+      const same = !drawn && step === 1 && i > 0 && weatherIcon(picked[i - 1].cond) === weatherIcon(p.cond);
+      return { hour: p.t.getHours(), temp: p.temp, pp: Math.max(...pts.slice(i * step, (i + 1) * step).map((x) => x.pp)), icon: same ? nothing : this.small(p.cond), v: v(p.temp), w: v((picked[i + 1] ?? p).temp), tone: warmth(p.temp, unit) };
+    });
+    return form === "layers" ? hourLayers(cells, W, Math.min(H, 300)) : form === "stars" ? hourStars(cells, W, Math.min(H, 300)) : hourCells(form, cells, W);
+  }
+
   /** Regen: Sensor jetzt (optional rain_sensor) und nächster Regen laut Vorhersage (ab threshold %). */
   private renderRain() {
     const o = this.options;
@@ -477,16 +524,26 @@ class AfWeather extends AfWidget {
     const gMin = Math.min(...days.map((d) => d.lo));
     const gMax = Math.max(...days.map((d) => d.hi));
     const pos = (v: number) => ((v - gMin) / (gMax - gMin || 1)) * 100;
+    const cells = days.map((d): DayCell => ({ name: dayDiff(d.t) === 1 ? t("Morgen") : weekdayShort(d.t), icon: this.small(d.cond), pp: d.pp, lo: d.lo, hi: d.hi, a: pos(d.lo), b: pos(d.hi) }));
+    // Formen nebeneinander brauchen Höhe und Breite, sonst bleiben es Balken
+    const W = this.size.w || this.offsetWidth;
+    const H = (this.size.h || this.offsetHeight) - 40;
+    let form = formOf("days", this.ctx, this.options.variant === "daily" ? this.options.form : undefined);
+    const wide = form === "columns" || form === "cells" || form === "fields" || form === "orbits";
+    if (max && wide) form = "bars";
+    if (W && ((wide && (H < 170 || W / days.length < 68)) || (form === "board" && W < 380))) form = "bars";
+    if (this.options.variant === "daily") this.setAttribute("flow", form);
+    if (form === "orbits") return html`${label}${dayOrbits(cells, W || 668, Math.min(H > 0 ? H : 280, days.length * 62))}`;
     return html`${label}
-      <div class="days">
-        ${days.map(
-          (d) => html`<div class="day num">
-            <span>${dayDiff(d.t) === 1 ? t("Morgen") : weekdayShort(d.t)}</span>
-            ${this.small(d.cond)}
+      <div class="days f-${form}">
+        ${cells.map(
+          (d, i) => html`<div class="day num" style="--a:${d.a}%;--b:${d.b}%;--k:${i / cells.length}${form === "fields" ? `;--th:${warmth(d.hi, this.unit)};--tl:${warmth(d.lo, this.unit)}` : ""}">
+            <span class="nm">${d.name}</span>
+            ${d.icon}
             <span class="pp">${d.pp >= 20 ? `${fmt(d.pp, 0)} %` : ""}</span>
             <span class="lo">${fmtUnit(d.lo, 0, "°")}</span>
-            <span class="bar"><i style="left:${pos(d.lo)}%;right:${100 - pos(d.hi)}%"></i></span>
-            <span>${fmtUnit(d.hi, 0, "°")}</span>
+            <span class="bar"><i></i></span>
+            <span class="hi">${fmtUnit(d.hi, 0, "°")}</span>
           </div>`,
         )}
       </div>`;

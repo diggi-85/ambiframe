@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from email.utils import parsedate_to_datetime
 import html
+from ipaddress import ip_address
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
+from homeassistant.util.network import is_invalid, is_local
 
 from .const import DOMAIN
 
@@ -73,7 +75,8 @@ DEFAULT_FEEDS: dict[str, list[str]] = {
 
 FEED_CACHE_SECONDS = 10 * 60
 IMAGE_LOOKUPS_PER_FEED = 12
-_HEADERS = {"User-Agent": "Mozilla/5.0 (Ambiframe für Home Assistant)"}
+# ehrlich nennen: The Guardian lehnt Programme ab, die sich als Browser („Mozilla/5.0“) ausgeben
+_HEADERS = {"User-Agent": "Ambiframe (Home Assistant)"}
 _NS = {
     "content": "http://purl.org/rss/1.0/modules/content/",
     "media": "http://search.yahoo.com/mrss/",
@@ -96,14 +99,25 @@ def _plain(value: str, limit: int = 260) -> str:
     return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
 
 
+# Verweis auf den Artikel am Textende: „[ mehr ]“ (tagesschau), „Continue reading...“ (Guardian)
+_MORE = re.compile(r"\s*(?:\[\s*(?:mehr|more)\s*\]|Continue reading\s*(?:\.{3}|…)?)$", re.I)
+
+
 def _date(value: str) -> str | None:
+    """Zeitpunkt immer in UTC – gemischte Quellen werden als Text sortiert."""
     if not value:
         return None
     try:
-        return parsedate_to_datetime(value).isoformat()
+        parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError):
         parsed = dt_util.parse_datetime(value)
-        return parsed.isoformat() if parsed else None
+    if parsed is None:
+        return None
+    try:
+        # ohne Zeitzone („-0000“) ist UTC gemeint
+        return (parsed if parsed.tzinfo else parsed.replace(tzinfo=dt_util.UTC)).astimezone(dt_util.UTC).isoformat()
+    except OverflowError:  # Platzhalter-Datum aus dem Jahr 1
+        return None
 
 
 def _upgrade(url: str) -> str:
@@ -152,10 +166,14 @@ def parse_feed(data: bytes, source: str) -> list[dict[str, Any]]:
         published = (
             _date(_text(entry.find("pubDate"))) or _date(_text(entry.find("dc:date", _NS))) or _date(_text(entry.find("atom:updated", _NS)))
         )
+        summary = _plain(description)
+        # Längster Text des Feeds für die Großansicht – viele Feeds liefern nur den Anreißer, dann entfällt das Feld
+        text = _MORE.sub("", max(_plain(content, 1500), _plain(description, 1500), key=len))
         items.append(
             {
                 "title": title,
-                "summary": _plain(description),
+                "summary": summary,
+                **({"text": text} if len(text) > len(summary) else {}),
                 "link": link.split("#ref=")[0],
                 "image": _upgrade(image) if image else "",
                 "source": source,
@@ -167,9 +185,35 @@ def parse_feed(data: bytes, source: str) -> list[dict[str, Any]]:
 
 # Videos „tagesschau in 100 Sekunden“: die Seite bettet die Player-Daten als JSON in data-v ein (Stand 11/2026)
 MAX_BYTES = 5_000_000
+# Alle anderen: Video-Podcast (RSS mit MP4), Livestream (.m3u8) oder YouTube – dieselben Wege wie bei einer eigenen Adresse.
+# Gleiche Liste im Frontend (widgets/news.ts, VIDEO_PRESETS).
 VIDEO_SOURCES: dict[str, tuple[str, str]] = {
     "tagesschau100": ("tagesschau in 100 Sekunden", "https://www.tagesschau.de/tagesschau_in_100_sekunden"),
+    "tagesschau20": ("tagesschau", "https://www.tagesschau.de/export/video-podcast/webxl/tagesschau_https/"),
+    "tagesthemen": ("tagesthemen", "https://www.tagesschau.de/export/video-podcast/webxl/tagesthemen_https/"),
+    "tagesschau24": ("tagesschau24", "https://tagesschau.akamaized.net/hls/live/2020115/tagesschau/tagesschau_1/master.m3u8"),
+    "heute": ("ZDF heute", "https://www.zdf.de/rss/podcast/video/zdf/nachrichten/heute-19-uhr"),
+    "heutejournal": ("heute journal", "https://www.zdf.de/rss/podcast/video/zdf/nachrichten/heute-journal"),
+    "logo": ("logo!", "https://www.zdf.de/rss/podcast/video/zdf/kinder/logo"),
+    "srf": ("SRF Tagesschau", "https://www.srf.ch/feed/podcast/hd/ff969c14-c5a7-44ab-ab72-14d4c9e427a9.xml"),
+    "dw": ("DW News", "https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/index.m3u8"),
+    "france24_en": ("France 24 English", "https://live.france24.com/hls/live/2037218/F24_EN_HI_HLS/master_5000.m3u8"),
+    "abc_world": ("ABC World News Tonight", "https://www.youtube.com/playlist?list=PLQOa26lW-uI9Ja7WDOHBJecZXTC9fm__C"),
+    "bbc": ("BBC News", "https://www.youtube.com/channel/UC16niRr50-MSBwiO3YDb3RA"),
+    "democracynow": ("Democracy Now!", "https://www.democracynow.org/podcast-video.xml"),
+    "france24": ("France 24", "https://live.france24.com/hls/live/2037179/F24_FR_HI_HLS/master_5000.m3u8"),
+    "franceinfo": ("franceinfo", "https://www.youtube.com/channel/UCO6K_kkdP-lnSCiO3tPx7WA"),
+    "nos": ("NOS", "https://www.youtube.com/channel/UC5xziMuoFAOpX9mwUVhe2Jw"),
+    "rtlnieuws": ("RTL Nieuws", "https://www.youtube.com/channel/UCv4NUJ5BGSpJz_leIfayDzQ"),
+    "vrtnws": ("VRT NWS", "https://www.youtube.com/channel/UC59gT3bFTFNSqafRcluDIsQ"),
 }
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"}
+YOUTUBE_TRIES = 3  # neueste zuerst; angekündigte oder gesperrte Videos überspringt das Display
+_YT_VIDEO = re.compile(r"(?:[?&]v=|/live/|/embed/|/shorts/|youtu\.be/)([\w-]{11})(?![\w-])")
+_YT_LIST = re.compile(r"[?&]list=([\w-]{10,64})")
+_YT_CHANNEL = re.compile(r"/channel/(UC[\w-]{22})")
+_YT_PAGE_CHANNEL = re.compile(r"feeds/videos\.xml\?channel_id=(UC[\w-]{22})")
+_YT_CANONICAL = re.compile(r'<link rel="canonical" href="([^"]+)"')
 VIDEO_CACHE_SECONDS = 900  # neue Folgen erscheinen nur einige Male am Tag – 4 Abrufe pro Stunde reichen (erlaubt: 60)
 MAX_VIDEO_BYTES = 100_000_000  # eine Folge hat ~20 MB – mehr ist kein Nachrichtenvideo
 _VIDEO_NAME = re.compile(r"^([a-z0-9]+)-(\d{12})\.mp4$")
@@ -178,6 +222,14 @@ _EDITION = re.compile(r"TV-(\d{8})-(\d{4})")
 
 
 _LINK_TAG = re.compile(r"<link\b[^>]*>", re.I)
+
+
+def _host(url: str) -> str:
+    """Rechnername einer Adresse; leer, wenn sie keinen hat oder ungültig ist."""
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 def parse_icon(page: str, base: str) -> str:
@@ -230,6 +282,61 @@ def parse_video_page(page: str, title: str) -> dict[str, Any] | None:
     return max(found, key=lambda v: v["edition"]) if found else None
 
 
+def _seconds(value: str) -> int | None:
+    """Dauer aus einem Podcast: „101“, „15:08“ oder „00:15:08“."""
+    parts = value.strip().split(":")
+    if not value or len(parts) > 3 or not all(p.isdecimal() for p in parts):
+        return None
+    return sum(int(p) * 60**i for i, p in enumerate(reversed(parts)))
+
+
+def parse_video_feed(data: bytes) -> dict[str, Any] | None:
+    """Video-Podcast (RSS): die neueste Folge mit Video; None, wenn der Feed keine Videos enthält."""
+    root = ET.fromstring(data)
+    itunes = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
+    found: list[dict[str, Any]] = []
+    for item in root.findall(".//item"):
+        media = [*item.findall("enclosure"), *item.findall(".//media:content", _NS)]
+        url = next((m.get("url", "") for m in media if m.get("type", "").startswith("video/") and m.get("url", "").startswith(("http://", "https://"))), "")
+        if not url:
+            continue
+        cover = item.find(f"{itunes}image")
+        found.append({
+            "title": _plain(_text(item.find("title")), 200),
+            "url": url,
+            # die ARD liefert 3000 px breite Bilder – für ein Tablet reichen 1280
+            "poster": re.sub(r"([?&]width=)\d+", r"\g<1>1280", cover.get("href", "")) if cover is not None else "",
+            "duration": _seconds(_text(item.find(f"{itunes}duration"))),
+            "published": _date(_text(item.find("pubDate"))) or "",
+        })
+    if not found:
+        return None
+    best = max(found, key=lambda v: v["published"])
+    # Sendezeit mit Zeitzone – das Display zeigt sie in seiner eigenen
+    edition = best.pop("published")
+    return {**best, "name": _plain(_text(root.find("channel/title")), 80), "edition": edition}
+
+
+def parse_youtube_feed(data: bytes) -> dict[str, Any] | None:
+    """Feed eines Kanals oder einer Playlist: die neuesten Videos, ohne Kurzvideos (Shorts)."""
+    root = ET.fromstring(data)
+    yt = "{http://www.youtube.com/xml/schemas/2015}"
+    found = []
+    for entry in root.findall("atom:entry", _NS):
+        link = entry.find("atom:link", _NS)
+        video = _text(entry.find(f"{yt}videoId"))
+        if re.fullmatch(r"[\w-]{11}", video) and "/shorts/" not in (link.get("href", "") if link is not None else ""):
+            found.append((_date(_text(entry.find("atom:published", _NS))) or "", video, _plain(_text(entry.find("atom:title", _NS)), 200)))
+    if not found:
+        return None
+    found.sort(key=lambda v: v[0], reverse=True)
+    return {"title": found[0][2], "name": _plain(_text(root.find("atom:title", _NS)), 80), "ids": [v[1] for v in found[:YOUTUBE_TRIES]]}
+
+
+class VideoError(Exception):
+    """Warum eine Video-Adresse nicht geht – Kürzel für die Prüfung im Studio."""
+
+
 class NewsService:
     """Holt Feeds, merkt sie sich 10 min und ersetzt zu kleine Bilder durch das Artikelbild (einmal je Artikel)."""
 
@@ -240,6 +347,7 @@ class NewsService:
         self._icons: dict[str, str] = {}
         self._lock = asyncio.Lock()
         self._videos: dict[str, tuple[float, dict[str, Any] | None]] = {}
+        self._yt_channels: dict[str, str] = {}
         # Nur die neueste Ausgabe je Quelle; im Temp-Ordner, damit sie nicht in jede HA-Sicherung wandert
         self.video_dir = Path(tempfile.gettempdir()) / DOMAIN
         self.video_token = secrets.token_urlsafe(16)
@@ -247,20 +355,100 @@ class NewsService:
         self._video_lock = asyncio.Lock()
 
     async def async_video(self, source: str) -> dict[str, Any] | None:
-        """Neueste Ausgabe einer Video-Quelle, 10 min zwischengespeichert (bei Fehlern die letzte bekannte)."""
-        if source not in VIDEO_SOURCES:
-            return None
+        """Neueste Ausgabe einer Video-Quelle (ID oder eigene Adresse), 15 min zwischengespeichert (bei Fehlern die letzte bekannte)."""
         cached = self._videos.get(source)
         if cached and time.monotonic() - cached[0] < VIDEO_CACHE_SECONDS:
             return cached[1]
-        title, url = VIDEO_SOURCES[source]
-        page = await self._fetch(url)
-        found = parse_video_page(page.decode("utf-8", "replace"), title) if page else None
+        try:
+            found = await self._find_video(source)
+        except (VideoError, aiohttp.ClientError, TimeoutError, ET.ParseError, ValueError) as err:
+            _LOGGER.debug("Ambiframe: no video from %s: %s", source, err)
+            found = None
         result = found or (cached[1] if cached else None)
-        if result:
+        # Nur die 100 Sekunden (~20 MB, in Dauerschleife) liegen in HA; ganze Sendungen haben bis zu 800 MB und laufen direkt
+        if result and source == "tagesschau100":
             result = await self._local_video(source, result)
+        if len(self._videos) > 50:
+            self._videos.clear()
         self._videos[source] = (time.monotonic() if found else time.monotonic() - VIDEO_CACHE_SECONDS + 60, result)
         return result
+
+    async def _find_video(self, source: str) -> dict[str, Any] | None:
+        """Was läuft unter dieser Quelle? kind: file (MP4), live (.m3u8) oder youtube (ids: neueste zuerst)."""
+        name, url = VIDEO_SOURCES.get(source, ("", source.strip()))
+        if not url.startswith(("http://", "https://")) or not _host(url):
+            raise VideoError("address")
+        if source == "tagesschau100":
+            found = parse_video_page((await self._get(url)).decode("utf-8", "replace"), name)
+            return {**found, "kind": "file", "name": name} if found else None
+        if _host(url) in YOUTUBE_HOSTS:
+            video = await self._youtube(url)
+        elif re.search(r"\.(m3u8|mp4|m4v|webm)$", urlsplit(url).path, re.I):
+            # nur nachsehen, ob es die Adresse gibt – abspielen tut sie das Display selbst
+            await self._get(url, limit=1024)
+            video = {"title": "", "name": _host(url).removeprefix("www."), "url": url, "kind": "live" if urlsplit(url).path.lower().endswith(".m3u8") else "file"}
+        else:
+            data = await self._get(url)
+            found = await self.hass.async_add_executor_job(parse_video_feed, data)
+            if not found:
+                raise VideoError("no_video")
+            # Das Video lädt das Display – auch das soll kein Gerät im Heimnetz ansprechen
+            if not await self._outside(found["url"], _host(url)):
+                raise VideoError("no_video")
+            if found["poster"] and not await self._outside(found["poster"], _host(url)):
+                found["poster"] = ""
+            video = {**found, "kind": "file"}
+        return {**video, "name": name or video["name"]}
+
+    async def _youtube_page(self, path: str) -> str:
+        """Öffentliche Kanalseite. ucbcb=1: ohne Cookies – sonst käme in Europa nur die Einwilligungs-Seite."""
+        return (await self._get(f"https://www.youtube.com{path}?ucbcb=1")).decode("utf-8", "replace")
+
+    async def _youtube(self, url: str) -> dict[str, Any]:
+        """YouTube-Adresse → Video-IDs für den offiziellen Player; geladen wird von YouTube nichts."""
+        if match := _YT_VIDEO.search(url):
+            watch = f"https://www.youtube.com/watch?v={match.group(1)}"
+            info = json.loads(await self._get(f"https://www.youtube.com/oembed?format=json&url={watch}"))
+            return {"kind": "youtube", "ids": [match.group(1)], "title": _plain(str(info.get("title", "")), 200), "name": _plain(str(info.get("author_name", "")), 80)}
+        path = urlsplit(url).path.rstrip("/")
+        if path.endswith("/live"):  # was der Kanal gerade sendet
+            page = await self._youtube_page(path)
+            canonical = _YT_CANONICAL.search(page)
+            if not canonical or not _YT_VIDEO.search(canonical.group(1)):
+                raise VideoError("not_live")
+            return await self._youtube(canonical.group(1))
+        if match := _YT_LIST.search(url):
+            query = f"playlist_id={match.group(1)}"
+        else:
+            channel = _YT_CHANNEL.search(url)
+            found = channel.group(1) if channel else self._yt_channels.get(path)
+            if not found:  # „@name“ – die Kanalseite ist ~2 MB groß, daher merken
+                match = _YT_PAGE_CHANNEL.search(await self._youtube_page(path))
+                if not match:
+                    raise VideoError("no_video")
+                found = self._yt_channels[path] = match.group(1)
+            query = f"channel_id={found}"
+        data = await self._get(f"https://www.youtube.com/feeds/videos.xml?{query}")
+        video = await self.hass.async_add_executor_job(parse_youtube_feed, data)
+        if not video:
+            raise VideoError("no_video")
+        return {**video, "kind": "youtube"}
+
+    async def async_check_video(self, address: str) -> dict[str, Any]:
+        """Probeabruf für das Studio: Was würde das Display unter dieser Adresse zeigen?"""
+        try:
+            video = await self._find_video(address)
+        except VideoError as err:
+            return {"ok": False, "error": str(err)}
+        except aiohttp.ClientResponseError as err:
+            return {"ok": False, "error": "http", "status": err.status}
+        except (aiohttp.ClientError, TimeoutError):
+            return {"ok": False, "error": "unreachable"}
+        except (ET.ParseError, ValueError):
+            return {"ok": False, "error": "no_video"}
+        if not video:
+            return {"ok": False, "error": "no_video"}
+        return {"ok": True, "kind": video["kind"], "name": video["name"], "latest": video["title"]}
 
     async def _local_video(self, source: str, video: dict[str, Any]) -> dict[str, Any]:
         """Neue Ausgabe einmal nach HA laden (alte überschreiben) und von dort ausliefern – sonst direkt von der Quelle."""
@@ -273,7 +461,7 @@ class NewsService:
                 try:
                     await self._download(remote, self.video_dir / f"{source}.mp4")
                 except (aiohttp.ClientError, TimeoutError, OSError) as err:
-                    _LOGGER.debug("Ambiframe: Video %s nicht ladbar, spiele direkt: %s", remote, err)
+                    _LOGGER.debug("Ambiframe: could not download video %s, playing it directly: %s", remote, err)
                     # Mit der alten Datei weiterzumachen hieße eine veraltete Ausgabe unter neuem Datum
                     self._local_editions.pop(source, None)
                     return {**video, "url": remote}
@@ -294,7 +482,7 @@ class NewsService:
                 async for chunk in resp.content.iter_chunked(1 << 20):
                     size += len(chunk)
                     if size > MAX_VIDEO_BYTES:
-                        raise OSError("Video zu groß")
+                        raise OSError("video too large")
                     await self.hass.async_add_executor_job(fh.write, chunk)
             finally:
                 await self.hass.async_add_executor_job(fh.close)
@@ -310,34 +498,58 @@ class NewsService:
     @staticmethod
     def resolve(feed: str) -> tuple[str, str]:
         """Feed-Angabe (Preset-ID oder Adresse) → (Name, Adresse)."""
+        feed = feed.strip()  # beim Einfügen kommt leicht ein Leerzeichen mit – dann hieße die Quelle „https:“
         if feed in PRESETS:
             name, url, _lang = PRESETS[feed]
             return name, url
         host = re.sub(r"^https?://(www\.)?", "", feed).split("/")[0]
         return host, feed
 
-    async def _get(self, url: str) -> bytes:
+    async def _outside(self, url: str, own: str) -> bool:
+        """Führt eine Adresse aus einem Feed ins Internet oder zum Rechner des Feeds selbst – nicht zu Geräten im Heimnetz?
+
+        shortcut: ein Server, der seinen Namen zwischen Prüfung und Abruf umleitet, käme noch durch; dann im Resolver prüfen.
+        """
+        host = _host(url)
+        if not host or host == own:
+            return bool(host)
+        try:
+            found = await self.hass.loop.getaddrinfo(host, None)
+        except (OSError, UnicodeError):  # unbekannter oder ungültiger Name
+            return False
+        return not any(is_local(ip) or is_invalid(ip) for ip in (ip_address(entry[4][0]) for entry in found))
+
+    async def _get(self, url: str, own: str | None = None, limit: int = MAX_BYTES) -> bytes:
+        """Seite holen; own = Rechner des Feeds, aus dem die Adresse stammt. Ohne own ist sie selbst gewählt und gilt immer –
+        eine Weiterleitung zu einem anderen Gerät im Heimnetz trotzdem nicht."""
+        allowed = _host(url) if own is None else own
+
+        async def guard(req: aiohttp.ClientRequest, handler: aiohttp.ClientHandlerType) -> aiohttp.ClientResponse:
+            if not await self._outside(str(req.url), allowed):  # läuft auch vor jeder Weiterleitung
+                raise aiohttp.ClientError(f"{req.url.host} liegt im Heimnetz")
+            return await handler(req)
+
         session = async_get_clientsession(self.hass)
-        async with session.get(url, headers=_HEADERS, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+        async with session.get(url, headers=_HEADERS, timeout=aiohttp.ClientTimeout(total=15), middlewares=(guard,)) as resp:
             resp.raise_for_status()
             # Feeds und Webseiten sind klein – ein versehentlicher Download-Link soll HA nicht füllen
             data = bytearray()
             async for chunk in resp.content.iter_chunked(65536):
                 data += chunk
-                if len(data) >= MAX_BYTES:
+                if len(data) >= limit:
                     break
-            return bytes(data[:MAX_BYTES])
+            return bytes(data[:limit])
 
-    async def _fetch(self, url: str) -> bytes | None:
+    async def _fetch(self, url: str, own: str | None = None) -> bytes | None:
         try:
-            return await self._get(url)
+            return await self._get(url, own)
         except (aiohttp.ClientError, TimeoutError) as err:
-            _LOGGER.debug("Ambiframe: %s nicht abrufbar: %s", url, err)
+            _LOGGER.debug("Ambiframe: could not fetch %s: %s", url, err)
             return None
 
     async def async_check(self, feed: str) -> dict[str, Any]:
         """Probeabruf für den Editor: erreichbar? gültiger Feed? wie viele Meldungen, welche ist die neueste?"""
-        name, url = self.resolve(feed.strip())
+        name, url = self.resolve(feed)
         if not url.startswith(("http://", "https://")):
             return {"ok": False, "error": "address"}
         try:
@@ -355,10 +567,10 @@ class NewsService:
         latest = max(items, key=lambda i: i["published"] or "")
         return {"ok": True, "name": name, "count": len(items), "latest": latest["title"]}
 
-    async def _og_image(self, link: str) -> str:
+    async def _og_image(self, link: str, own: str) -> str:
         if link in self._og:
             return self._og[link]
-        page = await self._fetch(link)
+        page = await self._fetch(link, own)
         match = _OG_IMAGE.search(page.decode("utf-8", "replace")) if page else None
         image = html.unescape(match.group(1)) if match else ""
         if len(self._og) > 500:
@@ -377,33 +589,43 @@ class NewsService:
         try:
             items = await self.hass.async_add_executor_job(parse_feed, data, name)
         except ET.ParseError as err:
-            _LOGGER.warning("Ambiframe: Feed %s ist kein gültiges RSS/Atom: %s", url, err)
+            _LOGGER.warning("Ambiframe: feed %s is not valid RSS/Atom: %s", url, err)
             return cached[1] if cached else []
         # Kleine Bilder (z. B. SPIEGEL 520 px) durch das große Artikelbild ersetzen – nur für die neuesten Meldungen
         small = [item for item in items[:IMAGE_LOOKUPS_PER_FEED] if item["link"] and (not item["image"] or _small(item["image"]))]
-        for item, image in zip(small, await asyncio.gather(*(self._og_image(i["link"]) for i in small)), strict=True):
+        own = _host(url)
+        for item, image in zip(small, await asyncio.gather(*(self._og_image(i["link"], own) for i in small)), strict=True):
             if image:
                 item["image"] = image
+        # Bilder laden die Displays selbst – auch sie sollen keine Geräte im Heimnetz ansprechen
+        hosts = {_host(item["image"]): item["image"] for item in items if item["image"]}
+        good = dict(zip(hosts, await asyncio.gather(*(self._outside(image, own) for image in hosts.values())), strict=True))
+        for item in items:
+            if item["image"] and not good[_host(item["image"])]:
+                item["image"] = ""
         self._feeds[url] = (time.monotonic(), items)
         return items
 
-    async def _icon(self, link: str) -> str:
+    async def _icon(self, link: str, own: str) -> str:
         """Logo der Seite hinter einer Meldung – einmal je Website."""
-        parts = urlsplit(link)
-        if parts.scheme not in ("http", "https") or not parts.netloc:
+        if not link.startswith(("http://", "https://")) or not await self._outside(link, own):
             return ""
+        parts = urlsplit(link)
         origin = f"{parts.scheme}://{parts.netloc}/"
         if origin not in self._icons:
-            page = await self._fetch(origin)
+            page = await self._fetch(origin, own)
             if not page:  # nicht merken – beim nächsten Abruf des Feeds noch einmal versuchen
                 return urljoin(origin, "/favicon.ico")
-            self._icons[origin] = parse_icon(page[:300_000].decode("utf-8", "replace"), origin)
+            icon = parse_icon(page[:300_000].decode("utf-8", "replace"), origin)
+            if not await self._outside(icon, own):
+                return ""
+            self._icons[origin] = icon
         return self._icons[origin]
 
-    async def _add_icon(self, items: list[dict[str, Any]]) -> None:
+    async def _add_icon(self, items: list[dict[str, Any]], own: str) -> None:
         """Logo an die Meldungen eines Feeds hängen (einmal je zwischengespeicherter Liste)."""
         if items and "icon" not in items[0]:
-            icon = await self._icon(next((i["link"] for i in items if i["link"]), ""))
+            icon = await self._icon(next((i["link"] for i in items if i["link"]), ""), own)
             for item in items:
                 item["icon"] = icon
 
@@ -411,7 +633,7 @@ class NewsService:
         async with self._lock:
             results = await asyncio.gather(*(self._feed(f) for f in feeds))
         # Logos außerhalb der Sperre: eine langsame Startseite hält die Meldungen anderer Displays nicht auf
-        await asyncio.gather(*(self._add_icon(r) for r in results))
+        await asyncio.gather(*(self._add_icon(r, _host(self.resolve(f)[1])) for f, r in zip(feeds, results, strict=True)))
         seen: set[str] = set()
         merged: list[dict[str, Any]] = []
         for item in sorted((i for r in results for i in r), key=lambda i: i["published"] or "", reverse=True):
@@ -439,7 +661,7 @@ class NewsVideoView(HomeAssistantView):
     async def get(self, request: web.Request, token: str, name: str) -> web.StreamResponse:
         store = self.hass.data.get(DOMAIN)
         news: NewsService | None = getattr(store, "news", None)
-        if news is None or not secrets.compare_digest(token, news.video_token):
+        if news is None or not secrets.compare_digest(token.encode(), news.video_token.encode()):
             return web.Response(status=404)
         path = news.video_file(name)
         if path is None or not await self.hass.async_add_executor_job(path.is_file):

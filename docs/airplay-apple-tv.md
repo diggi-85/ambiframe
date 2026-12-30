@@ -59,8 +59,8 @@ sie, erscheint unter *Einstellungen → Reparaturen* ein Hinweis.
    Name z. B. „Puppet“) und ihn in der Konfiguration von Puppet eintragen.
 4. Puppet starten und **Beim Start starten** einschalten.
 
-Ambiframe findet Puppet automatisch. Nur wenn das nicht klappt: beim Display unter *Technik → Videostream* (mit
-Häkchen **Erweitert**) die **Puppet-Adresse** eintragen, z. B. `http://homeassistant.local:10000`.
+Ambiframe findet Puppet automatisch. Nur wenn das nicht klappt: beim Display unter *Technik → Videostream* die
+**Puppet-Adresse** eintragen, z. B. `http://homeassistant.local:10000`.
 
 ## Schritt 5 – Videostream und Fernseher in Ambiframe einschalten
 
@@ -69,10 +69,10 @@ Im Studio beim Fernseher-Display unter **Technik → Videostream**:
 - **Videostream:** an
 - **Auflösung:** „4K und Full HD (zwei Kameras)“ oder „Full HD“ – AirPlay nutzt Full HD
 - **Fernseher (Apple TV):** den `media_player` aus Schritt 3
-- **Neues Bild alle (s):** 0,2 lassen (Standard, flüssiges Video; nur mit **Erweitert** sichtbar)
+- **Neues Bild alle (s):** 0,2 lassen (Standard, flüssiges Video)
 - **Speichern**
 
-Dasselbe als YAML (Experten-Editor → *Erweitert → YAML* oder Aktion `ambiframe.import_config`), hier nur der
+Dasselbe als YAML (Studio → *Alle Displays → Technik → YAML* oder Aktion `ambiframe.import_config`), hier nur der
 relevante Teil des Displays:
 
 ```yaml

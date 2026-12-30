@@ -16,6 +16,9 @@ def test_google_album_page() -> None:
         "https://lh3.googleusercontent.com/pw/AP1GczAbc_-1=w2560-h1440",
         "https://lh3.googleusercontent.com/pw/AP1GczDef2=w2560-h1440",
     ]
+    # die Kennung bleibt, auch wenn Google die Adressen wechselt; fehlt sie, geht es ohne
+    assert [p["id"] for p in photos] == ["AF1Qip1", "AF1Qip2"]
+    assert parse_google_album('[["https://lh3.googleusercontent.com/pw/x",10,20]]') == [{"url": "https://lh3.googleusercontent.com/pw/x=w2560-h1440", "credit": "", "w": 10, "h": 20}]
     # Beispielfotos und Google-Fotos ohne Bildunterschrift
     assert all(p["credit"] == "" for p in photos)
     assert parse_google_album("<html>kein Album</html>") == []

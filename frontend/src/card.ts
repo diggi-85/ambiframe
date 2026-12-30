@@ -15,6 +15,9 @@ const BUNDLE = new URL(`ambiframe.js${new URL(import.meta.url).search}`, import.
 
 type Panel = HTMLElement & { hass?: unknown; display?: string; inCard?: boolean; autoReload?: boolean };
 
+// Eigene kleine Übersetzung: die Wörterbücher lädt erst die Anzeige
+const german = (): boolean => (document.documentElement.lang || navigator.language).startsWith("de");
+
 class AmbiframeCard extends HTMLElement {
   private config: CardConfig = {};
   private current?: unknown;
@@ -55,8 +58,7 @@ class AmbiframeCard extends HTMLElement {
 
   // Formular im Karten-Editor statt YAML
   static getConfigForm() {
-    const de = (document.documentElement.lang || navigator.language).startsWith("de");
-    const labels: Record<string, string> = de
+    const labels: Record<string, string> = german()
       ? { display: "Display (ID, leer = auf dem Gerät wählen) – „selbst neu laden“ stellst du im Studio unter Gerät ein" }
       : { display: "Display (ID, empty = choose on the device) – set “reload by itself” in the Studio under Device" };
     return {
@@ -79,7 +81,7 @@ class AmbiframeCard extends HTMLElement {
       this.innerHTML = "";
       const box = document.createElement("ha-card");
       box.style.cssText = "padding:24px;text-align:center;color:var(--secondary-text-color)";
-      box.textContent = `Ambiframe${this.config.display ? ` · ${this.config.display}` : ""} – Vollbild außerhalb des Bearbeitens`;
+      box.textContent = `Ambiframe${this.config.display ? ` · ${this.config.display}` : ""} – ${german() ? "Vollbild außerhalb des Bearbeitens" : "full screen once you leave edit mode"}`;
       this.append(box);
       return;
     }

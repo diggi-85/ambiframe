@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { css, html, nothing, type PropertyValues } from "lit";
 import { widgetStyles } from "../styles";
 import type { Hass } from "../types";
+import { cssUrl } from "../util";
 import { AfWidget, define } from "./base";
 
 interface Daily {
@@ -113,8 +114,8 @@ class AfDaily extends AfWidget {
       .who {
         margin-top: 34px;
         font-size: calc(20px * var(--af-fs, 1));
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
+        letter-spacing: var(--af-label-track, 0.12em);
+        text-transform: var(--af-label-case, uppercase);
         color: var(--af-ink-2);
       }
       .quote .label {
@@ -142,6 +143,7 @@ class AfDaily extends AfWidget {
 
   private data: Daily | null = null;
   private loaded = false;
+  private answered = false;
   private timer?: number;
 
   private get kind(): string {
@@ -176,6 +178,7 @@ class AfDaily extends AfWidget {
     const o = this.options;
     const data = await loadDaily(this.hass, this.kind, this.kind === "quote" ? { source: o.source || undefined } : { language: o.language || undefined });
     if (data || !this.data) this.data = data;
+    this.answered = true;
     this.requestUpdate();
   }
 
@@ -185,7 +188,7 @@ class AfDaily extends AfWidget {
 
   render() {
     const d = this.data;
-    if (!d) return html`<div class="calm">${this.loaded ? t("Wird geladen …") : ""}</div>`;
+    if (!d) return html`<div class="calm">${this.answered ? t("Gerade nicht abrufbar") : this.loaded ? t("Wird geladen …") : ""}</div>`;
     if (this.kind === "quote") {
       // Lange Zitate etwas kleiner
       const size = d.text.length > 220 ? 34 : d.text.length > 120 ? 40 : 46;
@@ -203,7 +206,7 @@ class AfDaily extends AfWidget {
         <div class="title display">${d.title}</div>
         <div class="text">${d.text}</div>
       </div>
-      ${image ? html`<div class="pic" style="background-image:url('${image}')"></div>` : nothing}
+      ${image ? html`<div class="pic" style="background-image:${cssUrl(image)}"></div>` : nothing}
     </div>`;
   }
 }

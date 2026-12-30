@@ -42,6 +42,12 @@ export const tileState = (hass: Hass | undefined, s?: HassEntity): string => {
   return s.state === "on" ? t("Ein") : s.state === "off" ? t("Aus") : s.state;
 };
 
+/** Stand als Balken: Helligkeit einer Lampe, Öffnung eines Rollladens */
+const level = (s?: HassEntity) => {
+  const v = s?.state === "on" && s.attributes.brightness != null ? Number(s.attributes.brightness) / 2.55 : tileOn(s) ? Number(s?.attributes.current_position ?? NaN) : NaN;
+  return Number.isFinite(v) ? html`<i class="lv" style="--v:${Math.round(v)}%"></i>` : nothing;
+};
+
 class AfHomeTiles extends AfWidget {
   static styles = [
     widgetStyles,
@@ -57,7 +63,7 @@ class AfHomeTiles extends AfWidget {
       .grid {
         flex: 1 1 auto;
         min-height: 0;
-        grid-auto-rows: minmax(min-content, 190px);
+        grid-auto-rows: minmax(min-content, 300px);
         align-content: start;
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
@@ -68,7 +74,7 @@ class AfHomeTiles extends AfWidget {
         align-items: center;
         gap: 14px;
         padding: 14px 18px 14px 14px;
-        border-radius: 22px;
+        border-radius: min(22px, var(--af-card-radius, 22px));
         /* aus = nur ein Umriss: der Blick geht zu dem, was an ist */
         background: var(--af-tile-off, transparent);
         box-shadow: inset 0 0 0 1.5px var(--af-line);
@@ -84,8 +90,9 @@ class AfHomeTiles extends AfWidget {
         transform: scale(0.97);
       }
       .tile.on {
+        /* an = im Dunkeln die Schriftfarbe des Stils als Fläche, im Hellen Weiß (styles.ts) */
         background: var(--af-tile-on, rgba(255, 255, 255, 0.94));
-        color: #1c1c1e;
+        color: var(--af-tile-on-ink, #1c1c1e);
         box-shadow: 0 2px 14px rgba(0, 0, 0, 0.1);
       }
       /* abgeschlossen: gut und sicher, nicht „aus“ */
@@ -105,8 +112,8 @@ class AfHomeTiles extends AfWidget {
         color: var(--af-ink-2);
       }
       .on .ic {
-        background: var(--af-accent);
-        color: #fff;
+        background: var(--af-tile-ic, var(--af-accent));
+        color: var(--af-tile-ic-ink, #fff);
       }
       .n {
         font-size: calc(19px * var(--af-fs, 1));
@@ -128,12 +135,49 @@ class AfHomeTiles extends AfWidget {
       .tile > div:last-child {
         min-width: 0;
       }
+      .lv {
+        display: none;
+      }
+      /* hohe Kacheln: Zeichen oben, Name unten, bei Lampen und Rollläden dazu der Stand als Balken */
+      :host([tall]) .tile {
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: space-between;
+        padding: 20px 22px 22px;
+      }
+      :host([tall]) .ic {
+        width: 68px;
+        height: 68px;
+        font-size: 36px;
+      }
+      :host([tall]) .n {
+        font-size: calc(23px * var(--af-fs, 1));
+      }
+      :host([tall]) .s {
+        margin-top: 3px;
+        font-size: calc(19px * var(--af-fs, 1));
+      }
+      :host([tall]) .lv {
+        display: block;
+        height: 6px;
+        margin-top: 14px;
+        border-radius: 3px;
+        background: linear-gradient(currentColor, currentColor) 0 / var(--v) 100% no-repeat, color-mix(in srgb, currentColor 18%, transparent);
+        opacity: 0.85;
+      }
     `,
   ];
 
   private toggle(id: string): void {
     if (this.ctx?.preview || !TOGGLE.has(id.split(".")[0])) return;
-    void this.hass?.callService("homeassistant", "toggle", { entity_id: id });
+    // über das Display: dort greift die PIN
+    this.dispatchEvent(new CustomEvent("af-action", { detail: { action: { action: "toggle", entity: id }, quiet: true }, bubbles: true, composed: true }));
+  }
+
+  protected fitToBox(): void {
+    this.removeAttribute("tall");
+    if ((this.renderRoot.querySelector(".tile")?.clientHeight ?? 0) >= 160) this.setAttribute("tall", "");
+    super.fitToBox();
   }
 
   render() {
@@ -149,7 +193,7 @@ class AfHomeTiles extends AfWidget {
           const icon = (s?.attributes.icon as string | undefined) ?? DOMAIN_ICON[id.split(".")[0]] ?? "mdi:circle-outline";
           return html`<div class="tile ${on ? "on" : ""} ${s?.state === "locked" ? "safe" : ""}" @click=${() => this.toggle(id)}>
             <span class="ic">${livingIcon(icon, s)}</span>
-            <div><div class="n">${nameOf(this.hass, id)}</div><div class="s">${tileState(this.hass, s)}</div></div>
+            <div><div class="n">${nameOf(this.hass, id)}</div><div class="s">${tileState(this.hass, s)}</div>${level(s)}</div>
           </div>`;
         })}
       </div>`;
@@ -222,7 +266,7 @@ class AfPills extends AfWidget {
   render() {
     return html`<div class="row">
       ${pillsOf(this.hass).map(
-        (p) => html`<div class="pill"><span class="ic" style="color:${p.color}">${anyIcon(p.icon)}</span><div><b>${p.name}</b><span>${p.value}</span></div></div>`,
+        (p) => html`<div class="pill"><span class="ic" style=${this.ctx?.night ? nothing : `color:${p.color}`}>${anyIcon(p.icon)}</span><div><b>${p.name}</b><span>${p.value}</span></div></div>`,
       )}
     </div>`;
   }

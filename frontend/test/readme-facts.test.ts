@@ -5,13 +5,15 @@ import { describe, expect, it } from "vitest";
 import fonts from "../src/fonts.json";
 import { LANGS } from "../src/i18n";
 import { AMBIENT_OPTIONS, TRANSITION_OPTIONS } from "../src/editor/schemas";
+import { SCENES } from "../src/scenes";
 import { THEMES } from "../src/styles";
 import { WIDGETS } from "../src/widgets/registry";
 
 const FACTS: { name: string; count: number; en: RegExp; de: RegExp }[] = [
   { name: "Stile", count: THEMES.length, en: /(\d+) styles\b/gi, de: /(\d+) Stile\b/g },
   { name: "Widgets", count: Object.keys(WIDGETS).length, en: /(\d+) widgets\b/gi, de: /(\d+) Widgets\b/g },
-  { name: "Animationen", count: AMBIENT_OPTIONS.filter(([id]) => id !== "none").length, en: /(\d+) (?:calm )?ambient animations\b/gi, de: /(\d+) (?:ruhige )?Hintergrund-Animationen\b/g },
+  { name: "Animationen", count: AMBIENT_OPTIONS.filter(([id]) => !["none", "signature", "scene"].includes(id) && !(id in SCENES)).length, en: /(\d+) (?:calm )?ambient animations\b/gi, de: /(\d+) (?:ruhige )?Hintergrund-Animationen\b/g },
+  { name: "Bewegte Bilder", count: Object.keys(SCENES).length, en: /(\d+) moving pictures\b/gi, de: /(\d+) bewegte Bilder\b/g },
   { name: "Seitenwechsel", count: TRANSITION_OPTIONS.filter(([id]) => id !== "random").length, en: /(\d+) page transitions\b/gi, de: /(\d+) Seitenwechsel\b/g },
   { name: "Schriften", count: (fonts as unknown[]).length, en: /(\d+) fonts\b/gi, de: /(\d+) Schriften\b/g },
   { name: "Sprachen", count: LANGS.length, en: /(\d+) languages\b/gi, de: /(\d+) Sprachen\b/g },
@@ -40,4 +42,10 @@ describe("README-Bilder liegen im Repo", () => {
       expect(paths.filter((p) => !existsSync(new URL(`../../${p}`, import.meta.url)))).toEqual([]);
     });
   }
+});
+
+it("die versprochene Mindestversion von Home Assistant ist die älteste, die wirklich getestet wird", () => {
+  const [oldest] = read(".github/workflows/ci.yml").match(/(?<=ha: ")[\d.]+/g)!;
+  expect(JSON.parse(read("hacs.json")).homeassistant).toBe(`${oldest}.0`);
+  for (const file of ["README.md", "README.de.md"]) expect(read(file), file).toContain(`Assistant-${oldest}%2B`);
 });

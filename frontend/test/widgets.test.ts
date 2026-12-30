@@ -8,6 +8,8 @@ import "../src/widgets/energy";
 import "../src/widgets/life";
 import "../src/widgets/news";
 import "../src/widgets/home";
+import "../src/widgets/more";
+import "../src/widgets/today";
 import { airKindOf, airLevel, countdownProgress, countdownText, moonPhase, readDepartures, sunTimes, targetDate, tileOf, timerLeft } from "../src/widgets/plus";
 import { pictogramOf } from "../src/widgets/pictograms";
 import type { Hass, HassEntity } from "../src/types";
@@ -131,7 +133,7 @@ describe("Countdown", () => {
   });
 
   it("zeigt ein einzelnes Ereignis groß und lässt vergangene weg", async () => {
-    const in10 = new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10);
+    const in10 = new Date(Date.now() + 10 * 864e5).toLocaleDateString("sv"); // Datum hier, nicht in UTC
     const el = await mount("af-countdown", hassOf([]), {
       items: [
         { name: "Urlaub", date: in10 },
@@ -548,8 +550,30 @@ describe("Karte, To-do, Pendelzeit", () => {
     vi.advanceTimersByTime(4100);
     expect(hass.callService).toHaveBeenCalledTimes(1);
     expect(hass.callService).toHaveBeenCalledWith("todo", "update_item", { entity_id: "todo.einkauf", item: "1", status: "completed" });
+    // Seite wechselt vor Ablauf der 4 s: das Häkchen gilt trotzdem
+    el.shadowRoot!.querySelectorAll<HTMLElement>("li")[1].click();
     el.remove();
+    expect(hass.callService).toHaveBeenLastCalledWith("todo", "update_item", { entity_id: "todo.einkauf", item: "2", status: "completed" });
+    vi.advanceTimersByTime(4100);
+    expect(hass.callService).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
+  });
+
+  it("Pendelzeit: zeigt bei viel Platz den Weg mit Straßen und Abbiegepfeilen", async () => {
+    const hass = hassOf([ent("sensor.buero", "31", { distance: 18.4, route: "A40" })]);
+    (hass as unknown as Record<string, unknown>).callWS = vi.fn(async () => ({
+      path: [[51.5, 7.0], [51.4, 7.3]],
+      steps: [{ road: "Ostring", turn: "straight", km: 0.8 }, { road: "A40", turn: "slight left", km: 16 }],
+    }));
+    const options = { routes: [{ entity: "sensor.buero", name: "Büro" }] };
+    const el = await mount("af-commute", hass, { ...options, density: "full" });
+    await vi.waitFor(() => expect(el.shadowRoot!.querySelectorAll(".way li")).toHaveLength(2));
+    expect(el.shadowRoot!.querySelector(".sign.bab")!.textContent).toBe("A40");
+    expect(text(el)).toContain("Ankunft");
+    el.options = { ...options, density: "normal" };
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".way")).toBeNull();
+    el.remove();
   });
 
   it("Pendelzeit: „losfahren bis“, Verkehr und fehlender Sensor", async () => {
@@ -777,7 +801,216 @@ describe("Video-Nachrichten: weiter erst nach dem Video", () => {
   });
 });
 
+describe("Video-Nachrichten: andere Quellen", () => {
+  const YT = "https://www.youtube-nocookie.com";
+  const show = async (video: unknown, options: Record<string, unknown>) => {
+    const hass = hassOf([]) as unknown as { callWS: ReturnType<typeof vi.fn> };
+    hass.callWS = vi.fn(async (msg: { type: string }) => (msg.type === "ambiframe/news_video" ? { video } : { items: [] }));
+    const el = await mount("af-newsvideo", hass as unknown as Hass, options);
+    await new Promise((r) => setTimeout(r, 0));
+    await el.updateComplete;
+    return { el, asked: () => hass.callWS.mock.calls.map(([m]) => m) };
+  };
+  /** YouTube-Player im Test: Meldung mit der richtigen Herkunft */
+  const say = async (yt: HTMLElement & { updateComplete: Promise<unknown> }, data: unknown, origin = YT) => {
+    const source = yt.shadowRoot!.querySelector("iframe")!.contentWindow;
+    window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data), origin, source }));
+    await yt.updateComplete;
+  };
+
+  it("fragt eine eigene Adresse ab, nennt den Kanal und holt passende Schlagzeilen", async () => {
+    const own = await show({ kind: "live", name: "example.org", title: "", url: "https://example.org/a.m3u8" }, { source: "own", address: " https://example.org/a.m3u8 " });
+    expect(own.asked()[0]).toMatchObject({ source: "https://example.org/a.m3u8" });
+    expect(text(own.el)).toContain("example.org");
+    expect(text(own.el)).toContain("Live");
+    const zdf = await show({ kind: "file", name: "ZDF heute", title: "", url: "https://example.org/a.mp4" }, { source: "heute" });
+    expect(zdf.asked()[1]).toMatchObject({ type: "ambiframe/news", feeds: ["zdf"] });
+    const empty = await show(null, { source: "own" });
+    expect(empty.asked().some((m) => m.type === "ambiframe/news_video")).toBe(false);
+  });
+
+  it("YouTube: schickt eine Herkunft mit, zeigt den Player erst, wenn er läuft, und meldet das Ende", async () => {
+    const { el } = await show({ kind: "youtube", name: "Kanal", title: "x", ids: ["aaaaaaaaaaa", "bbbbbbbbbbb"] }, { source: "nos", until_end: true, headlines: false });
+    const yt = el.shadowRoot!.querySelector("af-youtube") as HTMLElement & { updateComplete: Promise<unknown> };
+    const frame = () => yt.shadowRoot!.querySelector("iframe")!;
+    expect(frame().getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin"); // sonst „Fehler 153“ in HA
+    expect(frame().className).toBe("");
+    expect(yt.shadowRoot!.querySelector("img")).not.toBeNull();
+    await say(yt, { event: "onError", info: 150 }, "https://böse.example"); // fremde Herkunft zählt nicht
+    expect(frame().src).toContain("aaaaaaaaaaa");
+    await say(yt, { event: "onError", info: 150 }); // Einbetten gesperrt → das nächste
+    expect(frame().src).toContain("bbbbbbbbbbb");
+    await say(yt, { event: "infoDelivery", info: { playerState: 1, duration: 100 } });
+    expect(frame().className).toBe("on");
+    expect(yt.shadowRoot!.querySelector("img")).toBeNull();
+    const ends: Event[] = [];
+    el.addEventListener("af-video-end", (e) => ends.push(e));
+    await say(yt, { event: "infoDelivery", info: { playerState: 0 } });
+    expect(ends).toHaveLength(1);
+  });
+
+  it("YouTube: ein neues Video im Kanal unterbricht das laufende nicht, danach kommt das neueste", async () => {
+    const { el } = await show({ kind: "youtube", name: "Kanal", title: "x", ids: ["aaaaaaaaaaa"] }, { source: "nos", headlines: false });
+    const yt = el.shadowRoot!.querySelector("af-youtube") as HTMLElement & { ids: string[]; updateComplete: Promise<unknown> };
+    await say(yt, { event: "infoDelivery", info: { playerState: 1, duration: 900 } });
+    const frame = yt.shadowRoot!.querySelector("iframe");
+    yt.ids = ["aaaaaaaaaaa"];
+    await yt.updateComplete;
+    yt.ids = ["bbbbbbbbbbb", "aaaaaaaaaaa"];
+    await yt.updateComplete;
+    expect(yt.shadowRoot!.querySelector("iframe")).toBe(frame);
+    expect(frame!.className).toBe("on");
+    await say(yt, { event: "infoDelivery", info: { playerState: 0 } });
+    expect(yt.shadowRoot!.querySelector("iframe")!.src).toContain("bbbbbbbbbbb");
+  });
+
+  it("YouTube: eine lange Sendung hält die Seite, ein Livestream nicht – auch wenn er erst eine Stunde läuft", async () => {
+    for (const [isLive, want] of [[false, 1], [true, 0]] as const) {
+      const { el } = await show({ kind: "youtube", name: "Kanal", title: "x", ids: ["aaaaaaaaaaa"] }, { source: "nos", until_end: true, headlines: false });
+      const alive: Event[] = [];
+      el.addEventListener("af-video-alive", (e) => alive.push(e));
+      const yt = el.shadowRoot!.querySelector("af-youtube") as HTMLElement & { updateComplete: Promise<unknown> };
+      await say(yt, { event: "infoDelivery", info: { playerState: 1, duration: 3600, videoData: { isLive } } });
+      await say(yt, { event: "infoDelivery", info: { currentTime: 3000, duration: 3600 } });
+      expect(alive).toHaveLength(want);
+    }
+  });
+
+  it("YouTube: startet keines der Videos, bleibt das Vorschaubild und die Anzeige blättert weiter", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const yt = document.createElement("af-youtube") as HTMLElement & { ids: string[]; updateComplete: Promise<unknown> };
+      const errors: Event[] = [];
+      yt.addEventListener("error", (e) => errors.push(e));
+      yt.ids = ["aaaaaaaaaaa", "bbbbbbbbbbb"];
+      document.body.append(yt);
+      await yt.updateComplete;
+      vi.advanceTimersByTime(15_000);
+      await yt.updateComplete;
+      expect(yt.shadowRoot!.querySelector("iframe")!.src).toContain("bbbbbbbbbbb");
+      expect(errors).toHaveLength(0);
+      vi.advanceTimersByTime(15_000);
+      await yt.updateComplete;
+      expect(yt.shadowRoot!.querySelector("iframe")).toBeNull();
+      expect(yt.shadowRoot!.querySelector("img")!.src).toContain("aaaaaaaaaaa");
+      expect(errors).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("YouTube: ein hängender Livestream bekommt neue Anläufe, erst dann bleibt das Vorschaubild – mit Vermerk im Protokoll", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    localStorage.removeItem("ambiframe-health-log");
+    try {
+      const yt = document.createElement("af-youtube") as HTMLElement & { ids: string[]; loop: boolean; updateComplete: Promise<unknown> };
+      yt.ids = ["ccccccccccc"];
+      yt.loop = true;
+      document.body.append(yt);
+      await yt.updateComplete;
+      const sent = vi.spyOn(yt as unknown as { command(func: string): void }, "command");
+      const loads = () => sent.mock.calls.filter(([func]) => func === "loadVideoById").length;
+      const state = (playerState: number) => say(yt, { event: "infoDelivery", info: { playerState, videoData: { isLive: true } } });
+      await state(3);
+      vi.advanceTimersByTime(5_000);
+      expect(loads()).toBe(1);
+      await state(0); // „zu Ende“, bevor es losging → sofort
+      expect(loads()).toBe(2);
+      await state(1); // dieser Anlauf klappt
+      expect(yt.shadowRoot!.querySelector("iframe")!.className).toBe("on");
+      vi.advanceTimersByTime(60_000);
+      expect(loads()).toBe(2); // läuft: nichts mehr anfassen
+      await state(0); // abgerissen → sofort neu laden, nicht zurückspulen
+      expect(loads()).toBe(3);
+      vi.advanceTimersByTime(5_000 + 5_000 + 10_000);
+      expect(loads()).toBe(6);
+      expect(yt.shadowRoot!.querySelector("iframe")).not.toBeNull();
+      vi.advanceTimersByTime(15_000);
+      await yt.updateComplete;
+      expect(yt.shadowRoot!.querySelector("iframe")).toBeNull();
+      expect(localStorage.getItem("ambiframe-health-log")).toContain("ccccccccccc startet nicht (Code S0)");
+      vi.advanceTimersByTime(5_000); // die Seite steht noch → frischer Player
+      await yt.updateComplete;
+      expect(yt.shadowRoot!.querySelector("iframe")).not.toBeNull();
+      await say(yt, { event: "onError", info: 150 }); // Einbetten gesperrt → dabei bleibt es
+      vi.advanceTimersByTime(120_000);
+      await yt.updateComplete;
+      expect(yt.shadowRoot!.querySelector("iframe")).toBeNull();
+      yt.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("merkt sich die Stelle nur bei langen Sendungen, nicht bei Kurzem und Livestreams", async () => {
+    const { keepSpot, spotOf } = await import("../src/widgets/youtube");
+    keepSpot("lang", 400, 900);
+    keepSpot("kurz", 50, 101);
+    keepSpot("live", 400, Infinity);
+    keepSpot("offen", 400, NaN);
+    expect(["lang", "kurz", "live", "offen"].map(spotOf)).toEqual([400, 0, 0, 0]);
+    keepSpot("lang", 895, 900); // zu Ende gesehen
+    expect(spotOf("lang")).toBe(0);
+  });
+
+  it("Studio: jede Sendung der Liste kennt auch der Server, die eigene Sprache steht oben", async () => {
+    const { VIDEO_PRESETS, NEWS_PRESETS } = await import("../src/widgets/news");
+    const { readFileSync } = await import("node:fs");
+    const py = readFileSync("../custom_components/ambiframe/news.py", "utf8");
+    const server = [...py.slice(py.indexOf("VIDEO_SOURCES"), py.indexOf("YOUTUBE_HOSTS")).matchAll(/^ {4}"(\w+)": \(/gm)].map((m) => m[1]);
+    expect(VIDEO_PRESETS.map((p) => p.id).sort()).toEqual(server.sort());
+    const feeds = NEWS_PRESETS.map(([id]) => id);
+    expect(VIDEO_PRESETS.filter((p) => !feeds.includes(p.feed))).toEqual([]);
+  });
+});
+
+describe("Strompreis", () => {
+  it("rechnet am Tag der Zeitumstellung mit allen 25 Stunden", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/Berlin";
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 25, 12) });
+    const from = new Date(2026, 9, 25).getTime();
+    // die letzte Stunde des Tages (23 Uhr) ist die teuerste, die erste von morgen wäre noch teurer
+    const prices = Array.from({ length: 26 }, (_, i) => ({ start: new Date(from + i * 3600e3).toISOString(), price: i === 25 ? 0.9 : i === 24 ? 0.6 : 0.3 }));
+    const hass = hassOf([]);
+    (hass as unknown as Record<string, unknown>).callWS = vi.fn(async () => ({ homes: { a: prices } }));
+    const el = await mount("af-price", hass);
+    await new Promise((r) => setTimeout(r));
+    await el.updateComplete;
+    expect(text(el)).toMatch(/30,0 ct – 60,0 ct/);
+    el.remove();
+    vi.useRealTimers();
+    process.env.TZ = zone;
+    if (zone === undefined) delete process.env.TZ;
+  });
+});
+
 describe("Müll-Kalender", () => {
+  it("holt die Termine nach, wenn Home Assistant beim ersten Mal noch nicht bereit war", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const day = (n: number) => new Date(Date.now() + n * 864e5).toLocaleDateString("sv");
+    const hass = hassOf([ent("calendar.neustart", "on", { message: "Biotonne", all_day: true, start_time: `${day(0)} 00:00:00` })]);
+    const ask = vi.fn(async (): Promise<unknown> => Promise.reject(new Error("startet noch")));
+    (hass as unknown as Record<string, unknown>).callWS = ask;
+    const el = await mount("af-calendar", hass, { entity: "calendar.neustart", waste: true });
+    await new Promise((r) => setTimeout(r));
+    ask.mockImplementation(async () => ({ response: { "calendar.neustart": { events: [{ start: day(3), end: day(4), summary: "Papier" }] } } }));
+    vi.setSystemTime(Date.now() + 61e3);
+    el.requestUpdate();
+    await new Promise((r) => setTimeout(r));
+    await el.updateComplete;
+    expect(text(el)).toContain("Papier");
+    // später nicht erreichbar: der letzte Stand bleibt stehen
+    ask.mockImplementation(async () => Promise.reject(new Error("weg")));
+    vi.setSystemTime(Date.now() + 11 * 60e3);
+    el.requestUpdate();
+    await new Promise((r) => setTimeout(r));
+    await el.updateComplete;
+    expect(text(el)).toContain("Papier");
+    el.remove();
+    vi.useRealTimers();
+  });
+
   it("nennt alle Tonnen am selben Tag, nicht nur den Termin aus dem Kalenderzustand", async () => {
     const d = new Date(Date.now() + 864e5);
     const day = d.toLocaleDateString("sv");
@@ -806,6 +1039,22 @@ describe("Müll-Kalender", () => {
     expect(text(el)).toContain("Graue Tonne und Papier");
     expect(text(el)).not.toContain("Biotonne");
     expect(text(el)).not.toContain("heute Abend");
+  });
+});
+
+describe("Tagesvorschau als Brief", () => {
+  it("hält Uhrzeit und Termin beim Umbruch zusammen, auch bei morgen und in 12-Stunden-Schreibweise", async () => {
+    const el = await mount("af-today", hassOf([]), {});
+    const box = document.createElement("div");
+    const { render } = await import("lit");
+    const letter = (tomorrow: string) => {
+      render(el.letter({ todays: [{ time: "", title: "Kita geschlossen" }, { time: "18:30", title: "Training am See" }], bins: [], weather: undefined, tomorrow }), box);
+      return box.textContent!.replace(/[ \n]+/g, " ");
+    };
+    expect(letter("08:00 Handwerker Heizung")).toMatch(/Kita geschlossen und 18:30\u00a0Training am See\..*08:00\u00a0Handwerker Heizung/);
+    expect(letter("8:00 AM Handwerker")).toContain("8:00 AM\u00a0Handwerker");
+    expect(letter("24 Stunden Rennen")).toContain("24 Stunden Rennen"); // ganztags: keine Uhrzeit, nichts zu binden
+    el.remove();
   });
 });
 
@@ -852,6 +1101,32 @@ describe("Bewegtes Wetter", () => {
 });
 
 describe("Platzmangel", () => {
+  it("misst noch einmal, sobald die richtige Schrift geladen ist", async () => {
+    const { AfWidget } = await import("../src/widgets/base");
+    let fits = 0;
+    class Probe extends (AfWidget as unknown as { new (): HTMLElement & { updateComplete: Promise<unknown>; fitToBox(): void } }) {
+      fitToBox() {
+        fits++;
+        super.fitToBox();
+      }
+    }
+    customElements.define("x-font", Probe as unknown as CustomElementConstructor);
+    const before = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { configurable: true, value: Object.assign(new EventTarget(), { status: "loading" }) });
+    const el = document.createElement("x-font") as InstanceType<typeof Probe>;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    expect(fits).toBe(1);
+    // eine zweite Schrift lädt nach: auch danach stimmt das Maß
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    expect(fits).toBe(2);
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    expect(fits).toBe(3);
+    el.remove();
+    if (before) Object.defineProperty(document, "fonts", before);
+    else delete (document as { fonts?: unknown }).fonts;
+  });
+
   it("Abfahrten verlieren ganze Zeilen von unten, ein Timer nie", async () => {
     const { AfWidget } = await import("../src/widgets/base");
     const { html } = await import("lit");
@@ -879,5 +1154,171 @@ describe("Platzmangel", () => {
       expect([...el.renderRoot.querySelectorAll<HTMLElement>(".row")].filter((r) => r.style.display !== "none")).toHaveLength(left);
       el.remove();
     }
+  });
+});
+
+describe("Zierde ist kein Platzmangel", () => {
+  it("ragt etwas auf jeder Stufe gleich weit hinaus, bleibt der Text groß; echter Mangel verkleinert ihn weiter", async () => {
+    const { AfWidget } = await import("../src/widgets/base");
+    type Tile = HTMLElement & { updateComplete: Promise<unknown>; text: number };
+    class Probe extends (AfWidget as unknown as { new (): Tile }) {
+      text = 0;
+      get clientHeight() {
+        return 200;
+      }
+      get scrollHeight() {
+        // 40 = Unterlänge einer Riesenzahl, der Rest hängt an der Schrift
+        return Math.max(200, this.text * (parseFloat(this.style.getPropertyValue("--af-fs")) || 1)) + 40;
+      }
+    }
+    customElements.define("x-zier", Probe as unknown as CustomElementConstructor);
+    const fs = async (text: number) => {
+      const el = document.createElement("x-zier") as Tile;
+      el.text = text;
+      document.body.append(el);
+      await el.updateComplete;
+      const out = [el.style.getPropertyValue("--af-fs"), el.hasAttribute("tight")];
+      el.remove();
+      return out;
+    };
+    expect(await fs(150)).toEqual(["", false]);
+    const [size, tight] = await fs(215);
+    expect(Number(size)).toBeLessThan(1);
+    expect(Number(size)).toBeGreaterThan(0.82);
+    expect(tight).toBe(false);
+  });
+});
+
+describe("Viel Platz", () => {
+  it("Karten füllen sich, schreiben aber auf einer Seite gleich groß; ohne Karte und volle Karten bleiben", async () => {
+    const { AfWidget } = await import("../src/widgets/base");
+    type Tile = HTMLElement & { updateComplete: Promise<unknown>; fitToBox(): void; rows: number };
+    class Probe extends (AfWidget as unknown as { new (): Tile }) {
+      grows = true;
+      rows = 1;
+      get clientWidth() {
+        return 300;
+      }
+      get clientHeight() {
+        return 400;
+      }
+      get offsetHeight() {
+        const of = (name: string) => parseFloat(this.style.getPropertyValue(name)) || 1;
+        return this.rows * (30 * of("--af-fs") + 30 * of("--af-dense"));
+      }
+      get scrollHeight() {
+        return Math.max(400, this.offsetHeight);
+      }
+    }
+    customElements.define("x-grow", Probe as unknown as CustomElementConstructor);
+    const page = async (cls: string, ...rows: number[]) => {
+      const root = document.createElement("div");
+      const tiles = rows.map((n) => {
+        const cell = root.appendChild(Object.assign(document.createElement("div"), { className: cls }));
+        const el = document.createElement("x-grow") as Tile;
+        el.rows = n;
+        cell.append(el);
+        return el;
+      });
+      document.body.append(root);
+      for (const el of tiles) await el.updateComplete;
+      const out = tiles.map((el) => [el.style.getPropertyValue("--af-dense"), el.style.getPropertyValue("--af-fs")]);
+      root.remove();
+      return out;
+    };
+    expect(await page("cell boxed", 2)).toEqual([["2.6", "1.3"]]);
+    // drei Zeilen haben mehr Luft als vier, die Schrift ist auf beiden Karten dieselbe
+    const [three, four] = await page("cell boxed", 3, 4);
+    expect(Number(three[0])).toBeGreaterThan(Number(four[0]));
+    expect(three[1]).toBe(four[1]);
+    // eine volle Karte hält die Schrift aller klein, die leere bekommt trotzdem Luft
+    expect(await page("cell boxed", 2, 6)).toEqual([["2.6", ""], ["", ""]]);
+    expect(await page("cell", 2)).toEqual([["", ""]]);
+
+    // Mit der Ersatzschrift gemessen: Kommt die richtige mit gleicher Höhe, aber breiter, zählt das neue Maß
+    const before = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { configurable: true, value: Object.assign(new EventTarget(), { status: "loading" }) });
+    const cell = document.body.appendChild(Object.assign(document.createElement("div"), { className: "cell boxed" }));
+    const el = document.createElement("x-grow") as Tile;
+    el.rows = 2;
+    cell.append(el);
+    await el.updateComplete;
+    expect(el.style.getPropertyValue("--af-fs")).toBe("1.3");
+    const name = el.shadowRoot!.appendChild(document.createElement("span"));
+    Object.defineProperties(name, { clientWidth: { value: 100 }, scrollWidth: { get: () => 100 * (parseFloat(el.style.getPropertyValue("--af-fs")) || 1) } });
+    document.fonts.dispatchEvent(new Event("loadingdone"));
+    expect(el.style.getPropertyValue("--af-fs")).toBe("");
+    expect(el.style.getPropertyValue("--af-dense")).toBe("2.6");
+    cell.remove();
+    before ? Object.defineProperty(document, "fonts", before) : delete (document as { fonts?: unknown }).fonts;
+  });
+
+  it("Müllkachel behauptet ohne Werte nie, dass nichts abgeholt wird", async () => {
+    const text = async (hass: Hass, options: Record<string, unknown>) => {
+      const el = document.createElement("af-waste") as El;
+      el.hass = hass;
+      el.options = options;
+      document.body.append(el);
+      await el.updateComplete;
+      const out = el.shadowRoot!.textContent!.replace(/\s+/g, " ").trim();
+      el.remove();
+      return out;
+    };
+    expect(await text(hassOf([]), {})).toBe("Müllabfuhr");
+    expect(await text(hassOf([]), { bins: [{ entity: "sensor.bio", name: "Bio" }] })).toBe("Müllabfuhr Kein Termin bekannt");
+  });
+});
+
+describe("Termine groß", () => {
+  const show = async (summaries: string[], w: number, h: number, options: Record<string, unknown> = {}) => {
+    const day = (n: number) => {
+      const d = new Date();
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).toISOString();
+    };
+    const events = summaries.map((summary, i) => ({ start: day(i + 1), end: day(i + 1).replace(/T.*/, "T23:00:00Z"), summary }));
+    const hass = { ...hassOf([]), callWS: vi.fn(async () => ({ response: { "calendar.x": { events } } })) } as unknown as Hass;
+    const el = document.createElement("af-agenda") as El;
+    Object.defineProperties(el, { offsetWidth: { value: w }, offsetHeight: { value: h } });
+    el.hass = hass;
+    el.options = { calendars: ["calendar.x"], ...options };
+    document.body.append(el);
+    await vi.waitFor(() => expect(el.loadedAt).toBeGreaterThan(0));
+    await el.updateComplete;
+    const wide = el.renderRoot.querySelector(".wide") as HTMLElement | null;
+    const out = { wide: !!wide, g: Number(/--g:([\d.]+)/.exec(wide?.getAttribute("style") ?? "")?.[1]), leaves: el.renderRoot.querySelectorAll(".sheet .sc-leaf").length, two: !!el.renderRoot.querySelector(".two"), rows: el.renderRoot.querySelectorAll(".row").length };
+    el.remove();
+    return out;
+  };
+  it("je weniger Termine, desto größer; viele in zwei Spalten", async () => {
+    const one = await show(["Kino"], 1134, 546);
+    const three = await show(["Kino", "Sport", "Arzt"], 1134, 546);
+    const six = await show(["Kino", "Sport", "Arzt", "Post", "Oper", "Markt"], 1134, 546);
+    expect(one.g).toBe(2.8);
+    expect(three.g).toBeLessThan(one.g);
+    expect(three.g).toBeGreaterThan(1);
+    expect([one.two, three.two, six.two]).toEqual([false, false, true]);
+    expect(six.rows).toBe(6);
+  });
+  it("lange Wörter bremsen das Wachsen, damit nichts abgeschnitten wird", async () => {
+    expect((await show(["Geburtstagsfeier"], 696, 607)).g).toBeLessThan((await show(["Kino"], 696, 607)).g);
+  });
+  it("blättert von heute bis zum Termin, ohne Termine nur ein Blatt", async () => {
+    expect((await show(["Kino"], 1134, 546)).leaves).toBe(1);
+    expect(await show([], 1134, 546)).toMatchObject({ wide: true, leaves: 1, rows: 0 });
+  });
+  it("antwortet der Kalender nicht, steht nicht „Keine Termine“ da", async () => {
+    const el = document.createElement("af-agenda") as El;
+    el.hass = { ...hassOf([]), callWS: vi.fn(async () => Promise.reject(new Error("noch nicht bereit"))) } as unknown as Hass;
+    el.options = { calendars: ["calendar.x"] };
+    document.body.append(el);
+    await vi.waitFor(() => expect(el.loadedAt).toBeGreaterThan(0));
+    await el.updateComplete;
+    expect(el.renderRoot.textContent).toContain("Lädt …");
+    expect(el.renderRoot.textContent).not.toContain("Keine Termine");
+    el.remove();
+  });
+  it("klein und auf „normal“ bleibt die Liste", async () => {
+    expect((await show(["Kino"], 420, 420)).wide).toBe(false);
+    expect((await show(["Kino"], 1134, 546, { density: "normal" })).wide).toBe(false);
   });
 });

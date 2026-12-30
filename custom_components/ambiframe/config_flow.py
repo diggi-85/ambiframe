@@ -75,7 +75,7 @@ class AmbiframeOptionsFlow(OptionsFlow):
             self._pairing = await pair(self._conf, Protocol.AirPlay, self.hass.loop, session=async_get_clientsession(self.hass))
             await self._pairing.begin()
         except Exception as err:  # noqa: BLE001 – pyatv wirft viele eigene Fehler
-            _LOGGER.warning("Ambiframe: Kopplung mit %s ließ sich nicht starten: %s", self._conf.name, err)
+            _LOGGER.warning("Ambiframe: could not start pairing with %s: %s", self._conf.name, err)
             await self._async_close()
             return self.async_abort(reason="pairing_failed")
         return self._pin_form(errors)
@@ -95,7 +95,7 @@ class AmbiframeOptionsFlow(OptionsFlow):
             self._pairing.pin(user_input["pin"])
             await self._pairing.finish()
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Ambiframe: Kopplung fehlgeschlagen: %s", err)
+            _LOGGER.debug("Ambiframe: pairing failed: %s", err)
         if not self._pairing.has_paired:
             # Falscher PIN: Das Apple TV braucht eine neue Runde und zeigt einen neuen PIN
             await self._async_close()
@@ -113,7 +113,7 @@ class AmbiframeOptionsFlow(OptionsFlow):
             try:
                 await pairing.close()
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Ambiframe: Kopplung ließ sich nicht sauber schließen", exc_info=True)
+                _LOGGER.debug("Ambiframe: pairing did not close cleanly", exc_info=True)
 
     @callback
     def async_remove(self) -> None:

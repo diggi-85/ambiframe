@@ -23,9 +23,9 @@ for (const { pkg, file } of fonts) {
 const version = new Date().toISOString();
 writeFileSync(join(out, "version.json"), JSON.stringify({ version }) + "\n");
 
-// Teilpakete (Studio, gemeinsamer Code) liegen neben ambiframe.js, damit ./fonts und ./sounds relativ passen.
+// Teilpakete (Studio, Kacheln, gemeinsamer Code) liegen neben ambiframe.js, damit ./fonts und ./sounds relativ passen.
 // Der Hash im Namen sorgt dafür, dass kein Browser eine alte Fassung aus dem Zwischenspeicher nimmt.
-for (const f of readdirSync(out)) if (/^(chunk|studio|i18n-[a-z]+)-.*\.js$/.test(f)) rmSync(join(out, f));
+for (const f of readdirSync(out)) if (/^(chunk|studio|scene|i18n-[a-z]+|tiles-[a-z]+)-.*\.js$/.test(f)) rmSync(join(out, f));
 
 const options = {
   define: { __WB_VERSION__: JSON.stringify(version) },

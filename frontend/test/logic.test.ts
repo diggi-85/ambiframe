@@ -260,17 +260,72 @@ describe("Gesundheitscheck", () => {
   } as unknown as AmbiframeConfig;
   const hass = hassWith(ent("binary_sensor.klingel", "off"), ent("camera.tuer", "unavailable"), ent("sun.sun", "above_horizon"));
 
+  it("meldet ein Display ohne Gerät – aber erst, wenn der Zustand geladen ist", () => {
+    const about = (status: object) => checkHealth(config, hass, status as never, undefined).filter((i) => i.text.includes("mit keinem Gerät verbunden"));
+    expect(about({})).toEqual([]);
+    expect(about({ kueche: { online: false, last_seen: null } }).map((i) => i.level)).toEqual(["warn"]);
+    expect(about({ kueche: { online: true, last_seen: null, clients: [] } })).toEqual([]);
+  });
+
+  it("meldet, wenn es die HA-App zum Neuladen des iPads nicht mehr gibt", () => {
+    const c = { ...config, displays: [{ ...config.displays[0], watchdog: { app: "mobile_app_ipad" } }] } as AmbiframeConfig;
+    const about = (notify: object) => checkHealth(c, { ...hass, services: { notify } } as never).filter((i) => i.text.includes("HA-App zum Neuladen")).length;
+    expect([about({ mobile_app_ipad: {} }), about({ mobile_app_tablet: {} })]).toEqual([0, 1]);
+  });
+
   it("findet fehlende und nicht verfügbare Entitäten, vergessene Seiten, Displays und leere Fotos", () => {
     const issues = checkHealth(config, hass, {}, { folder: 0, icloud: null });
     const texts = issues.map((i) => `${i.level}: ${i.text}`);
     expect(texts.some((x) => x.startsWith("error") && x.includes("weather.alt"))).toBe(true);
     expect(texts.some((x) => x.startsWith("warn") && x.includes("camera.tuer"))).toBe(true);
     expect(texts.some((x) => x.includes("vergessen"))).toBe(true);
-    expect(texts.some((x) => x.includes("noch nie verbunden"))).toBe(true);
     expect(texts.some((x) => x.startsWith("error") && x.includes("keine Fotos"))).toBe(true);
     expect(issues[0].level).toBe("error");
     const w = issues.find((i) => i.text.includes("weather.alt"))!;
     expect(w.go).toEqual({ tab: "seiten", pageId: "wetter", widgetId: "w" });
+  });
+
+  it("Zustand: ein ausgeschaltetes Gerät ist eine Zeile, eine Pause bei einem laufenden kein Hinweis", () => {
+    const st = (id: string, state = "unavailable", attributes = {}) => ({ entity_id: id, state, attributes });
+    const reg = (id: string, device_id: string) => ({ entity_id: id, device_id });
+    const all = [st("sensor.druck_rest"), st("camera.druck"), st("sensor.druck_status"), st("sensor.trockner_rest"), st("sensor.trockner_tuer", "zu"), st("sensor.trockner_alt", "unavailable", { restored: true }), st("sensor.keller"), st("sensor.lose")];
+    const h = {
+      states: Object.fromEntries(all.map((s) => [s.entity_id, s])),
+      entities: Object.fromEntries(all.filter((s) => s.entity_id !== "sensor.lose").map((s) => [s.entity_id, reg(s.entity_id, /druck|trockner|keller/.exec(s.entity_id)![0])])),
+      devices: { druck: { name: "X1", name_by_user: "3D-Drucker" }, trockner: { name: "Trockner" }, keller: { name: "Kellerfühler" } },
+    } as unknown as Hass;
+    const list = (id: string, entities: string[]) => ({ id, type: "list", options: { rows: entities.map((entity) => ({ entity })) } });
+    const c = {
+      design: {},
+      photos: {},
+      displays: [],
+      events: [],
+      pages: [
+        { ...page("drucker", [list("a", ["sensor.druck_rest", "camera.druck"])]), show_if: [{ condition: "state", entity: "sensor.druck_status", state: "running" }] },
+        page("haus", [list("b", ["sensor.trockner_rest", "sensor.trockner_alt", "sensor.keller", "sensor.lose"])]),
+      ],
+    } as unknown as AmbiframeConfig;
+    const at = (level: string) => checkHealth(c, h).filter((i) => i.level === level && !i.text.includes("nirgends")).map((i) => i.text);
+    expect(at("error")).toEqual([]);
+    expect(at("warn")).toEqual(["sensor.trockner_alt ist nicht verfügbar – Seite „haus“", "„Kellerfühler“ ist aus oder nicht erreichbar – Seite „haus“", "sensor.lose ist nicht verfügbar – Seite „haus“"]);
+    expect(at("info")).toEqual(["„3D-Drucker“ ist aus oder nicht erreichbar – Seite „drucker“", "sensor.trockner_rest ist nicht verfügbar – Seite „haus“"]);
+  });
+
+  it("Zustand: Räume zum Bedienen – fehlende Geräte und Bereiche, aber keine Dienste und nichts Unerreichbares", () => {
+    const st = (id: string, state = "on") => ({ entity_id: id, state, attributes: {} });
+    const h = { states: { "light.a": st("light.a", "unavailable"), "cover.m": st("cover.m") }, areas: { k: { area_id: "k", name: "Küche" } } } as unknown as Hass;
+    const base = {
+      design: {},
+      photos: {},
+      pages: [],
+      displays: [{ id: "d", name: "D", playlist: [], touch: "control", room: "weg" }],
+      events: [{ id: "e", kind: "info", enabled: true, entity: "cover.m", answers: [{ action: "perform", perform: "cover.close_cover", entity: "cover.m" }] }],
+      rooms: [{ id: "k", name: "K", entities: ["light.a", "light.fort"], skip: ["light.auchfort"] }, { id: "alt", name: "Alt", entities: ["light.a"] }],
+    } as unknown as AmbiframeConfig;
+    const texts = (c: AmbiframeConfig) => checkHealth(c, h).filter((i) => i.level !== "info").map((i) => i.text);
+    expect(texts(base)).toEqual(expect.arrayContaining(["Raum „Küche“: light.fort gibt es nicht (mehr)", "Raum „Alt“: Den Bereich gibt es in Home Assistant nicht mehr", "Display „D“: Für seinen Raum ist nichts zum Bedienen ausgewählt"]));
+    expect(texts(base).join()).not.toMatch(/close_cover|auchfort|light\.a /);
+    expect(texts({ ...base, displays: [{ ...base.displays[0], touch: "details" }] } as AmbiframeConfig).join()).not.toContain("Raum");
   });
 
   it("meldet nichts Ernstes, wenn alles da ist", () => {
@@ -318,6 +373,71 @@ describe("Fotoquellen", () => {
     expect(placeholderOf({ bing: true })).toBe("bing");
     expect(placeholderOf({ bing: false })).toBe("none");
     expect(placeholderOf({ bing: true, placeholder: "art" })).toBe("art");
+  });
+
+  it("„nie wieder zeigen“: sofort weg, auch nach dem Neuladen, und das letzte macht Platz für Platzhalter", async () => {
+    let hidden: string[] | Error = ["a"];
+    const album = () => ["a", "b", "c"].map((id) => ({ id, url: `/${id}.jpg?sig=${Math.random()}`, credit: "" }));
+    const hass = {
+      callWS: async (msg: { type: string }) => {
+        if (msg.type === "ambiframe/photos/hidden") {
+          if (hidden instanceof Error) throw hidden;
+          return hidden;
+        }
+        return msg.type === "ambiframe/photos/icloud" ? album() : [{ url: "https://bing/th?id=1", credit: "" }, { url: "https://bing/th?id=2", credit: "" }];
+      },
+    } as unknown as Hass;
+    const provider = new PhotoProvider(() => hass, () => ({ folder: "", icloud: "x", placeholder: "bing" }) as AmbiframeConfig["photos"]);
+    const round = async (n: number) => new Set(await Promise.all(Array.from({ length: n }, () => provider.next().then((p) => p?.id))));
+    expect(await round(6)).toEqual(new Set(["b", "c"]));
+    provider.hide("b", true);
+    expect(await round(4)).toEqual(new Set(["c"]));
+    // Liste gerade nicht zu haben: Ausgeblendetes bleibt weg
+    hidden = new Error("weg");
+    provider.reload();
+    expect(await round(4)).toEqual(new Set(["c"]));
+    provider.hide("c", true);
+    expect(await round(4)).toEqual(new Set(["https://bing/th?id=1", "https://bing/th?id=2"]));
+    // doch wieder
+    provider.hide("b", false);
+    expect(await round(4)).toEqual(new Set(["b"]));
+  });
+
+  it("nach einem Fehler neuer Versuch in einer Minute statt nach Stunden – bis dahin bleiben die alten Fotos", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: () => unknown = () => ({ children: [{ media_content_id: "a.jpg", media_class: "image", title: "a.jpg" }] });
+      let asked = 0;
+      const hass = {
+        callWS: async (msg: { type: string }) => {
+          if (msg.type === "media_source/resolve_media") return { url: "/a.jpg" };
+          if (msg.type === "ambiframe/photos/hidden") return [];
+          asked++;
+          return answer();
+        },
+      } as unknown as Hass;
+      const provider = new PhotoProvider(() => hass, () => ({ folder: "media-source://x", placeholder: "none" }) as AmbiframeConfig["photos"]);
+      const later = async (minutes: number) => {
+        vi.advanceTimersByTime(minutes * 60e3 + 1);
+        const photo = await provider.next();
+        return [asked, !!photo];
+      };
+      await provider.next();
+      expect(await later(60)).toEqual([1, true]);
+      answer = () => {
+        throw new Error("HA startet noch");
+      };
+      expect(await later(5 * 60)).toEqual([2, true]);
+      expect(await later(0.5)).toEqual([2, true]);
+      expect(await later(0.5)).toEqual([3, true]);
+      provider.reload(true); // andere Quelle eingetragen: nicht die Fotos der alten zeigen
+      expect(await later(0)).toEqual([4, false]);
+      answer = () => ({ children: [{ media_content_id: "b.jpg", media_class: "image", title: "b.jpg" }] });
+      expect(await later(1)).toEqual([5, true]);
+      expect(await later(60)).toEqual([5, true]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

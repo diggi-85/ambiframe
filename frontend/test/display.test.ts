@@ -3,7 +3,7 @@ import { tickerLines } from "../src/util";
 // @vitest-environment-options {"url": "http://localhost:8123/ambiframe"}
 // Anzeige im (nachgebildeten) Browser: Laufband, Erinnerungen und Stapel, Mitteilungszentrale, Töne, Mini-Karte,
 // Dashboard-Wechsel in der HA-App
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Node ab Version 25 hat ein eigenes, ohne Datei leeres localStorage, das das der Testumgebung verdeckt
 if (typeof globalThis.localStorage === "undefined") {
@@ -63,6 +63,12 @@ const config = (display: Partial<DisplayConfig> = {}, events: EventConfig[] = []
     events,
   }) as unknown as AmbiframeConfig;
 
+/** Aussehen der Momente wie bis 1.3 */
+const classic = (cfg: AmbiframeConfig, moments: object = {}): AmbiframeConfig => {
+  (cfg.design as Record<string, unknown>).moments = { look: "classic", ...moments };
+  return cfg;
+};
+
 const info = (extra: Partial<EventConfig> = {}): EventConfig =>
   ({ id: "fertig", kind: "info", entity: "sensor.geraet", from: "run", to: "finished", title: "Fertig", enabled: true, where: "", ...extra }) as EventConfig;
 
@@ -97,11 +103,97 @@ describe("Nachrichten-Laufband", () => {
   });
 });
 
+describe("Bilderrahmen: mehrere Fotos nacheinander", () => {
+  const run = async (background: Record<string, unknown>, n: number) => {
+    const cfg = config({ playlist: [{ page: "fotos" }, { page: "start" }] as never });
+    cfg.pages.push({ ...cfg.pages[0], id: "fotos", name: "Fotos", background: { type: "photo", ...background } as never });
+    const el = await mount(cfg);
+    el.loadPhoto = async () => null;
+    const seen: string[] = [];
+    el.show = (p: { id: string }) => {
+      // wie show(): neue Seite → Zähler neu
+      if (p.id !== seen.at(-1)) el.photosLeft = p.id === "fotos" ? ((background.photo_count as number) ?? 1) - 1 : 0;
+      seen.push(p.id);
+    };
+    Object.defineProperty(el, "currentPageId", { get: () => seen.at(-1) });
+    el.idx = -1;
+    for (let i = 0; i < n; i++) el.next();
+    el.remove();
+    return seen;
+  };
+  it("photo_count: erst so viele Fotos, dann die nächste Seite; ohne Angabe eines", async () => {
+    expect(await run({ photo_count: 3 }, 5)).toEqual(["fotos", "fotos", "fotos", "start", "fotos"]);
+    expect(await run({}, 3)).toEqual(["fotos", "start", "fotos"]);
+  });
+});
+
+describe("Foto nie wieder zeigen", () => {
+  const open = async (photo: object, display: Partial<DisplayConfig> = {}) => {
+    const sent: Record<string, unknown>[] = [];
+    const hass = hassWith();
+    hass.callWS = (async (msg: Record<string, unknown>) => (sent.push(msg), [])) as never;
+    const el = await mount(config({ touch: "details", ...display }), hass);
+    const page = { ...el.config.pages[0], id: "fotos", background: { type: "photo" } };
+    el.layers = [{ key: 99, page, photo, leaving: false, trans: { type: "fade", duration: 0 }, delay: 0 }];
+    const shown: string[] = [];
+    el.show = async (p: { id: string }) => void shown.push(p.id);
+    const item = async () => {
+      el.quickMenu.close();
+      el.quickMenu.open();
+      await el.updateComplete;
+      return [...el.renderRoot.querySelectorAll(".qmenu button")].find((b) => b.textContent.includes("nie wieder")) as HTMLElement | undefined;
+    };
+    return { el, sent, shown, item, hides: () => sent.filter((m) => m.type === "ambiframe/photos/hide") };
+  };
+
+  it("ein Foto: ein Tipp, gleich das nächste, und „Rückgängig“ holt es zurück", async () => {
+    const { el, shown, item, hides } = await open({ id: "a", url: "/a.jpg", credit: "" });
+    (await item())!.click();
+    await vi.waitFor(() => expect(el.toast?.undo).toBeTruthy());
+    expect(hides()).toEqual([{ type: "ambiframe/photos/hide", photo: "a", on: true }]);
+    el.photoHidden("a", true); // kommt von Home Assistant an alle Displays
+    expect(shown).toEqual(["fotos"]);
+    el.photoHidden("anderes", true); // gerade nicht zu sehen: nichts wechselt
+    expect(shown).toEqual(["fotos"]);
+    el.toast.undo();
+    await vi.waitFor(() => expect(hides()).toHaveLength(2));
+    expect(hides()[1]).toMatchObject({ photo: "a", on: false });
+  });
+
+  it("mehrere Fotos: erst fragen, welches – auch das zweite eines Hochkant-Paars", async () => {
+    const { el, shown, item, hides } = await open({ id: "a", url: "/a.jpg", credit: "", pair: "/b.jpg", pairId: "b" });
+    (await item())!.click();
+    await el.updateComplete;
+    expect(hides()).toEqual([]);
+    const picks = [...el.renderRoot.querySelectorAll(".qphotos button")] as HTMLElement[];
+    expect(picks).toHaveLength(2);
+    picks[1].click();
+    expect(hides()).toEqual([{ type: "ambiframe/photos/hide", photo: "b", on: true }]);
+    el.photoHidden("b", true);
+    expect(shown).toEqual(["fotos"]);
+  });
+
+  it("nicht für Gäste und Kinder, nicht bei „Nur ansehen“, abschaltbar", async () => {
+    const photo = { id: "a", url: "/a.jpg", credit: "" };
+    const { el, item } = await open(photo);
+    expect(await item()).toBeTruthy();
+    el.guest = true;
+    expect(await item()).toBeUndefined();
+    el.guest = false;
+    el.kids = true;
+    expect(await item()).toBeUndefined();
+    el.kids = false;
+    el.config = { ...el.config, photos: { ...el.config.photos, hide: false } };
+    expect(await item()).toBeUndefined();
+    expect(await (await open(photo, { touch: "view" })).item()).toBeUndefined();
+  });
+});
+
 describe("Gestapelte Hinweise", () => {
   const two = [info(), info({ id: "paket", title: "Paket da", icon: "bell" })];
   it("ein neuer Hinweis verdrängt den offenen nicht – eine Karte, „+1“ und die Zeile darunter; danach beide als Erinnerung", async () => {
     vi.useFakeTimers();
-    const el = await mount(config({}, two));
+    const el = await mount(classic(config({}, two)));
     el.testEvent("fertig");
     el.testEvent("paket");
     await el.updateComplete;
@@ -121,8 +213,7 @@ describe("Gestapelte Hinweise", () => {
     vi.useRealTimers();
   });
   it("abschaltbar: dann zeigt das Display nur den neuesten", async () => {
-    const cfg = config({}, two);
-    cfg.design.moments = { stack: false };
+    const cfg = classic(config({}, two), { stack: false });
     const el = await mount(cfg);
     el.testEvent("fertig");
     el.testEvent("paket");
@@ -177,19 +268,19 @@ describe("Mitteilungszentrale", () => {
   it("merkt sich, was erschienen ist – auch über ein Neuladen hinweg", async () => {
     const ev = info();
     const el = await mount(config({}, [ev]));
-    el.remember(ev);
-    el.remember({ ...ev, id: "klingel", kind: "alarm", title: "Es klingelt" });
+    el.notices.remember(ev);
+    el.notices.remember({ ...ev, id: "klingel", kind: "alarm", title: "Es klingelt" });
     const again = await mount(config({}, [ev]));
-    expect(again.loadHistory().map((h: { title: string }) => h.title)).toEqual(["Fertig", "Es klingelt"]);
+    expect(again.notices.load().map((h: { title: string }) => h.title)).toEqual(["Fertig", "Es klingelt"]);
   });
 
   it("schreibt nichts, wenn sie abgeschaltet ist, und vergisst Altes", async () => {
     const off = await mount(config({ history: false }));
-    off.remember(info());
+    off.notices.remember(info());
     expect(localStorage.getItem("ambiframe-history-test")).toBeNull();
     localStorage.setItem("ambiframe-history-test", JSON.stringify([{ id: "alt", kind: "info", title: "Alt", at: Date.now() - 30 * 3600e3 }]));
     const el = await mount(config({ history_hours: 24 }));
-    expect(el.loadHistory()).toHaveLength(0);
+    expect(el.notices.load()).toHaveLength(0);
   });
 });
 
@@ -198,20 +289,20 @@ describe("Mitteilungszentrale aufgeräumt", () => {
     localStorage.clear();
     const el = await mount(config({}, []));
     const motion = info({ id: "bewegung", kind: "live", title: "Bewegung" });
-    el.remember({ ...motion, kind: "alarm", id: "klingel", title: "Es klingelt" });
-    for (let i = 0; i < 5; i++) el.remember(motion);
-    expect(el.loadHistory().map((h: { title: string; count?: number }) => [h.title, h.count ?? 1])).toEqual([["Es klingelt", 1], ["Bewegung", 5]]);
-    el.remember(info({ id: "bewegung2", kind: "live", title: "Bewegung", where: "Garten" }));
-    expect(el.loadHistory().filter((h: { title: string }) => h.title === "Bewegung")[0].count).toBe(6);
-    for (let i = 0; i < 150; i++) el.remember(info({ id: `x${i}`, title: `Meldung ${i}` }));
-    expect(el.loadHistory().some((h: { id: string }) => h.id === "klingel")).toBe(true);
-    el.remember(info({ id: "still", history: false }));
-    expect(el.loadHistory().some((h: { id: string }) => h.id === "still")).toBe(false);
+    el.notices.remember({ ...motion, kind: "alarm", id: "klingel", title: "Es klingelt" });
+    for (let i = 0; i < 5; i++) el.notices.remember(motion);
+    expect(el.notices.load().map((h: { title: string; count?: number }) => [h.title, h.count ?? 1])).toEqual([["Es klingelt", 1], ["Bewegung", 5]]);
+    el.notices.remember(info({ id: "bewegung2", kind: "live", title: "Bewegung", where: "Garten" }));
+    expect(el.notices.load().filter((h: { title: string }) => h.title === "Bewegung")[0].count).toBe(6);
+    for (let i = 0; i < 150; i++) el.notices.remember(info({ id: `x${i}`, title: `Meldung ${i}` }));
+    expect(el.notices.load().some((h: { id: string }) => h.id === "klingel")).toBe(true);
+    el.notices.remember(info({ id: "still", history: false }));
+    expect(el.notices.load().some((h: { id: string }) => h.id === "still")).toBe(false);
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector(".hbadge .num")?.textContent).toBe("99+");
     el.openHistory(true);
     await el.updateComplete;
-    expect(el.unread).toBe(0);
+    expect(el.notices.unread).toBe(0);
     expect(tickerLines(undefined, [{ kind: "history" }], Date.now(), "test")).toHaveLength(5);
   });
 });
@@ -225,15 +316,165 @@ describe("An der Tür antworten", () => {
     const el = await mount(config({}, [ev]), hass);
     el.openAlarm(ev);
     await el.updateComplete;
-    const btns = [...(el.renderRoot as ShadowRoot).querySelectorAll<HTMLElement>(".answers button")];
+    const btns = [...(el.renderRoot as ShadowRoot).querySelectorAll<HTMLElement>("[data-reply], [data-answer]")];
     expect(btns.map((b) => b.textContent?.trim())).toEqual(["Komme gleich", "Bitte abstellen", "Tür öffnen"]);
+    btns[1].click();
+    expect(calls).toEqual([]); // im ersten Moment galt der Tipp noch der Seite
+    el.changedAt = 0;
     btns[1].click();
     await new Promise((r) => setTimeout(r, 0));
     expect(calls[0]).toEqual(["select", "select_option", { entity_id: "select.tuer_antwort", option: "Bitte abstellen" }]);
     expect(el.alarm).toBeTruthy();
+    await el.updateComplete;
+    expect((el.renderRoot as ShadowRoot).querySelector(".toast")!.classList.contains("head")).toBe(true); // oben, nicht auf den Antworten
     btns[2].click();
     await new Promise((r) => setTimeout(r, 0));
     expect(calls[1]).toEqual(["lock", "open", { entity_id: "lock.tuer" }]);
+  });
+});
+
+describe("„Erledigt“ gilt auf allen Displays", () => {
+  const sent = (el: El) => {
+    const out: string[][] = [];
+    el.addEventListener("af-done", (e) => out.push((e as CustomEvent<string[]>).detail));
+    return out;
+  };
+  const tapEl = (el: El, sel: string) => {
+    el.changedAt = 0; // im ersten Moment gilt ein Tipp noch der Seite
+    el.shadowRoot!.querySelector<HTMLElement>(sel)!.click();
+  };
+
+  it("meldet „Erledigt“ samt Stapel und weggetippte Erinnerungen, nicht aber einen Tipp daneben oder abgeschaltet", async () => {
+    const paket = info({ id: "paket", title: "Paket" });
+    const el = await mount(classic(config({}, [info(), paket])));
+    const out = sent(el);
+    el.fire(info());
+    el.fire(paket);
+    await el.updateComplete;
+    tapEl(el, ".ov.notice"); // daneben: bleibt als Erinnerung, sonst passiert nichts
+    await el.updateComplete;
+    expect(out).toEqual([]);
+    expect(el.chips).toHaveLength(2);
+    tapEl(el, ".chip");
+    expect(out).toEqual([["fertig"]]);
+    el.fire(info());
+    el.fire(paket);
+    await el.updateComplete;
+    tapEl(el, "[data-done]");
+    expect(out.at(-1)!.sort()).toEqual(["fertig", "paket"]);
+    const off = await mount(classic(config({}, [info()]), { done_everywhere: false }));
+    const none = sent(off);
+    off.fire(info());
+    await off.updateComplete;
+    tapEl(off, "[data-done]");
+    expect([off.notice, none]).toEqual([undefined, []]);
+  });
+
+  it("räumt anderswo Erledigtes weg: offen, im Stapel, wartend, als Erinnerung – der Rest bleibt", async () => {
+    const paket = info({ id: "paket", title: "Paket" });
+    const el = await mount(classic(config({}, [info(), paket])));
+    el.fire(info());
+    el.fire(paket);
+    el.doneElsewhere(["fertig"]);
+    expect([el.notice.ev.id, el.notice.earlier]).toEqual(["paket", []]);
+    el.fire(info());
+    el.doneElsewhere(["fertig"]);
+    expect(el.notice.ev.id).toBe("paket");
+    el.doneElsewhere(["paket"]);
+    expect(el.notice).toBeUndefined();
+    el.addChip(info(), new Date());
+    el.addChip(paket, new Date());
+    el.doneElsewhere(["fertig"]);
+    expect(el.chips.map((c: { id: string }) => c.id)).toEqual(["paket"]);
+    // hinter einer Klingel wartend: kommt nach ihr nicht mehr hervor
+    const bell = info({ id: "klingel", kind: "alarm", title: "Es klingelt" });
+    el.fire(bell);
+    el.fire(info());
+    expect(el.parked).toHaveLength(1);
+    el.doneElsewhere(["fertig"]);
+    expect([el.parked.length, el.alarm.ev.id]).toEqual([0, "klingel"]);
+    el.doneElsewhere(["klingel"]);
+    expect([el.alarm, el.notice]).toEqual([undefined, undefined]);
+  });
+
+  it("die Klingel zu schließen gilt nur hier, eine Antwort überall", async () => {
+    const bell = info({ id: "klingel", kind: "alarm", title: "Es klingelt", answers: [{ name: "Öffnen", action: "perform", perform: "lock.open", entity: "lock.tuer" }] } as Partial<EventConfig>);
+    const el = await mount(classic(config({}, [bell])), hassWith(ent("lock.tuer", "locked")));
+    const out = sent(el);
+    el.fire(bell);
+    await el.updateComplete;
+    tapEl(el, "[data-answer]");
+    await vi.waitFor(() => expect(out).toEqual([["klingel"]]));
+    await el.updateComplete;
+    tapEl(el, ".aclose");
+    expect([el.alarm, out.length]).toEqual([undefined, 1]);
+    // auch als Erinnerung wegtippen oder alles entfernen lässt die offene Klingel anderswo stehen
+    el.addChip(bell, new Date());
+    await el.updateComplete;
+    tapEl(el, ".chip");
+    expect([el.chips.length, out.length]).toEqual([0, 1]);
+  });
+});
+
+describe("Hintergrund bleibt beim Seitenwechsel stehen", () => {
+  const page = (id: string, extra: object = {}) => ({ id, name: id, duration: 30, background: { type: "none" }, palette: "normal", show_if: [], widgets: [], ...extra });
+  const setup = async (...pages: object[]) => {
+    const cfg = config({ transition: { type: "fade", duration: 0.05 } });
+    (cfg as unknown as { pages: object[] }).pages = pages;
+    cfg.displays[0].playlist = [{ page: "a" }];
+    const el = await mount(cfg);
+    await vi.waitFor(() => expect(el.layers).toHaveLength(1));
+    return el;
+  };
+  const bare = (el: El) => el.layers.map((l: { page: { id: string }; bare?: boolean }) => [l.page.id, !!l.bare]);
+  const grounds = (el: El) => el.shadowRoot!.querySelectorAll("af-ground");
+
+  it("gleicher Hintergrund: beide Seiten ohne eigene Fläche, dieselbe Ebene darunter", async () => {
+    const el = await setup(page("a"), page("b"));
+    await el.updateComplete;
+    const before = grounds(el)[0];
+    expect(before).toBeTruthy();
+    el.showPage("b");
+    await vi.waitFor(() => expect(el.layers).toHaveLength(2));
+    await el.updateComplete;
+    expect(bare(el)).toEqual([["a", true], ["b", true]]);
+    expect(grounds(el)[0]).toBe(before);
+  });
+
+  it("anderer Hintergrund: kommt mit der Seite und bleibt danach stehen", async () => {
+    const el = await setup(page("a"), page("b", { palette: "night" }));
+    el.showPage("b");
+    await vi.waitFor(() => expect(el.layers).toHaveLength(2));
+    expect([bare(el), el.ground.palette]).toEqual([[["a", true], ["b", false]], "normal"]);
+    await vi.waitFor(() => expect(bare(el)).toEqual([["b", true]]));
+    expect(el.ground.palette).toBe("night");
+  });
+
+  it("Kamera bringt ihr Bild selbst mit, danach steht der Stil-Hintergrund sofort bereit", async () => {
+    const el = await setup(page("a"), page("cam", { background: { type: "camera", url: "x" } }));
+    el.showPage("cam");
+    await vi.waitFor(() => expect(bare(el)).toEqual([["cam", false]]));
+    await el.updateComplete;
+    expect(grounds(el)).toHaveLength(0); // unsichtbar liefe seine Bewegung umsonst
+    el.showPage("a");
+    await vi.waitFor(() => expect(el.layers.at(-1).page.id).toBe("a"));
+    expect(el.layers.at(-1).bare).toBe(true);
+  });
+
+  it("Studio-Vorschau: Eine Änderung am Hintergrund der Seite ist sofort zu sehen", async () => {
+    const el = await setup(page("a"));
+    const first = el.layers[0].key;
+    el.fixedPage = "a"; // zeigt die Seite neu
+    await vi.waitFor(() => expect(el.layers.map((l: { key: number }) => l.key)).not.toContain(first));
+    expect(bare(el)).toEqual([["a", true]]);
+    const change = async (background: object) => {
+      el.config = { ...el.config, pages: [page("a", { background })] };
+      await el.updateComplete;
+    };
+    await change({ type: "none", ambient: "glyphs" });
+    expect([el.ground.background.ambient, bare(el)]).toEqual(["glyphs", [["a", true]]]);
+    await change({ type: "camera", url: "x" });
+    expect(bare(el)).toEqual([["a", false]]); // die Kamera zeichnet die Seite selbst
   });
 });
 
@@ -249,11 +490,11 @@ describe("Mitteilungen gemeinsam für alle Displays", () => {
     await new Promise((r) => setTimeout(r, 0));
     push({ entries: [{ id: "klingel", kind: "alarm", title: "Es klingelt", at: Date.now() }], seen: 0 });
     await el.updateComplete;
-    expect(el.loadHistory()).toHaveLength(1);
-    expect(el.unread).toBe(1);
-    el.remember(info({ id: "waesche", title: "Wäsche" }));
+    expect(el.notices.load()).toHaveLength(1);
+    expect(el.notices.unread).toBe(1);
+    el.notices.remember(info({ id: "waesche", title: "Wäsche" }));
     expect(calls.at(-1)).toMatchObject({ type: "ambiframe/history/add", display_id: "test", entry: { id: "waesche", title: "Wäsche" } });
-    expect(el.loadHistory()).toHaveLength(1); // erst die Antwort von HA ändert die Liste
+    expect(el.notices.load()).toHaveLength(1); // erst die Antwort von HA ändert die Liste
     el.openHistory(true);
     expect(calls.at(-1)).toMatchObject({ type: "ambiframe/history/seen" });
   });
@@ -298,17 +539,17 @@ describe("Mini-Karte „Läuft gerade“", () => {
 
   it("zeigt Pausiertes nur so lange wie eingestellt", async () => {
     const el = await mount(config({}, [media({ mini_paused: 30 })]), hassWith(player("paused", 20)));
-    expect(el.nowPlaying()?.s.entity_id).toBe("media_player.test");
+    expect(el.music.nowPlaying()?.s.entity_id).toBe("media_player.test");
     el.hass = hassWith(player("paused", 40));
-    expect(el.nowPlaying()).toBeUndefined();
+    expect(el.music.nowPlaying()).toBeUndefined();
   });
 
   it("blendet je Titel nach der eingestellten Zeit aus", async () => {
     vi.useFakeTimers();
     const el = await mount(config({}, [media({ mini_duration: 10 })]), hassWith(player("playing")));
-    expect(el.nowPlaying()).toBeDefined();
+    expect(el.music.nowPlaying()).toBeDefined();
     vi.advanceTimersByTime(11e3);
-    expect(el.nowPlaying()).toBeUndefined();
+    expect(el.music.nowPlaying()).toBeUndefined();
   });
 
   it("zeigt mit „zusätzlich Vollbild“ beim Liedwechsel kurz das Cover groß, sonst nur die Mini-Ansicht", async () => {
@@ -327,9 +568,9 @@ describe("Mini-Karte „Läuft gerade“", () => {
   it("beachtet Bedingungen", async () => {
     const cond = media({ show_if: [{ condition: "state", entity: "input_boolean.musik", state: "on" }] });
     const el = await mount(config({}, [cond]), hassWith(player("playing"), ent("input_boolean.musik", "off")));
-    expect(el.nowPlaying()).toBeUndefined();
+    expect(el.music.nowPlaying()).toBeUndefined();
     el.hass = hassWith(player("playing"), ent("input_boolean.musik", "on"));
-    expect(el.nowPlaying()).toBeDefined();
+    expect(el.music.nowPlaying()).toBeDefined();
   });
 });
 
@@ -473,11 +714,15 @@ describe("E-Ink", () => {
     expect(el.transitionFor(el.config.pages[0]).duration).toBe(0);
   });
 
-  it("zeigt keine Effekte (Konfetti) und keine Tagesverlauf-Farben", async () => {
+  it("zeigt Anlässe als stilles Bild ohne Konfetti und keine Tagesverlauf-Farben", async () => {
     const el = await mount(eink());
     el.openEffect({ id: "fest", kind: "effect", effect: "confetti", title: "Hurra", enabled: true, where: "" } as EventConfig);
-    expect(el.effect).toBeUndefined();
     await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".dm.effect.calm h2")!.textContent).toBe("Hurra");
+    expect(el.shadowRoot!.querySelector(".dbits")).toBeNull();
+    el.effect = undefined;
+    el.openEffect({ id: "fest", kind: "effect", effect: "confetti", title: "", enabled: true, where: "" } as EventConfig);
+    expect(el.effect).toBeUndefined(); // ohne Text bliebe nichts zu zeigen
     expect(el.style.getPropertyValue("--af-cover-1")).toBe("");
   });
 
@@ -501,6 +746,21 @@ describe("Bildschirm aus, wenn alle weg sind", () => {
     el.hass = hassWith(person("person.a", "home"), person("person.b", "Arbeit"));
     await el.updateComplete;
     expect(fully.turnScreenOn).toHaveBeenCalledTimes(1);
+    expect(el.hasAttribute("asleep")).toBe(false);
+    delete (window as unknown as { fully?: unknown }).fully;
+  });
+
+  it("ein Hinweis macht den Bildschirm nicht an, solange alle weg sind – die Klingel schon", async () => {
+    const fully = { turnScreenOff: vi.fn(), turnScreenOn: vi.fn() };
+    (window as unknown as { fully?: unknown }).fully = fully;
+    const el = await mount(config({ screen_off: { away: ["person.a"] } }), hassWith(person("person.a", "not_home")));
+    el.fire(info());
+    await el.updateComplete;
+    expect(fully.turnScreenOn).not.toHaveBeenCalled();
+    expect(el.notice?.ev.id).toBe("fertig");
+    el.fire({ ...info({ id: "klingel" }), kind: "alarm" } as EventConfig);
+    await el.updateComplete;
+    expect(fully.turnScreenOn).toHaveBeenCalled();
     expect(el.hasAttribute("asleep")).toBe(false);
     delete (window as unknown as { fully?: unknown }).fully;
   });
@@ -569,6 +829,19 @@ describe("Zwei und drei Kameras", () => {
   const cam = (id: string, title: string) => ({ id, kind: "live", entity: `binary_sensor.${id}`, to: "on", title, camera: `camera.${id}`, enabled: true }) as EventConfig;
   const [a, b, c] = [cam("tuer", "Haustür"), cam("einfahrt", "Einfahrt"), cam("garage", "Garage")];
 
+  it("zwei Kameras im Vollbild: jede Karte trägt ihren Namen, beim Vergrößern bleiben die Kamera-Elemente dieselben", async () => {
+    const el = await mount(config());
+    el.pip = { ev: { ...a, title: "Haustür" }, also: { ...b, title: "Einfahrt" }, at: new Date(), text: "", full: false, secs: 0, seq: 1 };
+    await el.updateComplete;
+    const cams = () => [...el.shadowRoot!.querySelectorAll("af-camera-view")];
+    const small = cams();
+    expect(el.shadowRoot!.querySelectorAll(".cn").length).toBe(0);
+    el.pip = { ...el.pip, full: true };
+    await el.updateComplete;
+    expect([...el.shadowRoot!.querySelectorAll(".cn")].map((n) => n.textContent)).toEqual(["Haustür", "Einfahrt"]);
+    expect(small).toHaveLength(2);
+    expect(cams().every((c, i) => c === small[i])).toBe(true);
+  });
   it("pipCameras: zweite kommt dazu, dieselbe ändert nichts, bei einer dritten macht die älteste Platz", () => {
     expect(pipCameras({ ev: a }, b)).toEqual({ ev: a, also: b });
     expect(pipCameras({ ev: a, also: b }, b)).toEqual({ ev: a, also: b });
@@ -643,6 +916,7 @@ describe("Laufband für Zuhause", () => {
 });
 
 describe("Fernansicht", () => {
+  beforeEach(() => localStorage.setItem("ambiframe-intro", "1")); // die Einführung in die Gesten ist schon gesehen
   const setup = (more: Record<string, unknown> = {}) => {
     const c = config(more);
     const page = { id: "wx", name: "Wetter", duration: 600, background: { type: "none" }, palette: "normal", show_if: [], widgets: [{ id: "w", type: "weather", x: 0, y: 0, w: 12, h: 8, options: { entity: "weather.home" }, show_if: [] }] };
@@ -676,11 +950,39 @@ describe("Fernansicht", () => {
     expect(el.controlOpen).toBe(true);
   });
 
+  it("eine Seite mit eigenem Stil behält ihn, egal was am Display eingestellt ist", async () => {
+    const el = await start({});
+    const c = structuredClone(el.config!);
+    c.pages.forEach((p: { theme?: string }) => (p.theme = "liquid"));
+    el.config = c;
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 50));
+    const page = [...el.shadowRoot!.querySelectorAll("af-page")].at(-1)! as HTMLElement & { ctx: { theme?: string }; wctx: { theme?: string }; updateComplete: Promise<unknown> };
+    await page.updateComplete;
+    expect(page.ctx.theme).not.toBe("liquid");
+    expect(page.wctx.theme).toBe("liquid");
+    expect(page.shadowRoot!.querySelector<HTMLElement>(".root")!.getAttribute("style")).toContain("--af-bg: #0c0f2a");
+  });
   it("abgeschaltet (far_view: false) bleibt alles wie früher: ein Antippen öffnet das Dashboard", async () => {
     const el = await start({ far_view: false, control: { enabled: true, dashboard: "/lovelace/0", idle: 60 } });
     expect(await far(el)).toBe(false);
     tap(el);
     expect(el.controlOpen).toBe(true);
+  });
+
+  it("Wäsche: ein Bullauge je laufendem Gerät, die Leistung steht nie groß", async () => {
+    const c = setup();
+    const item = (name: string, id: string) => ({ name, running: `binary_sensor.${id}`, power: `sensor.${id}_watt` });
+    c.pages[0].widgets = [{ id: "w", type: "appliances", x: 0, y: 0, w: 12, h: 8, options: { items: [item("Waschmaschine", "wm"), { ...item("Trockner", "tr"), progress: "sensor.tr_teil" }, item("Spülmaschine", "sp")] }, show_if: [] }] as never;
+    const el = await mount(c);
+    const s = (id: string, state: string) => [id, { entity_id: id, state, attributes: {}, last_changed: "", last_updated: "" }];
+    el.hass = { ...el.hass, states: { ...el.hass.states, ...Object.fromEntries([s("binary_sensor.wm", "on"), s("sensor.wm_watt", "413"), s("binary_sensor.tr", "on"), s("sensor.tr_teil", "62"), s("binary_sensor.sp", "on")]) } };
+    await vi.waitFor(async () => expect(await far(el)).toBe(true));
+    const root = ((el.shadowRoot!.querySelector("af-page:not(.out)") as El).shadowRoot!.querySelector("af-far") as El).shadowRoot!;
+    const text = (q: string) => [...root.querySelectorAll(q)].map((x) => x.textContent!.trim());
+    expect([text("h2"), text(".when"), text(".facts")]).toEqual([["Waschmaschine", "Trockner", "Spülmaschine"], ["wäscht", "trocknet · 62 %", "in Betrieb"], ["413 W"]]);
+    // Wasser nur in der Waschmaschine, die Spülmaschine zeigt ihr eigenes Zeichen
+    expect([".hole", ".becken", ".glut", ".port > .ic", ".big"].map((q) => root.querySelectorAll(q).length)).toEqual([3, 1, 1, 1, 0]);
   });
 
   it("Fernseher: nur ansehen, die Fernansicht bleibt", async () => {
@@ -736,6 +1038,58 @@ describe("Nachrichten-Laufband über allen Seiten", () => {
     expect(band(await mount(withBand({ ticker: false })))).toBeNull();
     expect(band(await mount(withBand({ profile: "tv" })))).toBeNull();
     expect(band(await mount(withBand(), hassWith(), true))).toBeNull();
+  });
+
+  it("nacheinander kommen Nachrichten auch am Fernseher – nicht im Videostream, auf E-Ink oder abgeschaltet", async () => {
+    const fade = (display: Partial<DisplayConfig> = {}, extra: Record<string, unknown> = {}) => {
+      const c = withBand(display);
+      c.design = { ...c.design, ...extra, news_band: { ...c.design.news_band, flow: "fade" } } as AmbiframeConfig["design"];
+      return c;
+    };
+    const tv = await mount(fade({ profile: "tv" }));
+    expect(band(tv)).not.toBeNull();
+    expect(tv.ctx.ticker).toBe(false); // andere Bewegungen am Fernseher bleiben wie bisher
+    band(tv)!.items = [{ title: "Eins", source: "A", summary: "", link: "", image: "", published: null }];
+    await band(tv)!.updateComplete;
+    expect(band(tv)!.shadowRoot!.querySelector(".lane.fade")).not.toBeNull();
+    expect(band(await mount(fade({ profile: "tv", ticker: false })))).toBeNull();
+    expect(band(await mount(fade(), hassWith(), true))).toBeNull();
+    expect(band(await mount(fade({}, { theme: "eink" })))).toBeNull();
+  });
+
+  it("nur zu den eingestellten Zeiten – und geht zur vollen Zeit von selbst an und aus", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const at = (h: number, m: number) => vi.setSystemTime(new Date(2027, 0, 5, h, m));
+    const c = withBand();
+    c.design.news_band!.times = [{ after: "06:00", before: "09:00" }, { after: "22:00", before: "01:00" }];
+    at(8, 59);
+    const el = await mount(c);
+    expect(band(el)).not.toBeNull();
+    at(9, 0);
+    vi.advanceTimersByTime(5000);
+    await el.updateComplete;
+    expect(band(el)).toBeNull();
+    at(0, 30); // über Mitternacht
+    vi.advanceTimersByTime(5000);
+    await el.updateComplete;
+    expect(band(el)).not.toBeNull();
+    c.design.news_band!.times = [];
+    at(12, 0);
+    expect(band(await mount(c))).not.toBeNull(); // leer = immer
+  });
+
+  it("Größe: Höhe und Schrift wachsen, die Kacheln rücken nur um das Mehr zusammen; normal bleibt alles gleich", async () => {
+    const size = async (ticker_size?: string, display: Partial<DisplayConfig> = {}) => {
+      const c = withBand(display);
+      c.design = { ...c.design, ticker_look: "float", ...(ticker_size ? { ticker_size } : {}) } as AmbiframeConfig["design"];
+      const el = await mount(c);
+      await el.updateComplete;
+      return [el.style.getPropertyValue("--af-dock"), el.style.getPropertyValue("--af-tick"), el.dock.lift];
+    };
+    expect(await size()).toEqual(["52px", "1", 0]);
+    expect(await size("xlarge")).toEqual(["79px", "1.7", 27]);
+    expect(await size("xlarge", { design: { ticker_size: "normal" } } as never)).toEqual(["52px", "1", 0]);
+    expect(await size(undefined, { design: { ticker_size: "large" } } as never)).toEqual(["65px", "1.35", 13]);
   });
 });
 
@@ -982,6 +1336,22 @@ describe("Laufband für Zuhause: Tempo und Laufen", () => {
     expect(nextTickerLine([{ text: "Fenster 1" }, { text: "Fenster 2" }], new Set(["|Fenster 1"])).text).toBe("Fenster 2");
   });
 
+  it("nacheinander: ab zwei Zeilen immer nur eine, eine einzelne steht einfach da", async () => {
+    const two = [{ entity: "binary_sensor.fenster", text: "Fenster offen" }, { entity: "binary_sensor.tuer", text: "Tür offen" }];
+    const show = async (home_ticker: unknown[]) => {
+      const el = await mount(cfg({ home_ticker, home_ticker_flow: "fade" }), hassWith(ent("binary_sensor.fenster", "on"), ent("binary_sensor.tuer", "on")));
+      sized(el, 1000, 300); // passt alles nebeneinander
+      el.requestUpdate();
+      await el.updateComplete;
+      await new Promise((r) => setTimeout(r, 60));
+      return el.shadowRoot!.querySelector(".hticker .lane")!;
+    };
+    const lane = await show(two);
+    expect([lane.classList.contains("fade"), lane.querySelectorAll(".q").length]).toEqual([true, 1]);
+    const one = await show(two.slice(0, 1));
+    expect([one.classList.contains("fade"), one.textContent!.includes("Fenster offen")]).toEqual([false, true]);
+  });
+
   it("steht still, wenn alles hineinpasst – auch bei vielen Zeilen", async () => {
     const el = await mount(cfg({}), hassWith(ent("binary_sensor.fenster", "on")));
     sized(el, 1000, 300);
@@ -989,6 +1359,86 @@ describe("Laufband für Zuhause: Tempo und Laufen", () => {
     await el.updateComplete;
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector(".hticker")!.classList.contains("run")).toBe(false);
+  });
+});
+
+describe("Laufband: Warnungen stehen fest", () => {
+  const wasser = ent("binary_sensor.wasser", "on", { friendly_name: "Wasser" });
+  const fenster = ent("binary_sensor.fenster", "on", { friendly_name: "Fenster" });
+  const cfg = (items: unknown[], news?: Record<string, unknown>, display: Partial<DisplayConfig> = {}) => {
+    const c = config(display);
+    c.design = { ...c.design, home_ticker: items, ...(news ? { news_band: news } : {}) } as AmbiframeConfig["design"];
+    return c;
+  };
+  const both = [{ entity: "binary_sensor.fenster" }, { entity: "binary_sensor.wasser", pin: true }];
+  const q = (el: El, sel: string) => el.shadowRoot!.querySelector(sel) as (El & HTMLElement) | null;
+  const text = (el: Element | null) => el?.textContent!.replace(/[\s•]+/g, " ").trim();
+  const frame = () => new Promise((r) => setTimeout(r, 60));
+
+  it("steht links in Warnfarbe, der Rest läuft daneben ohne sie; nur auf Wunsch", async () => {
+    const el = await mount(cfg(both), hassWith(wasser, fenster));
+    await frame();
+    expect(text(q(el, ".pin .lane .q"))).toBe("Wasser");
+    expect(q(el, ".pin .lane span")!.classList.contains("bad")).toBe(true);
+    expect(text(q(el, ".hticker"))).not.toContain("Wasser");
+    expect(el.style.getPropertyValue("--af-dock")).toBe("38px"); // weiter ein Band
+    const off = await mount(cfg([both[0], { entity: "binary_sensor.wasser" }]), hassWith(wasser, fenster));
+    expect([q(off, ".pin"), text(q(off, ".hticker"))!.includes("Wasser")]).toEqual([null, true]);
+  });
+
+  it("ist sonst nichts zu zeigen, bleibt sie eine ganz normale Zeile; ebenso, wo nichts wechseln kann", async () => {
+    const alone = await mount(cfg(both), hassWith(wasser));
+    expect([q(alone, ".pin"), text(q(alone, ".hticker"))!.includes("Wasser")]).toEqual([null, true]);
+    const stream = await mount(cfg(both), hassWith(wasser, fenster), true);
+    expect([q(stream, ".pin"), text(q(stream, ".hticker"))!.indexOf("Wasser")]).toEqual([null, 0]);
+  });
+
+  it("gemischt: steht neben den Nachrichten, die beim Kommen und Gehen nicht neu anfangen", async () => {
+    const c = cfg(both, { enabled: true, mix: true });
+    const el = await mount(c, hassWith(fenster));
+    const news = q(el, ".newsband")!;
+    expect(q(el, ".pin")).toBeNull();
+    el.hass = hassWith(wasser, fenster);
+    await el.updateComplete;
+    expect(text(q(el, ".pin .ghost"))).toBe("Wasser");
+    expect(q(el, ".newsband")).toBe(news);
+    expect(news.lead.map((l: { base: string }) => l.base)).toEqual(["Fenster"]);
+  });
+
+  it("mehrere wechseln sich im festen Feld ab, eine neue erscheint sofort", async () => {
+    const rauch = ent("binary_sensor.rauch", "on", { friendly_name: "Rauch" });
+    const c = cfg([...both, { entity: "binary_sensor.rauch", pin: true }]);
+    const el = await mount(c, hassWith(wasser, fenster));
+    await frame();
+    const lane = q(el, ".pin .lane");
+    el.hass = hassWith(rauch, fenster);
+    await el.updateComplete;
+    await frame();
+    expect(q(el, ".pin .lane")).not.toBe(lane);
+    expect(text(q(el, ".pin .lane .q"))).toBe("Rauch");
+    el.hass = hassWith(wasser, rauch, fenster);
+    await el.updateComplete;
+    expect(text(q(el, ".pin .ghost"))).toBe("Wasser Rauch");
+  });
+
+  it("Nachrichten auf dem Display aus: das Band für Zuhause blendet und läuft trotzdem", async () => {
+    const c = cfg([both[0], { entity: "binary_sensor.wasser" }], { enabled: true }, { ticker: false });
+    const run = async () => {
+      const el = await mount(c, hassWith(wasser, fenster));
+      const b = q(el, ".hticker")!;
+      Object.defineProperty(b, "clientWidth", { configurable: true, get: () => 100 });
+      Object.defineProperty(b.querySelector(".measure")!, "scrollWidth", { configurable: true, get: () => 900 });
+      el.requestUpdate();
+      await el.updateComplete;
+      await el.updateComplete;
+      return [q(el, ".newsband"), b.classList.contains("run"), !!b.querySelector(".lane.fade")];
+    };
+    expect(await run()).toEqual([null, true, false]);
+    c.displays[0].profile = "tv"; // am Fernseher statt abgeschnittener Zeilen
+    expect(await run()).toEqual([null, true, true]);
+    delete c.displays[0].profile;
+    (c.design as Record<string, unknown>).home_ticker_flow = "fade";
+    expect(await run()).toEqual([null, true, true]);
   });
 });
 
@@ -1038,6 +1488,23 @@ describe("Video-Seite: weiter erst nach dem Video", () => {
     await el.updateComplete;
     expect(el.currentPageId).toBe("video");
     ended(el);
+    await el.updateComplete;
+    expect(el.currentPageId).toBe("zwei");
+  });
+
+  it("eine lange Sendung hält die Seite, solange sie läuft – bleibt sie hängen, geht es nach einer halben Minute weiter", async () => {
+    vi.useFakeTimers();
+    const el = await mount(cfg(true));
+    el.showPage("video");
+    await el.updateComplete;
+    const alive = () => el.shadowRoot!.querySelector("af-page")!.shadowRoot!.querySelector("af-newsvideo")!.dispatchEvent(new CustomEvent("af-video-alive", { bubbles: true, composed: true }));
+    for (let i = 0; i < 60; i++) {
+      vi.advanceTimersByTime(10e3);
+      alive();
+    }
+    await el.updateComplete;
+    expect(el.currentPageId).toBe("video"); // 10 Minuten
+    vi.advanceTimersByTime(31e3);
     await el.updateComplete;
     expect(el.currentPageId).toBe("zwei");
   });
@@ -1100,7 +1567,6 @@ describe("Fotos tönen", () => {
     document.body.appendChild(el);
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector(".tint")).toBeNull();
-    expect(el.shadowRoot!.querySelector(".photo")!.classList.contains("orig")).toBe(true);
     expect(el.shadowRoot!.querySelectorAll(".pfx.bokeh i").length).toBe(12);
     el.ctx = { ...el.ctx, still: true };
     await el.updateComplete;
@@ -1237,7 +1703,7 @@ describe("Klingelbild", () => {
     await el.updateComplete;
     expect(cams()[0].poster).toBe("/klingel.jpg");
     const first = cams()[0];
-    (el.shadowRoot!.querySelector(".ahd") as HTMLElement).click();
+    (el.shadowRoot!.querySelector("[data-ahd]") as HTMLElement).click();
     await el.updateComplete;
     expect(cams().map((c) => c.entity)).toEqual(["camera.sd", "camera.hd"]);
     expect(cams()[0]).toBe(first); // das schnelle Bild läuft weiter
@@ -1357,13 +1823,88 @@ describe("Passt nicht zusammen, Gäste-Modus, Tasten", () => {
     expect(el.currentPageId).toBe("a");
   });
 
-  it("Schnellmenü listet die Seiten zum Hinspringen – im Gäste-Modus ohne private", async () => {
+  describe.each(["setGuest", "setKids"])("private Seite nach %s", (mode) => {
+    it("öffnet sich weder per Kachel, Taste, HA-Befehl noch beim Aufwachen, nachts oder als Ruheseite", async () => {
+      const cfg = pages(config({ presence: { entities: ["binary_sensor.raum"], idle: "page", idle_page: "kamera", wake_page: "kamera" }, night: { page: "kamera" } } as never));
+      const el = await mount(cfg, hassWith(ent("binary_sensor.raum", "on")));
+      el.showPage("a");
+      el[mode](true);
+      const refused = async (way: () => unknown) => {
+        el.toast = undefined;
+        await way();
+        expect(el.currentPageId).toBe("a");
+      };
+      await refused(() => el.onAction(new CustomEvent("af-action", { detail: { action: { action: "page", page: "kamera" } } })));
+      expect(el.toast.text).toBe("Diese Seite ist gerade ausgeblendet");
+      await refused(() => el.control({ id: "t", kind: "control", action: "page", page: "kamera" }));
+      expect(el.toast.text).toBe("Diese Seite ist gerade ausgeblendet");
+      await refused(() => el.showPage("kamera"));
+      const seen: string[] = [];
+      const show = el.show.bind(el);
+      el.show = (p: { id: string }, ...rest: unknown[]) => (seen.push(p.id), show(p, ...rest));
+      el.resting = true;
+      el.next(); // Ruheseite
+      el.screen.updatePresence(); // jemand kommt: Aufwach-Seite
+      el.night = true;
+      el.next(); // Nachtseite
+      expect(seen.length).toBeGreaterThan(2);
+      expect(seen).not.toContain("kamera");
+    });
+
+    it("verschwindet, wenn sie gerade durch einen Moment zu sehen ist, und kommt nach der Pause nicht wieder", async () => {
+      const el = await mount(pages(config()));
+      const moment = { id: "m", kind: "page", page: "kamera", entity: "binary_sensor.b", to: "on", title: "", enabled: true, where: "" } as EventConfig;
+      el.fire(moment);
+      expect(el.currentPageId).toBe("kamera");
+      el[mode](true);
+      expect(el.currentPageId).not.toBe("kamera");
+      el[mode](false);
+      el.showPage("kamera");
+      el.setPaused(true);
+      el.fire({ ...moment, id: "m2", page: "a" });
+      expect(el.currentPageId).toBe("a");
+      el.guest = mode === "setGuest"; // Modus an, während der Moment die angehaltene Seite verdeckt
+      el.kids = mode === "setKids";
+      el.closeTakeover();
+      expect(el.currentPageId).not.toBe("kamera");
+    });
+  });
+
+  it("im Kinder-Modus lassen sich nur Seiten „Für Kinder“ antippen; Gäste dürfen weiter schalten", async () => {
+    const cfg = pages(config());
+    const inert = async (el: El) => (await el.updateComplete, el.shadowRoot!.querySelector("af-page:last-of-type")!.hasAttribute("inert"));
+    const el = await mount(cfg);
+    el.showPage("a");
+    expect(await inert(el)).toBe(false);
+    el.setGuest(true);
+    expect(await inert(el)).toBe(false);
+    el.setGuest(false);
+    el.setKids(true); // noch keine Seite „Für Kinder“: die Anzeige läuft weiter, geschaltet wird nichts
+    expect(await inert(el)).toBe(true);
+    el.setKids(false);
+    (cfg.pages[2] as { kids?: boolean }).kids = true;
+    el.setKids(true);
+    expect(el.currentPageId).toBe("c");
+    expect(await inert(el)).toBe(false);
+  });
+
+  it("nach der Pause gilt die Dauer aus der Wiedergabeliste, nicht die der Seite", async () => {
+    const cfg = pages(config());
+    cfg.displays[0].playlist[0].duration = 120;
+    const el = await mount(cfg);
+    el.showPage("a");
+    el.setPaused(true);
+    el.setPaused(false);
+    expect(Math.round((el.nextAt - Date.now()) / 1000)).toBe(120);
+  });
+
+  it("Seitenauswahl: wenige Seiten stehen gleich da – im Gäste-Modus ohne private", async () => {
     const el = await mount(pages(config()));
-    el.menu = true;
-    el.menuPages = true;
+    el.quickMenu.open();
     await el.updateComplete;
     const names = () => [...el.shadowRoot!.querySelectorAll(".qpages button")].map((b) => b.textContent?.trim());
     expect(names()).toEqual(["a", "kamera", "c"]);
+    expect(el.shadowRoot!.querySelector(".qtopics")).toBeNull();
     el.setGuest(true);
     await el.updateComplete;
     expect(names()).toEqual(["a", "c"]);
@@ -1371,6 +1912,38 @@ describe("Passt nicht zusammen, Gäste-Modus, Tasten", () => {
     await el.updateComplete;
     expect(el.currentPageId).toBe("c");
     expect(el.shadowRoot!.querySelector(".qmenu")).toBeNull();
+  });
+
+  it("Seitenauswahl: viele Seiten nach Themen, eine einzelne öffnet sofort, „Mehr“ zeigt die übrigen Befehle", async () => {
+    const cfg = pages(config());
+    const many = [..."123456789"].map((n) => ({ ...cfg.pages[0], id: `w${n}`, name: `Wetter ${n}`, topic: "weather" }));
+    cfg.pages = [...many, { ...cfg.pages[0], id: "lied", name: "Lied", topic: "music" }] as never;
+    cfg.displays[0].playlist = cfg.pages.map((p) => ({ page: p.id }));
+    const el = await mount(cfg);
+    const all = (css: string) => [...el.shadowRoot!.querySelectorAll<HTMLElement>(css)];
+    const press = async (css: string, text: string) => {
+      all(css).find((b) => b.textContent!.includes(text))!.click();
+      await el.updateComplete;
+    };
+    el.quickMenu.open();
+    await el.updateComplete;
+    expect(all(".qtopics button").map((b) => b.textContent!.trim())).toEqual(["Wetter", "Musik"]);
+    expect(all(".qpages")).toEqual([]);
+    await press(".qtopics button", "Wetter");
+    expect(all(".qpages button").length).toBe(9);
+    await press(".qpages button", "Wetter 4");
+    expect([el.currentPageId, el.menu]).toEqual(["w4", false]);
+    el.quickMenu.open();
+    await el.updateComplete;
+    await press(".qtopics button", "Musik");
+    expect([el.currentPageId, el.menu]).toEqual(["lied", false]);
+    el.quickMenu.open();
+    await el.updateComplete;
+    // zuletzt gewählt, ohne die gezeigte Seite
+    expect(all(".qnow b").map((b) => b.textContent)).toEqual(["Wetter 4"]);
+    await press(".qfoot button", "Mehr");
+    expect(all(".qgrid button").map((b) => b.textContent!.trim())).toEqual(expect.arrayContaining(["Nächste Seite", "Warum diese Seite?", "Neu laden"]));
+    expect(all(".qgrid button").some((b) => b.textContent!.includes("Anhalten"))).toBe(false);
   });
 
   it("Taste blättert, springt zu einer Seite und wird nicht als Mitteilung gemerkt", async () => {
@@ -1388,7 +1961,7 @@ describe("Passt nicht zusammen, Gäste-Modus, Tasten", () => {
 });
 
 describe("Fernseher: keine Knöpfe, die niemand antippen kann", () => {
-  const pill = (el: El) => el.shadowRoot!.querySelector(".notice .pill");
+  const pill = (el: El) => el.shadowRoot!.querySelector(".notice [data-done]");
   it("zeigt „Erledigt“ auf dem Tablet, nicht im Videostream und nicht beim Ort „Fernseher“", async () => {
     for (const [display, stream, shown] of [[{}, false, true], [{}, true, false], [{ profile: "tv" }, false, false]] as const) {
       const el = await mount(config(display as Partial<DisplayConfig>), hassWith(), stream);
@@ -1413,7 +1986,7 @@ describe("Antippen von Klingel und Hinweis", () => {
     await el.updateComplete;
     tap(el);
     expect(el.alarm).toBeTruthy();
-    tap(el, ".aclose");
+    tap(el, "[data-aclose]");
     expect(el.alarm).toBeUndefined();
     el.testEvent(bell);
     el.alarm.at = new Date(Date.now() - 4000);
@@ -1427,7 +2000,7 @@ describe("Antippen von Klingel und Hinweis", () => {
     el.openHistory(true);
     el.testEvent(info());
     el.testEvent(bell);
-    expect(el.historyOpen).toBe(false);
+    expect(el.notices.open).toBe(false);
     expect(el.notice).toBeUndefined();
     el.closeAlarm();
     expect(el.notice.ev.id).toBe(info().id);
@@ -1438,7 +2011,7 @@ describe("Antippen von Klingel und Hinweis", () => {
     const el = await mount(config());
     el.testEvent(info());
     await el.updateComplete;
-    tap(el, ".notice .pill");
+    tap(el, ".notice [data-done]");
     expect([el.notice, el.chips.length]).toEqual([undefined, 0]);
     el.testEvent(info());
     tap(el);
@@ -1462,8 +2035,8 @@ describe("Hinweis als Schlagzeile", () => {
     }
   });
 
-  it("ohne Einstellung bleibt es die Karte", async () => {
-    const el = await mount(config());
+  it("„klassisch“ bleibt es die Karte", async () => {
+    const el = await mount(classic(config()));
     el.notice = { ev: info(), at: new Date(), secs: 60, seq: 1 };
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector(".ov.notice .box")).not.toBeNull();
@@ -1507,7 +2080,7 @@ describe("Als Karte: Dashboard bearbeiten", () => {
 describe("Momente: sanftes Erscheinen", () => {
   const notice = async (moments?: object, extra: Partial<EventConfig> = {}) => {
     const cfg = config();
-    if (moments) (cfg.design as Record<string, unknown>).moments = moments;
+    classic(cfg, moments);
     const el = await mount(cfg);
     el.notice = { ev: info(extra), at: new Date(), secs: 60, seq: 1 };
     await el.updateComplete;
@@ -1746,8 +2319,8 @@ describe("Haus: Nachricht, Ruhen, Raumlicht, ohne Verbindung", () => {
 
   it("ohne jemanden ruht es (abgedunkelt), wer kommt, weckt es", async () => {
     const leer = hassWith(ent("binary_sensor.raum", "off", {}, 3600));
-    const el = await mount(config({ presence: { entities: ["binary_sensor.raum"], idle_after: 1, dim: 30 } }), leer);
-    el.lastPresent = Date.now() - 120e3;
+    const el = await mount(config({ presence: { entities: ["binary_sensor.raum"], idle_after: 1, idle: "dim", dim: 30 } }), leer);
+    el.screen.lastPresent = Date.now() - 120e3;
     el.requestUpdate();
     await el.updateComplete;
     await el.updateComplete;
@@ -1762,6 +2335,45 @@ describe("Haus: Nachricht, Ruhen, Raumlicht, ohne Verbindung", () => {
     expect(el.shadowRoot!.querySelector<HTMLElement>(".dimmer")!.style.opacity).toBe("0");
   });
 
+  it("Antippen weckt es auch ohne Melder – nur auf Wunsch; war es schwarz, löst der erste Tipp sonst nichts aus", async () => {
+    const leer = hassWith(ent("binary_sensor.raum", "off", {}, 3600));
+    for (const [idle, wake_touch] of [["dim", true], ["off", true], ["dim", undefined]] as const) {
+      const el = await mount(config({ presence: { entities: ["binary_sensor.raum"], idle_after: 1, idle, wake_touch } }), leer);
+      el.screen.lastPresent = Date.now() - 120e3;
+      el.requestUpdate();
+      await el.updateComplete;
+      await el.updateComplete;
+      expect(el.resting).toBe(true);
+      const stage = el.shadowRoot!.querySelector(".stage")!;
+      const clicked = vi.fn();
+      el.changedAt = 0;
+      stage.addEventListener("click", clicked);
+      stage.dispatchEvent(new Event("pointerdown", { bubbles: true, composed: true }));
+      stage.dispatchEvent(new Event("click", { bubbles: true, composed: true }));
+      expect(clicked).toHaveBeenCalledTimes(idle === "off" ? 0 : 1);
+      await el.updateComplete;
+      await el.updateComplete;
+      expect(el.resting).toBe(!wake_touch);
+      if (!wake_touch) {
+        el.remove();
+        continue;
+      }
+      expect(el.hasAttribute("asleep")).toBe(false);
+      expect(el.shadowRoot!.querySelector<HTMLElement>(".dimmer")!.style.opacity).toBe("0");
+      el.remove();
+    }
+  });
+
+  it("ab Werk bleibt es hell, auch wenn niemand da ist", async () => {
+    const el = await mount(config({ presence: { entities: ["binary_sensor.raum"], idle_after: 1, dim: 30 } }), hassWith(ent("binary_sensor.raum", "off", {}, 3600)));
+    el.screen.lastPresent = Date.now() - 120e3;
+    el.requestUpdate();
+    await el.updateComplete;
+    await el.updateComplete;
+    expect(el.resting).toBe(true); // für die Aufwach-Seite
+    expect(el.shadowRoot!.querySelector<HTMLElement>(".dimmer")!.style.opacity).toBe("0");
+  });
+
   it("Raumlicht: dunkler Raum → dunkelste Stufe", async () => {
     const el = await mount(config({ brightness: { entity: "sensor.lux", min: 30 } }), hassWith(ent("sensor.lux", "1")));
     await el.updateComplete;
@@ -1771,25 +2383,25 @@ describe("Haus: Nachricht, Ruhen, Raumlicht, ohne Verbindung", () => {
   it("ohne Verbindung: letzte Werte bleiben, nach der Wartezeit ein ruhiger Hinweis", async () => {
     vi.useFakeTimers();
     try {
-      const listeners: Record<string, () => void> = {};
+      const listeners: Record<string, (() => void)[]> = { disconnected: [], ready: [] };
       const h = hassWith(ent("sensor.t", "21"));
       (h as unknown as { connection: object }).connection = {
         subscribeMessage: async () => () => undefined,
-        addEventListener: (e: string, cb: () => void) => (listeners[e] = cb),
+        addEventListener: (e: string, cb: () => void) => void listeners[e].push(cb),
         removeEventListener: () => undefined,
       };
       const el = await mount(config({ offline: { after: 5 } }), h);
-      listeners.disconnected();
+      listeners.disconnected.forEach((cb) => cb());
       el.hass = { ...h, states: { "sensor.t": ent("sensor.t", "unavailable") } } as Hass;
       await el.updateComplete;
-      expect(el.viewHass.states["sensor.t"].state).toBe("21");
+      expect(el.link.hass.states["sensor.t"].state).toBe("21");
       expect(el.shadowRoot!.querySelector(".stage.offline")).toBeNull();
       vi.advanceTimersByTime(6000);
-      el.checkOffline();
+      el.link.check();
       await el.updateComplete;
       expect(el.shadowRoot!.querySelector(".stage.offline")).not.toBeNull();
       expect(el.shadowRoot!.querySelector(".offline-note")?.textContent).toContain("Keine Verbindung");
-      listeners.ready();
+      listeners.ready.forEach((cb) => cb());
       await el.updateComplete;
       expect(el.shadowRoot!.querySelector(".stage.offline")).toBeNull();
     } finally {
@@ -1837,12 +2449,30 @@ describe("Warum diese Seite?", () => {
     expect(el2.explain()).toContain("„Rückblick“ wird übersprungen: heute schon 1× gezeigt");
   });
 
+  it("nennt „Jede n-te Runde“, solange die Seite aussetzt", async () => {
+    const cfg = config();
+    cfg.pages = [pg("a", "Uhr"), pg("s", "Selten")] as never;
+    cfg.displays[0].playlist = [{ page: "a" }, { page: "s", every: 3 }];
+    const el = await mount(cfg);
+    const why = "„Selten“ wird übersprungen: nur jede 3. Runde";
+    const seen: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const skipped = el.explain().includes(why);
+      el.next();
+      seen.push(`${el.currentPageId}${skipped ? "-" : "+"}`);
+    }
+    // vor jedem Erscheinen fehlt der Hinweis, vor jedem Aussetzen steht er da
+    expect(seen.filter((x) => x.startsWith("s"))).toEqual(seen.filter((x) => x.startsWith("s")).map(() => "s+"));
+    expect(seen).toContain("s+");
+    expect(seen).toContain("a-");
+  });
+
   it("nennt den Moment samt Auslöser und warum es abgedunkelt ist", async () => {
-    const cfg = config({ presence: { entities: ["binary_sensor.raum"], idle_after: 1, dim: 40 } }, [
+    const cfg = config({ presence: { entities: ["binary_sensor.raum"], idle_after: 1, idle: "dim", dim: 40 } }, [
       { id: "tuer", kind: "page", page: "start", entity: "binary_sensor.tuer", to: "on", title: "Tür", enabled: true, where: "" } as EventConfig,
     ]);
     const el = await mount(cfg, hassWith(ent("binary_sensor.raum", "off", {}, 3600), ent("binary_sensor.tuer", "off", { friendly_name: "Haustür" })));
-    el.lastPresent = Date.now() - 5 * 60e3;
+    el.screen.lastPresent = Date.now() - 5 * 60e3;
     el.requestUpdate();
     await el.updateComplete;
     await el.updateComplete;
@@ -1858,8 +2488,13 @@ describe("Später erinnern", () => {
     const el = await mount(config({}, [info()]));
     el.testEvent("fertig");
     await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".notice [data-later]")).toBeNull(); // erst aufklappen
+    el.changedAt = 0;
+    el.shadowRoot!.querySelector<HTMLElement>(".notice [data-more]")!.click();
+    await el.updateComplete;
     const btn = el.shadowRoot!.querySelector<HTMLElement>('.notice [data-later="10"]')!;
     expect(btn.textContent).toBe("In 10 min");
+    el.changedAt = 0;
     btn.click();
     await el.updateComplete;
     expect(el.notice).toBeUndefined();
@@ -1880,6 +2515,9 @@ describe("Später erinnern", () => {
     const el = await mount(config());
     el.showMessage({ id: "notify-1", title: "Küche", message: "Müll rausbringen" });
     await el.updateComplete;
+    el.changedAt = 0;
+    el.shadowRoot!.querySelector<HTMLElement>(".notice [data-more]")!.click();
+    await el.updateComplete;
     el.shadowRoot!.querySelector<HTMLElement>('.notice [data-later="60"]')!.click();
     el.checkLater(Date.now() + 61 * 60e3);
     expect(el.notice?.ev.message).toBe("Müll rausbringen");
@@ -1890,7 +2528,7 @@ describe("Später erinnern", () => {
     const off = await mount(config({}, [info({ later: false })]));
     off.testEvent("fertig");
     await off.updateComplete;
-    expect(off.shadowRoot!.querySelector(".notice [data-later]")).toBeNull();
+    expect(off.shadowRoot!.querySelector(".notice [data-more]")).toBeNull();
   });
 });
 
@@ -1917,10 +2555,125 @@ it("langsames erstes Foto: Seite sofort, Foto blendet nach, der Takt der Liste b
   el.remove();
 });
 
-// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
-afterAll(async () => {
-  document.body.replaceChildren();
-  const display = customElements.get("af-display");
-  if (display) display.prototype.requestUpdate = () => undefined;
-  await new Promise((r) => setTimeout(r, 50));
+describe("Momente im neuen Auftritt", () => {
+  const shown = (el: El, sel: string) => el.shadowRoot!.querySelector<HTMLElement>(sel);
+  const alarm = (extra: Partial<EventConfig> = {}) => info({ id: "sturm", kind: "alarm", title: "Sturmwarnung", ...extra } as Partial<EventConfig>);
+  const garage = info({ id: "garage", title: "Die Garage ist noch offen", answers: [{ action: "perform", perform: "cover.close_cover", entity: "cover.tor", name: "Schließen" }] } as Partial<EventConfig>);
+  const tor = (state: string) => hassWith(ent("cover.tor", state, { device_class: "garage" }));
+  afterEach(() => vi.useRealTimers());
+
+  it("groß mit Zeichnung, nach 12 Sekunden kleine Erinnerung", async () => {
+    vi.useFakeTimers();
+    const el = await mount(config());
+    el.testEvent(info({ title: "Waschmaschine fertig" }));
+    await el.updateComplete;
+    expect(shown(el, ".dm.notice .mart")!.dataset.m).toBe("washer");
+    vi.advanceTimersByTime(11e3);
+    expect(el.notice).toBeTruthy();
+    vi.advanceTimersByTime(1500);
+    expect([el.notice, el.chips.length]).toEqual([undefined, 1]);
+  });
+
+  it("eine gespeicherte Dauer gilt weiter", async () => {
+    const el = await mount(config());
+    el.testEvent(info({ duration: 45 }));
+    expect(el.notice.secs).toBe(45);
+  });
+
+  it("mehrere stehen darunter, das neueste vorn; danach bleiben beide als Erinnerung", async () => {
+    vi.useFakeTimers();
+    const el = await mount(config());
+    el.testEvent(info());
+    el.testEvent(info({ id: "paket", title: "Paket da" }));
+    await el.updateComplete;
+    expect(shown(el, ".notice h2")!.textContent).toBe("Paket da");
+    expect([...el.shadowRoot!.querySelectorAll(".dmore li span")].map((x) => x.textContent)).toEqual(["Fertig"]);
+    vi.advanceTimersByTime(13e3);
+    expect(el.chips.map((c: { id: string }) => c.id).sort()).toEqual(["fertig", "paket"]);
+  });
+
+  it("leise: Karte am Rand, ein Tipp daneben lässt sie stehen", async () => {
+    const el = await mount(config());
+    el.testEvent(info({ info_layout: "edge" }));
+    await el.updateComplete;
+    expect(shown(el, ".medge")).not.toBeNull();
+    expect(shown(el, ".dm")).toBeNull();
+    el.onTap({ composedPath: () => [], stopPropagation: () => undefined } as unknown as Event);
+    expect(el.notice).toBeTruthy();
+  });
+
+  it("dringend: bleibt 10 Minuten, danach als Erinnerung; „Verstanden“ räumt es weg", async () => {
+    vi.useFakeTimers();
+    const el = await mount(config());
+    el.testEvent(alarm());
+    await el.updateComplete;
+    expect(shown(el, ".dm.loud [data-aclose]")!.textContent).toBe("Verstanden");
+    vi.advanceTimersByTime(595e3);
+    expect(el.alarm).toBeTruthy();
+    vi.advanceTimersByTime(6e3);
+    expect([el.alarm, el.chips.length]).toEqual([undefined, 1]);
+  });
+
+  it("nachts leuchtet Dringendes nicht über die ganze Fläche", async () => {
+    const el = await mount(config({ night: { entity: "binary_sensor.nacht" } } as Partial<DisplayConfig>), hassWith(ent("binary_sensor.nacht", "on")));
+    expect(el.night).toBe(true);
+    el.testEvent(alarm({ at_night: true }));
+    await el.updateComplete;
+    expect(shown(el, ".dm.warned")).not.toBeNull();
+    expect(shown(el, ".dm.loud")).toBeNull();
+  });
+
+  it("Klingel über einer Warnung: danach steht die Warnung wieder da", async () => {
+    const el = await mount(config());
+    el.testEvent(alarm());
+    el.testEvent(alarm({ id: "klingel", title: "Es klingelt" }));
+    expect(el.alarm.ev.id).toBe("klingel");
+    expect(el.moments.lookFor(el.alarm.ev)).toBe("stage");
+    el.closeAlarm();
+    expect(el.alarm.ev.id).toBe("sturm");
+  });
+
+  it("dringender Hinweis bleibt vorn, Neues reiht sich ein", async () => {
+    const el = await mount(config());
+    el.testEvent(info({ info_layout: "urgent" }));
+    el.testEvent(info({ id: "paket", title: "Paket da" }));
+    expect(el.notice.ev.id).toBe("fertig");
+    expect(el.notice.earlier.map((x: { ev: EventConfig }) => x.ev.id)).toEqual(["paket"]);
+  });
+
+  it("Garage: nach dem Knopf warten, erst das wirklich geschlossene Tor beendet den Moment", async () => {
+    vi.useFakeTimers();
+    const el = await mount(config({}, [garage]), tor("open"));
+    el.testEvent("garage");
+    await el.updateComplete;
+    el.changedAt = 0;
+    el.onAction = async () => true;
+    shown(el, "[data-do]")!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    await el.updateComplete;
+    expect(shown(el, ".notice .dnote")!.textContent).toBe("Einen Moment …");
+    el.hass = tor("closing");
+    await vi.advanceTimersByTimeAsync(20e3);
+    expect(el.notice.failed).toBeFalsy();
+    el.hass = tor("closed");
+    await el.updateComplete;
+    await el.updateComplete;
+    expect(shown(el, ".notice h2")!.textContent).toBe("Die Garage ist zu");
+    await vi.advanceTimersByTimeAsync(4100);
+    expect([el.notice, el.chips.length]).toEqual([undefined, 0]);
+  });
+
+  it("Gerät rührt sich nicht: ehrlicher Satz, der Knopf kommt zurück", async () => {
+    vi.useFakeTimers();
+    const el = await mount(config({}, [garage]), tor("open"));
+    el.testEvent("garage");
+    await el.updateComplete;
+    el.changedAt = 0;
+    el.onAction = async () => true;
+    shown(el, "[data-do]")!.click();
+    await vi.advanceTimersByTimeAsync(12.1e3);
+    await el.updateComplete;
+    expect(shown(el, ".notice")!.textContent).toContain("Es tut sich nichts");
+    expect(shown(el, "[data-do]")).not.toBeNull();
+  });
 });

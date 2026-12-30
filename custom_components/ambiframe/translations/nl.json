@@ -99,7 +99,7 @@
         },
         "layout": {
           "name": "Weergave",
-          "description": "Kaart of grote kop."
+          "description": "Rustig aan de rand, groot met tekening, dringend, kop of kaart."
         },
         "target": {
           "name": "Waar?",
@@ -140,6 +140,9 @@
       },
       "summary": {
         "name": "Samenvatting"
+      },
+      "unusual": {
+        "name": "Opvallend"
       }
     },
     "switch": {
@@ -215,8 +218,11 @@
   "selector": {
     "notify_layout": {
       "options": {
-        "card": "Kaart",
-        "headline": "Kop"
+        "edge": "Rustig, aan de rand",
+        "stage": "Groot met tekening",
+        "urgent": "Dringend",
+        "headline": "Kop",
+        "card": "Kaart"
       }
     },
     "notify_target": {
@@ -225,6 +231,65 @@
         "present": "Alleen waar iemand is",
         "wave": "Na elkaar"
       }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Ambiframe is niet ingesteld."
+    },
+    "yaml_unreadable": {
+      "message": "De YAML is niet leesbaar: {error}"
+    },
+    "file_outside": {
+      "message": "Het bestand moet in de configuratiemap van Home Assistant staan."
+    },
+    "file_unreadable": {
+      "message": "Het bestand is niet leesbaar: {error}"
+    },
+    "nothing_to_import": {
+      "message": "Geef ‘config’, ‘yaml’ of ‘file’ op."
+    },
+    "invalid_config": {
+      "message": "De configuratie is ongeldig: {error}"
+    },
+    "summary_failed": {
+      "message": "De samenvatting kon niet worden gemaakt. Zie het logboek voor details."
+    },
+    "unknown_display": {
+      "message": "Dit display bestaat niet: {display}"
+    },
+    "unknown_entity": {
+      "message": "{entity} bestaat niet."
+    },
+    "no_internal_url": {
+      "message": "Home Assistant kent zijn adres in het thuisnetwerk niet. Vul het in bij Instellingen → Systeem → Netwerk."
+    },
+    "not_apple_tv": {
+      "message": "{entity} is geen Apple TV."
+    },
+    "not_paired": {
+      "message": "De Apple TV is nog niet met Ambiframe gekoppeld. Dat kan via Instellingen → Apparaten & diensten → Ambiframe → Configureren, met de pincode op de tv."
+    },
+    "airplay_no_channel": {
+      "message": "De Apple TV bood geen besturingskanaal aan."
+    },
+    "airplay_refused": {
+      "message": "De Apple TV weigert het afspelen (status {status})."
+    },
+    "airplay_failed": {
+      "message": "AirPlay is mislukt: {error}"
+    },
+    "airplay_ended": {
+      "message": "AirPlay stopte voordat er beeld was."
+    },
+    "stream_off": {
+      "message": "Schakel eerst de videostream van display ‘{display}’ in."
+    },
+    "stream_camera_missing": {
+      "message": "De camera voor de videostream ontbreekt. Herlaad Ambiframe."
+    },
+    "no_video_player": {
+      "message": "{entity} kan geen video’s afspelen."
     }
   }
 }

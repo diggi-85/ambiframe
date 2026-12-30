@@ -68,7 +68,7 @@ describe("Leises Leben", () => {
       p.page = { id: "a", name: "A", widgets: [], ...page };
       document.body.append(p);
       await p.updateComplete;
-      const found = p.shadowRoot!.querySelector(".life")?.classList.contains("window") ?? false;
+      const found = p.shadowRoot!.querySelector(".life")?.classList.contains("ripple") ?? false;
       p.remove();
       return found;
     };

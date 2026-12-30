@@ -19,6 +19,10 @@ export interface DeviceHealth {
   uptime: number;
   screen: string;
   stalls: number;
+  /** gezeichnete Bilder je Sekunde bei stehender Seite (zuletzt gemessen) */
+  fps?: number;
+  /** Grafik schonen ist an: Hintergrund steht */
+  saver?: boolean;
   online: boolean;
   log: HealthLog[];
   /** „Warum diese Seite?“ – Erklärung des Displays beim letzten Herzschlag */
@@ -30,6 +34,9 @@ const MAX = 30;
 let stalls = 0;
 
 export const countStall = (): void => void stalls++;
+
+let fps: number | undefined;
+export const setFps = (v: number): void => void (fps = Math.round(v));
 
 export const healthLog = (): HealthLog[] => {
   try {
@@ -127,6 +134,7 @@ export const deviceHealth = async (): Promise<DeviceHealth> => {
     uptime: Math.round(performance.now() / 1000),
     screen: `${innerWidth}×${innerHeight}@${Math.round(devicePixelRatio * 100) / 100}`,
     stalls,
+    fps,
     online: navigator.onLine,
     log: healthLog().slice(-15),
   };

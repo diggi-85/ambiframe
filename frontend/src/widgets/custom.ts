@@ -1,5 +1,6 @@
 // Freie Bausteine: Verlauf (Linie, Fläche, Balken), Anzeige (Ring, Halbkreis) und Bild (Link, Vorlage, Medien, Entität)
-import { locale, t } from "../i18n";
+import { addDays } from "../calendar";
+import { errText, locale, t } from "../i18n";
 import { css, html, nothing, svg, type PropertyValues } from "lit";
 import { anyIcon } from "../icons";
 import { widgetStyles } from "../styles";
@@ -308,7 +309,7 @@ class AfChart extends AfWidget {
       }));
       this.failed = "";
     } catch (err) {
-      this.failed = (err as { message?: string })?.message ?? t("Verlauf nicht verfügbar");
+      this.failed = errText(err);
     } finally {
       this.loading = false;
       this.requestUpdate();
@@ -405,7 +406,7 @@ class AfChart extends AfWidget {
     const now = Date.now();
     const count = period === "day" ? Math.max(1, Math.round(this.hours / 24)) : this.hours;
     const slots = Array.from({ length: count }, (_, i) =>
-      period === "day" ? startOfDay(new Date(now - (count - 1 - i) * 864e5)).getTime() : Math.floor(now / HOUR) * HOUR - (count - 1 - i) * HOUR,
+      period === "day" ? addDays(new Date(now), 1 + i - count).getTime() : Math.floor(now / HOUR) * HOUR - (count - 1 - i) * HOUR,
     );
     const value = (s: Series, t: number) => s.points.find(([st]) => Math.abs(st - t) < len / 2)?.[1];
     const all = this.series.flatMap((s) => slots.map((t) => value(s, t) ?? 0));

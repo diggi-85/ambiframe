@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // Studio (Prototyp): liest die bestehende Konfiguration, ändert nur das Gewählte und speichert im bisherigen Format
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { SCENES } from "../src/scenes";
+import { t } from "../src/i18n";
+import { describe, expect, it, vi } from "vitest";
 import { PALETTES } from "../src/styles";
 
 if (typeof globalThis.localStorage === "undefined") {
@@ -180,7 +182,7 @@ describe("Studio: Momente ohne Auslöser", () => {
     document.body.append(el);
     await vi.waitFor(() => expect(el.draft).toBeTruthy());
     el.openDisplay("__all");
-    el.addMoment({ id: "warnung", name: "Wetterwarnung", icon: "warning", event: { kind: "info", to: "on", title: "Wetterwarnung" } });
+    el.mutate((c: { events: unknown[] }) => c.events.push({ id: "warnung", name: "Wetterwarnung", enabled: true, kind: "info", to: "on", title: "Wetterwarnung", where: "" }));
     await el.save();
     expect(saved).toHaveLength(0);
     expect(el.step).toBe("momente");
@@ -192,9 +194,10 @@ describe("Studio: Momente ohne Auslöser", () => {
 });
 
 describe("Studio: Farben", () => {
-  it("Farben: Palette und „Automatisch anpassen“ in zwei Reihen – gleiche Werte wie bisher", async () => {
+  it("Farben: Paletten als Bilder, „Folgt von selbst“ und eigene Farbe – gleiche Werte wie bisher", async () => {
     await import("../src/panel/studio");
     const hass = {
+      language: "de",
       states: {},
       callWS: vi.fn(async (msg: { type: string }) => (msg.type === "ambiframe/config" ? config() : {})),
       connection: { subscribeMessage: vi.fn() },
@@ -210,29 +213,49 @@ describe("Studio: Farben", () => {
     el.requestUpdate();
     await el.updateComplete;
     const root = el.shadowRoot!;
-    const chips = (row: string) => [...root.querySelectorAll<HTMLButtonElement>(`.${row} .chip`)];
-    // Reihenfolge wie bisher: „Farben des Stils“, dann die festen Paletten; darunter Tagesverlauf und Cover
-    expect(chips("palettes")).toHaveLength(1 + Object.keys(PALETTES).length);
-    expect(chips("auto-colors")).toHaveLength(3);
-    chips("palettes")[1 + Object.keys(PALETTES).indexOf("nordisch")].click();
+    const cards = (row: string) => [...root.querySelectorAll<HTMLButtonElement>(`.${row} .pal`)];
+    const named = (row: string, name: string) => cards(row).find((b) => [...b.children].find((x) => x.tagName === "B")!.textContent === name)!;
+    const on = (row: string) => cards(row).filter((b) => b.classList.contains("on")).map((b) => [...b.children].find((x) => x.tagName === "B")!.textContent);
+    // „Farben des Stils“, „Eigene Farbe“, dann alle Paletten in Gruppen – jede als Bild
+    expect(cards("palettes")).toHaveLength(2 + Object.keys(PALETTES).length);
+    expect(cards("palettes").every((b) => b.querySelector(".sthumb"))).toBe(true);
+    named("palettes", "Nordisch").click();
     expect(el.draft.design.palette).toBe("nordisch");
-    // Tagesverlauf ist weiter ein Wert der Palette und ersetzt sie
-    chips("auto-colors")[0].click();
+    // Tagesverlauf ist weiter ein Wert der Palette und ersetzt sie; noch einmal nimmt ihn zurück
+    named("auto-colors", "Tagesverlauf").click();
     await el.updateComplete;
     expect(el.draft.design.palette).toBe("tagesverlauf");
-    expect(chips("palettes").filter((b) => b.classList.contains("on"))).toHaveLength(0);
-    expect(chips("auto-colors")[0].classList.contains("on")).toBe(true);
-    chips("auto-colors")[1].click();
+    expect(on("palettes")).toEqual([]);
+    expect(on("auto-colors")).toEqual(["Tagesverlauf"]);
+    named("auto-colors", "Cover").click();
     expect(el.draft.design).toMatchObject({ palette: "tagesverlauf", cover_colors: true });
-    chips("palettes")[0].click();
+    named("palettes", "Farben des Stils").click();
     expect(el.draft.design.palette).toBeUndefined();
     expect(el.draft.design.cover_colors).toBe(true);
     // Foto-Farben: eigener Schalter, unabhängig von der Palette
     await el.updateComplete;
-    chips("auto-colors")[2].click();
+    named("auto-colors", "Foto").click();
     expect(el.draft.design.photo_colors).toBe(true);
+    // Eigene Farbe: ein Ton für den ganzen Stil
+    named("palettes", "Eigene Farbe").click();
     await el.updateComplete;
-    expect(chips("auto-colors")[2].classList.contains("on")).toBe(true);
+    expect(el.draft.design).toMatchObject({ palette: "eigen", tone: expect.stringMatching(/^#[0-9a-f]{6}$/) });
+    expect(on("palettes")).toEqual(["Eigene Farbe"]);
+    expect(root.querySelector('.tone input[type="color"]')).toBeTruthy();
+    // Maus über einer Palette: nur ansehen, nichts übernehmen
+    named("palettes", "Ozean").dispatchEvent(new MouseEvent("mouseenter"));
+    expect(el.previewConfig().design).toMatchObject({ palette: "ozean", cover_colors: false });
+    expect(el.draft.design.palette).toBe("eigen");
+    named("palettes", "Ozean").dispatchEvent(new MouseEvent("mouseleave"));
+    // Ein Display darf „wie entworfen“ bleiben, auch wenn alle anderen eine Palette haben
+    el.openDisplay(el.draft.displays[0].id);
+    el.step = "aussehen";
+    await el.updateComplete;
+    named("palettes", "Farben des Stils").click();
+    await el.updateComplete;
+    expect(el.draft.displays[0].design.palette).toBe("stil");
+    expect(el.draft.design.palette).toBe("eigen");
+    expect(on("palettes")).toEqual(["Farben des Stils"]);
     el.remove();
   });
 });
@@ -252,22 +275,59 @@ describe("Studio: Bewegung auf einem Display", () => {
     await vi.waitFor(() => expect(el.draft).toBeTruthy());
     el.openDisplay("kueche");
     el.step = "bewegung";
-    el.openFolds.add("move:moments");
-    el.requestUpdate();
     await el.updateComplete;
-    const fold = [...el.shadowRoot!.querySelectorAll("details.fold")].find((x) => x.querySelector("af-form") && x.hasAttribute("open"))!;
+    const folds = [...el.shadowRoot!.querySelectorAll("details.fold")];
+    const title = (x: Element) => x.querySelector("summary b")!.textContent!.replace(/<!--.*?-->|\?lit\$\d+\$/g, "").trim();
+    // Alle Einstellungen stehen offen; zu sind nur Listen, die sie je Seite oder Moment wiederholen
+    const de = (x: Element) => [t("Je Moment"), t("Seiten und Kacheln"), t("Alle bewegten Bilder")].includes(title(x));
+    expect(folds.filter((x) => !x.hasAttribute("open")).every(de)).toBe(true);
+    const fold = folds.find((x) => title(x) === t("Momente erscheinen"))!;
     const form = fold.querySelector("af-form")! as HTMLElement & { value: any };
     form.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...form.value, design: { ...form.value.design, moments: { enter: "fade" } } } } }));
     expect(el.draft.design.moments).toEqual({ enter: "fade" });
     expect(el.draft.displays[0]).toEqual(config().displays[0]);
+    // Bewegte Bilder: Galerie, „passend zum Stil“ vorn, Stärke als drei Knöpfe – gilt für dieses Display
+    const text = (x: Element) => x.textContent!.replace(/\s+/g, " ").trim();
+    const tiles = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>("button.scn")];
+    const design = () => el.draft.displays[0].design.ambient;
+    expect(tiles()).toHaveLength(2); // Signatur und passend zum Stil; die Galerie wird erst beim Aufklappen gezeichnet
+    tiles()[1].click();
+    await el.updateComplete;
+    expect(design()).toEqual({ type: "scene" });
+    [...el.shadowRoot!.querySelectorAll<HTMLElement>(".seg button")].find((x) => text(x) === t("deutlich"))!.click();
+    await el.updateComplete;
+    expect(design()).toEqual({ type: "scene", strength: 3 });
+    el.openFolds.add("look:scenes");
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(tiles()).toHaveLength(2 + Object.keys(SCENES).length);
+    tiles().find((x) => text(x).startsWith(t(SCENES.gauge[0])))!.click();
+    await el.updateComplete;
+    expect(design()).toEqual({ type: "gauge", strength: 3 });
+    // Aus und wieder an: dieselbe Animation kommt zurück
+    for (const type of ["none", "gauge"]) {
+      el.shadowRoot!.querySelector<HTMLInputElement>(".bg-life input")!.click();
+      await el.updateComplete;
+      expect(design()).toEqual({ type, strength: 3 });
+    }
+    // das gewählte steht jetzt oben dabei und bleibt beim Wechsel des Stils
+    el.mutateDisplay((d: any) => (d.theme = "sternkarte"));
+    await el.updateComplete;
+    expect(tiles()[2].classList.contains("on")).toBe(true);
+    // die Suche findet es, und die Vorschau zeigt dafür eine Seite, auf der man es sieht – keine Fotoseite
+    el.settingQuery = t("Papierschnitt");
+    expect(el.settingMatches()[0]).toMatchObject({ step: "bewegung", key: "ambient" });
+    el.settingQuery = "";
+    el.mutate((c: any) => {
+      c.pages = [{ id: "f", name: "F", duration: 30, background: { type: "photo" }, widgets: [] }, { id: "w", name: "W", duration: 30, widgets: [{ id: "x", type: "clock", x: 1, y: 1, w: 4, h: 2 }] }];
+      c.displays[0].playlist = [{ page: "f" }, { page: "w" }];
+    });
+    el.goStep("bewegung");
+    expect(el.currentPage()).toBe("w");
+    // E-Ink bewegt sich nie: nichts zum Aussuchen
+    el.mutateDisplay((d: any) => (d.theme = "eink"));
+    await el.updateComplete;
+    expect(tiles()).toHaveLength(0);
     el.remove();
   });
-});
-
-// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
-afterAll(async () => {
-  document.body.replaceChildren();
-  const display = customElements.get("af-display");
-  if (display) display.prototype.requestUpdate = () => undefined;
-  await new Promise((r) => setTimeout(r, 50));
 });

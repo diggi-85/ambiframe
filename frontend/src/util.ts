@@ -1,7 +1,11 @@
 // Formatierung, Zustandshilfen und Bedingungen
+import { dayDiff } from "./days";
+import { holidayData, holidayLines } from "./holidays";
 import { locale, t } from "./i18n";
+import type { BatteryForecasts } from "./insights";
 import { templateCondition } from "./template";
-import type { AmbiframeConfig, Condition, ConditionContext, Hass, HassEntity, HomeTickerItem } from "./types";
+export { dayDiff, startOfDay } from "./days";
+import type { AmbiframeConfig, Condition, ConditionContext, Hass, HassEntity, HomeTickerItem, WidgetConfig } from "./types";
 
 
 export const fmt = (n: unknown, digits = 1): string => {
@@ -24,12 +28,8 @@ export const fmtDate = (d: Date, style: "long" | "short" = "long"): string =>
     : d.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" });
 export const weekdayShort = (d: Date): string => d.toLocaleDateString(locale(), { weekday: "short" }).replace(".", "");
 
-export const startOfDay = (d: Date): Date => {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-};
-export const dayDiff = (d: Date): number => Math.round((startOfDay(d).getTime() - startOfDay(new Date()).getTime()) / 864e5);
+/** „Gleich“ für Termine: 90 Minuten */
+export const SOON = 90 * 60e3;
 export const relDay = (d: Date): string =>
   [t("heute"), t("morgen"), t("übermorgen")][dayDiff(d)] ?? d.toLocaleDateString(locale(), { weekday: "long" });
 
@@ -67,10 +67,14 @@ export const nameOf = (hass: Hass | undefined, id?: string): string =>
 
 export const isAvailable = (s?: HassEntity): boolean => !!s && s.state !== "unavailable" && s.state !== "unknown";
 
-/** Bereichsname einer Entität (direkt oder über das Gerät). */
-export const areaOf = (hass: Hass, id: string): string | undefined => {
+/** Bereich einer Entität (direkt oder über das Gerät). */
+export const areaIdOf = (hass: Hass, id: string): string | undefined => {
   const entry = hass.entities?.[id];
-  const areaId = entry?.area_id ?? (entry?.device_id ? hass.devices?.[entry.device_id]?.area_id : undefined);
+  return entry?.area_id ?? (entry?.device_id ? hass.devices?.[entry.device_id]?.area_id : undefined) ?? undefined;
+};
+
+export const areaOf = (hass: Hass, id: string): string | undefined => {
+  const areaId = areaIdOf(hass, id);
   return areaId ? hass.areas?.[areaId]?.name : undefined;
 };
 
@@ -98,11 +102,12 @@ export function checkCondition(hass: Hass | undefined, c: Condition, ctx?: Condi
       if (!s) return false;
       const wanted = c.state === undefined || c.state === "" ? null : (Array.isArray(c.state) ? c.state : [c.state]).map(String);
       if (wanted && !wanted.includes(s.state)) return false;
-      return Date.now() - new Date(s.last_changed).getTime() <= (Number(c.minutes) || 10) * 60e3;
+      return (ctx?.at ?? Date.now()) - new Date(s.last_changed).getTime() <= (Number(c.minutes) || 10) * 60e3;
     }
   }
   if (c.condition === "time") {
-    const now = new Date().getHours() * 60 + new Date().getMinutes();
+    const at = new Date(ctx?.at ?? Date.now());
+    const now = at.getHours() * 60 + at.getMinutes();
     const after = minutesOf(c.after);
     const before = minutesOf(c.before);
     if (after !== null && before !== null && after > before) return now >= after || now < before; // über Mitternacht
@@ -128,7 +133,7 @@ export function checkCondition(hass: Hass | undefined, c: Condition, ctx?: Condi
     case "within_days": {
       const d = parseDate(valueOf(hass, c.entity, c.attribute ?? (c.entity.startsWith("calendar.") ? "start_time" : undefined)));
       if (!d) return false;
-      const diff = dayDiff(d);
+      const diff = dayDiff(d, ctx?.at ? new Date(ctx.at) : undefined);
       return diff >= 0 && diff <= c.days;
     }
     default:
@@ -154,7 +159,7 @@ export interface TickerDetail {
   body?: string;
   rows?: { name: string; value: string }[];
 }
-export type TickerLine = { icon?: string; /** kleines Bild statt Icon (Musik-Cover) */ img?: string; /** Logo der Quelle (Warnungen: DWD, NINA) */ logo?: string; text: string; tone?: "warn" | "bad"; detail?: TickerDetail; /** Text ohne „seit …“ – für Zeilen, die nach dem Ende stehen bleiben */ base?: string };
+export type TickerLine = { icon?: string; /** kleines Bild statt Icon (Musik-Cover) */ img?: string; /** Logo der Quelle (Warnungen: DWD, NINA) */ logo?: string; text: string; tone?: "warn" | "bad"; detail?: TickerDetail; /** Text ohne „seit …“ – für Zeilen, die nach dem Ende stehen bleiben */ base?: string; /** steht als Warnung fest, der Rest wechselt daneben */ pin?: boolean };
 
 /** Stufen von NINA/Wetterwarnungen (severity) und der DWD (warning_N_level 1–4) → Wort und Farbe der Zeile */
 // amtliche Stufen: auch die niedrigste ist eine Warnung (DWD-Stufe 1 „Wetterwarnung“), kein bloßer Hinweis
@@ -500,6 +505,8 @@ const hitLines = (hass: Hass | undefined, it: HomeTickerItem, now: number, displ
   const withDetail = (l: TickerLine, detail: TickerDetail): TickerLine => (it.detail === false ? l : { ...l, detail });
   if (it.kind === "history") return historyLines(it, now, displayId);
   if (it.kind === "conflicts") return conflictLines(hass, it, now);
+  if (it.kind === "holidays")
+    return holidayLines(holidayData(hass), it).map((l) => withDetail({ icon: it.icon ?? l.icon, text: l.text }, { title: l.text, body: l.info || undefined }));
   if (it.kind === "warnings") return warningLines(hass, it.warn_entities).map((l) => ({ ...l, icon: it.icon ?? l.icon, detail: it.detail === false ? undefined : l.detail }));
   if (it.kind === "batteries") {
     const low = batteryOverview(hass, { threshold: Number(it.below ?? 15), exclude: it.exclude }).low;
@@ -586,7 +593,7 @@ export const tickerLines = (hass: Hass | undefined, items?: HomeTickerItem[], no
       if (!lines.length && s && isAvailable(s) && (it.state ?? "on") === "on" && s.state === "off" && /^(binary_sensor|input_boolean|switch)\./.test(it.entity ?? "") && now - new Date(s.last_changed).getTime() < hold * 60e3)
         lines.push({ icon: it.icon, text: `${it.text || nameOfEntity(s, it.entity)} · ${ago(new Date(s.last_changed))}`, base: it.text || nameOfEntity(s, it.entity) });
     }
-    out.push(...lines);
+    out.push(...(it.pin ? lines.map((l) => ({ ...l, pin: true, tone: l.tone ?? ("bad" as const) })) : lines));
   });
   if (memory) for (const [k, m] of memory) if (now - m.at > 3600e3) memory.delete(k);
   // Warnungen laufen vorweg
@@ -594,10 +601,10 @@ export const tickerLines = (hass: Hass | undefined, items?: HomeTickerItem[], no
 };
 
 /** „gerade“, „vor 12 min“, „vor 3 h“, „gestern 18:04“ */
-export const ago = (iso?: string | Date): string => {
+export const ago = (iso?: string | Date, now = Date.now()): string => {
   if (!iso) return "";
   const when = typeof iso === "string" ? new Date(iso) : iso;
-  const min = Math.round((Date.now() - when.getTime()) / 60e3);
+  const min = Math.round((now - when.getTime()) / 60e3);
   if (min < 1) return t("gerade");
   if (min < 60) return t("vor {n} min", { n: min });
   if (min < 12 * 60) return t("vor {n} h", { n: Math.round(min / 60) });
@@ -661,6 +668,9 @@ const merge = <T extends Record<string, unknown>>(base: T, over?: Record<string,
   return out as T;
 };
 
+/** Alle Kacheln: die der Seiten und die festen, die auf jeder Seite stehen */
+export const allTiles = (config?: Pick<AmbiframeConfig, "pages" | "fixed">): WidgetConfig[] => [...(config?.pages ?? []).flatMap((p) => p.widgets ?? []), ...(config?.fixed ?? [])];
+
 /** Konfiguration aus Sicht eines Displays: dessen Design- und Foto-Vorgaben über die allgemeinen gelegt. */
 export const effectiveConfig = (config: AmbiframeConfig | undefined, displayId?: string): AmbiframeConfig | undefined => {
   const d = config?.displays.find((x) => x.id === displayId);
@@ -684,6 +694,9 @@ export interface BatteryItem {
   level: number | null;
   charging: boolean;
   kind: "phone" | "tablet" | "watch" | "other";
+  /** Vorhersage aus dem Verlauf: wann er leer ist, oder hält noch über ein Jahr */
+  until?: Date;
+  far?: boolean;
 }
 
 export interface BatteryOptions {
@@ -692,7 +705,25 @@ export interface BatteryOptions {
   /** Zubehör erscheint unter diesem Wert (Standard 21 %) */
   threshold?: number;
   exclude?: string[];
+  /** false = nur Prozent, keine Vorhersage */
+  forecast?: boolean;
+  /** Zubehör erscheint auch, wenn es laut Vorhersage in so vielen Wochen leer ist (Standard 6) */
+  weeks?: number;
 }
+
+/** Ab hier drängt es: Batterie besorgen */
+export const BATTERY_URGENT_DAYS = 14;
+export const daysUntil = (d: Date): number => (d.getTime() - Date.now()) / 864e5;
+
+/** Vorhersage in Worten: tagesgenau nur, solange es nah ist; kurz für schmale Kacheln */
+export const untilText = (b: Pick<BatteryItem, "until" | "far">, short = false): string => {
+  if (!b.until) return !b.far ? "" : short ? t("über 1 Jahr") : t("reicht noch über ein Jahr");
+  const days = daysUntil(b.until);
+  if (days < 5) return short ? t("wenige Tage") : t("nur noch wenige Tage");
+  if (short) return days <= 45 ? t("bis {day}", { day: b.until.toLocaleDateString(locale(), { day: "numeric", month: "short" }) }) : t("bis {month}", { month: b.until.toLocaleDateString(locale(), days > 270 ? { month: "short", year: "numeric" } : { month: "long" }) });
+  if (days <= 45) return t("reicht bis etwa {day}", { day: b.until.toLocaleDateString(locale(), { day: "numeric", month: "long" }) });
+  return t("reicht bis etwa {month}", { month: b.until.toLocaleDateString(locale(), days > 270 ? { month: "long", year: "numeric" } : { month: "long" }) });
+};
 
 const BATTERY_SUFFIX = /\s*(battery level|batteriestand|batterie|battery|akku)\s*$/i;
 const LOW_TEXT = /^(low|niedrig|schwach|critical|kritisch)$/i;
@@ -704,8 +735,13 @@ const batteryKind = (text: string): BatteryItem["kind"] =>
  * Akku-Übersicht: Geräte (immer, mit Ladezustand) und Zubehör, dessen Batterie unter `threshold` liegt
  * (oder das „schwach“ meldet). Geräte der Companion-App: …_battery_level mit passendem …_battery_state.
  */
-export const batteryOverview = (hass: Hass | undefined, o: BatteryOptions = {}): { devices: BatteryItem[]; low: BatteryItem[] } => {
+export const batteryOverview = (hass: Hass | undefined, o: BatteryOptions = {}, forecasts: BatteryForecasts = {}): { devices: BatteryItem[]; low: BatteryItem[] } => {
   const states = hass?.states ?? {};
+  const soon = Number(o.weeks ?? 6) * 7;
+  const forecast = (id: string): Pick<BatteryItem, "until" | "far"> => {
+    const f = o.forecast === false ? undefined : forecasts[id];
+    return f?.until ? { until: new Date(f.until) } : f?.far ? { far: true } : {};
+  };
   const threshold = Number(o.threshold ?? 21);
   const exclude = new Set(o.exclude ?? []);
   const nameOfState = (id: string) => String(states[id]?.attributes.friendly_name ?? id).replace(BATTERY_SUFFIX, "").trim();
@@ -726,6 +762,7 @@ export const batteryOverview = (hass: Hass | undefined, o: BatteryOptions = {}):
         level: Number.isFinite(level) ? level : null,
         charging: /^(charging|full|lädt|voll)$/i.test(charge) || s.attributes.is_charging === true,
         kind: batteryKind(`${d.entity} ${name}`),
+        ...forecast(d.entity),
       };
     });
   const skip = new Set(devices.flatMap((d) => [d.id, d.id.replace(/_level$/, "_state")]));
@@ -739,18 +776,44 @@ export const batteryOverview = (hass: Hass | undefined, o: BatteryOptions = {}):
     }
     if (!id.startsWith("sensor.")) continue;
     const level = parseFloat(s.state);
-    if (Number.isFinite(level) ? s.attributes.unit_of_measurement === "%" && level < threshold : LOW_TEXT.test(s.state)) {
-      low.push({ id, name: nameOfState(id), level: Number.isFinite(level) ? level : null, charging: false, kind: "other" });
+    const f = forecast(id);
+    const ends = !!f.until && daysUntil(f.until) <= soon;
+    if (Number.isFinite(level) ? s.attributes.unit_of_measurement === "%" && (level < threshold || ends) : LOW_TEXT.test(s.state)) {
+      low.push({ id, name: nameOfState(id), level: Number.isFinite(level) ? level : null, charging: false, kind: "other", ...f });
     }
   }
-  low.sort((a, b) => (a.level ?? -1) - (b.level ?? -1));
+  // Das Dringendste zuerst; ohne Vorhersage zählt ein Prozent wie ein Tag
+  const rank = (b: BatteryItem) => (b.until ? daysUntil(b.until) : b.far ? 366 : b.level ?? -1);
+  low.sort((a, b) => rank(a) - rank(b));
   return { devices, low };
+};
+
+/** Sendezeit einer Ausgabe: „20:00“, an einem anderen Tag „Mo 20:00“; leer ohne gültige Angabe */
+export const editionTime = (iso?: string): string => {
+  const d = new Date(iso || NaN);
+  return Number.isNaN(d.getTime()) ? "" : dayDiff(d) ? `${weekdayShort(d)} ${fmtTime(d)}` : fmtTime(d);
 };
 
 /** Seitenverhältnis eines Videos als --ar an das Element (für Größe im Originalformat per CSS) */
 export const videoRatio = (e: Event): void => {
   const v = e.target as HTMLVideoElement;
   if (v.videoWidth && v.videoHeight) v.style.setProperty("--ar", String(v.videoWidth / v.videoHeight));
+};
+
+/** Gerätespeicher – in privaten Fenstern gesperrt, dann gilt alles nur bis zum Neuladen */
+export const readLocal = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+export const writeLocal = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* privates Fenster */
+  }
 };
 
 /** Eintrag der Mitteilungszentrale (was auf einem Display erschienen ist) */
@@ -790,3 +853,6 @@ export const mergeHistory = (list: HistoryEntry[]): HistoryEntry[] => {
   }
   return out;
 };
+
+/** Bildadresse für CSS – Anführungszeichen und Klammern darin bleiben harmlos */
+export const cssUrl = (u: string): string => `url(${JSON.stringify(u)})`;

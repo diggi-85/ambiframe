@@ -1,8 +1,10 @@
 // Panel „ambiframe-display“: Vollbild-Anzeige für Tablet/TV, URL /ambiframe-display?display=<id>
 // Meldet sich bei HA an (Herzschlag, aktuelle Seite), nimmt Befehle entgegen und lädt sich nach Updates neu.
 import { resolveLang, setLang, t } from "../i18n";
+import { keepLive } from "../live";
+import { triggersOf } from "../events";
 import { effectiveConfig } from "../util";
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import "../display/display";
 import type { AfDisplay } from "../display/display";
@@ -10,22 +12,27 @@ import "../display/safe";
 import { deviceHealth, healthLog, logHealth, logStart, markAlive, markReload, memoryUse } from "../display/health";
 import type { AmbiframeConfig, EventConfig, Hass } from "../types";
 import { define } from "../widgets/base";
+import { tilesFailed } from "../widgets/registry";
 
 type FullscreenDoc = Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element };
 type FullscreenEl = HTMLElement & { webkitRequestFullscreen?: () => void };
 type Command =
-  | { command: "hello"; version?: string; paused?: boolean; until?: string | null; guest?: boolean; kids?: boolean }
+  | { command: "hello"; version?: string; paused?: boolean; until?: string | null; guest?: boolean; kids?: boolean; pin?: number }
   | { command: "guest"; on: boolean }
   | { command: "kids"; on: boolean }
-  | { command: "show_page"; page: string }
+  | { command: "pin"; length: number }
+  | { command: "photo"; id: string; hidden: boolean }
+  | { command: "show_page"; page: string; voice?: boolean }
   | { command: "next" | "resume" | "reload" }
   | { command: "pause"; until?: string | null }
   | { command: "safe"; on: boolean }
   | { command: "event"; id: string }
   | { command: "test"; event: EventConfig }
+  | { command: "done"; ids: string[] }
   | ({ command: "notify" } & Parameters<AfDisplay["showMessage"]>[0]);
 
 const VERSION = __WB_VERSION__;
+const HASS_EVERY_MS = 250;
 const HEARTBEAT_MS = 30e3;
 
 /* Notfallmodus: so viele Fehler in diesem Zeitraum gelten als „kaputt“ – Neuladungen zählen nicht (Fully, Watchdog, Bildschirm an …) */
@@ -67,6 +74,8 @@ const local = {
     }
   },
 };
+
+const serverUp = (): Promise<boolean> => fetch("/ambiframe_static/version.json", { cache: "no-store" }).then((r) => r.ok, () => false);
 
 /** Feste Kennung dieses Geräts, damit HA es nach Neuladen wiedererkennt */
 const CLIENT_ID = (() => {
@@ -286,8 +295,8 @@ class AmbiframeDisplayPanel extends LitElement {
   /** Grund, warum neu geladen werden sollte – in der Karte als Hinweis mit Knopf statt automatisch */
   private reloadOffer = "";
   private swallowClick = false;
-  private unsub?: Promise<(() => unknown) | undefined>;
-  private connection?: Promise<(() => unknown) | undefined>;
+  private stopConfig?: () => void;
+  private stopDisplay?: () => void;
   private connectedTo = "";
   private heartbeat?: number;
   private reloadTimer?: number;
@@ -296,6 +305,8 @@ class AmbiframeDisplayPanel extends LitElement {
   /** Gäste-Modus aus HA (gilt für alle Displays) */
   private guest = false;
   private kids = false;
+  /** Stellen der PIN (0 = keine) */
+  private pin = 0;
   /** Notfallmodus: automatisch (Grund), aus HA erzwungen oder per ?safe=1 */
   private autoSafe = "";
   private forcedSafe = false;
@@ -372,6 +383,7 @@ class AmbiframeDisplayPanel extends LitElement {
     this.addEventListener("pointerdown", this.onPointerDown, { capture: true });
     this.addEventListener("click", this.onClick, { capture: true });
     this.addEventListener("af-page", this.onPage);
+    this.addEventListener("af-done", this.onDone);
     document.addEventListener("fullscreenchange", this.onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", this.onFullscreenChange);
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -405,14 +417,14 @@ class AmbiframeDisplayPanel extends LitElement {
     else if (cfg?.memory !== false && (memoryUse() ?? 0) > 0.85) reason = t("Speicher fast voll");
     else if (cfg?.nightly && new Date().toTimeString().slice(0, 5) === cfg.nightly && performance.now() > 3600e3) reason = t("Nächtlicher Neustart");
     if (reason) void this.healReload(reason);
+    else void tilesFailed().then((yes) => void (yes && this.healReload(t("Ein Teil der Anzeige wurde nicht geladen"))));
   };
 
   private async healReload(reason: string): Promise<void> {
     const recent = healthLog().filter((l) => l.kind === "heal" && Date.now() - l.at < HEAL_WINDOW_MS).length;
     if (recent >= HEAL_MAX) return;
     // Nur wenn HA antwortet – ein Neuladen ohne Server ließe eine Fehlerseite ohne Rückweg stehen
-    const up = await fetch("/ambiframe_static/version.json", { cache: "no-store" }).then((r) => r.ok, () => false);
-    if (!up) return;
+    if (!(await serverUp())) return;
     logHealth("heal", reason);
     this.reloadWhenIdle(reason);
   }
@@ -422,6 +434,7 @@ class AmbiframeDisplayPanel extends LitElement {
     this.removeEventListener("pointerdown", this.onPointerDown, { capture: true });
     this.removeEventListener("click", this.onClick, { capture: true });
     this.removeEventListener("af-page", this.onPage);
+    this.removeEventListener("af-done", this.onDone);
     document.removeEventListener("fullscreenchange", this.onFullscreenChange);
     document.removeEventListener("webkitfullscreenchange", this.onFullscreenChange);
     document.removeEventListener("visibilitychange", this.onVisibility);
@@ -432,8 +445,10 @@ class AmbiframeDisplayPanel extends LitElement {
     clearInterval(this.watchTimer);
     clearInterval(this.healTimer);
     clearTimeout(this.safeTimer);
-    void this.unsub?.then((u) => u?.()).catch(() => undefined);
-    this.unsub = undefined;
+    this.stopConfig?.();
+    this.stopConfig = undefined;
+    this.stopPair?.();
+    this.stopPair = undefined;
     this.disconnectDisplay();
     clearTimeout(this.reloadTimer);
   }
@@ -490,16 +505,15 @@ class AmbiframeDisplayPanel extends LitElement {
 
   /** Kopplungscode für die Display-Auswahl – im Studio eingeben, dann wählt HA das Display */
   private pairCode = String(Math.floor(1000 + Math.random() * 9000));
-  private pairUnsub?: Promise<() => void>;
+  private stopPair?: () => void;
 
   private waitForPair(): void {
-    if (this.pairUnsub || !this.hass?.connection?.subscribeMessage) return;
-    this.pairUnsub = this.hass.connection.subscribeMessage<{ display_id: string }>((m) => {
-      void this.pairUnsub?.then((u) => u()).catch(() => undefined);
-      this.pairUnsub = undefined;
+    if (!this.hass?.connection?.subscribeMessage) return;
+    this.stopPair ??= keepLive<{ display_id: string }>(this.hass, (m) => {
+      this.stopPair?.();
+      this.stopPair = undefined;
       if (this.config?.displays.some((d) => d.id === m.display_id)) this.choose(m.display_id);
     }, { type: "ambiframe/pair/wait", code: this.pairCode });
-    this.pairUnsub.catch(() => (this.pairUnsub = undefined));
   }
 
   private choose(id: string): void {
@@ -515,38 +529,57 @@ class AmbiframeDisplayPanel extends LitElement {
 
   /* ───────── Verbindung zu HA ───────── */
 
-  protected updated(): void {
-    if (this.hass && !this.unsub) {
-      this.unsub = this.hass.connection
-        .subscribeMessage<{ config: AmbiframeConfig }>(
-          (msg) => {
-            // Nach Wiederverbinden (HA-Neustart) kommt dieselbe Konfiguration erneut – dann einfach weiterlaufen
-            const text = JSON.stringify(msg.config);
-            if (text !== this.configText) {
-              this.configText = text;
-              this.config = msg.config;
-            }
-            const id = this.resolveDisplay(msg.config);
-            if (id !== this.displayId) this.displayId = id;
-            if (this.autoSafe === "Ambiframe nicht erreichbar") this.leaveSafe();
-          },
-          { type: "ambiframe/config/subscribe" },
-        )
-        .catch((err: { message?: string }) => {
-          // Ohne Konfiguration nur Uhr und Wetter – in einer Minute neu versuchen
-          console.warn("Ambiframe nicht erreichbar:", err?.message ?? err);
-          this.enterSafe("Ambiframe nicht erreichbar", 60e3);
-          window.setTimeout(() => {
-            this.unsub = undefined;
-            this.requestUpdate();
-          }, 60e3);
-          return undefined;
-        });
+  private hassAt = 0;
+  private hassTimer?: number;
+
+  /**
+   * In einem Haus mit vielen Sensoren meldet HA mehrmals je Sekunde etwas, und jedes Mal rechnete die ganze Seite neu.
+   * Eine einzelne Änderung kommt sofort an, ein Schwall höchstens viermal je Sekunde – der letzte Stand immer.
+   * Auslöser von Momenten warten nie: Eine Klingel ist oft kürzer an als die Viertelsekunde.
+   */
+  protected shouldUpdate(changed: PropertyValues): boolean {
+    const old = changed.get("hass") as Hass | undefined;
+    if (changed.size === 1 && old && this.disp && !this.config?.events.some((ev) => triggersOf(ev).some((id) => old.states[id]?.state !== this.hass?.states[id]?.state))) {
+      const wait = this.hassAt + HASS_EVERY_MS - Date.now();
+      if (wait > 0) {
+        this.hassTimer ??= window.setTimeout(() => {
+          this.hassTimer = undefined;
+          this.requestUpdate();
+        }, wait);
+        return false;
+      }
     }
+    this.hassAt = Date.now();
+    return true;
+  }
+
+  protected updated(): void {
+    if (this.hass)
+      this.stopConfig ??= keepLive<{ config: AmbiframeConfig }>(
+        this.hass,
+        (msg) => {
+          // Nach Wiederverbinden (HA-Neustart) kommt dieselbe Konfiguration erneut – dann einfach weiterlaufen
+          const text = JSON.stringify(msg.config);
+          if (text !== this.configText) {
+            this.configText = text;
+            this.config = msg.config;
+          }
+          const id = this.resolveDisplay(msg.config);
+          if (id !== this.displayId) this.displayId = id;
+          if (this.autoSafe === "Ambiframe nicht erreichbar") this.leaveSafe();
+        },
+        { type: "ambiframe/config/subscribe" },
+        (err) => {
+          console.warn("Ambiframe nicht erreichbar:", err.message ?? err);
+          // Ohne Konfiguration nur Uhr und Wetter; mit Konfiguration (HA startet gerade neu) läuft die Anzeige weiter
+          if (!this.config) this.enterSafe("Ambiframe nicht erreichbar", 60e3);
+        },
+      );
     if (this.hass && this.displayId !== this.connectedTo) this.connectDisplay();
     this.disp?.setPaused(this.paused);
     this.disp?.setGuest(this.guest);
     this.disp?.setKids(this.kids);
+    if (this.disp) this.disp.pin.length = this.pin;
     this.firePending();
   }
 
@@ -562,7 +595,6 @@ class AmbiframeDisplayPanel extends LitElement {
     const id = this.displayId;
     this.connectedTo = id;
     if (!this.hass || !id) return;
-    // Das Abo erneuert sich nach einem HA-Neustart von selbst
     const msg = {
       type: "ambiframe/display/connect",
       display_id: id,
@@ -573,19 +605,20 @@ class AmbiframeDisplayPanel extends LitElement {
       origin: location.origin,
     };
     const settings = fullySettings();
-    const conn = this.hass.connection;
-    const subscribe = (m: Record<string, unknown>) => conn.subscribeMessage<Command>((cmd) => this.onCommand(cmd), m);
-    this.connection = (settings ? subscribe({ ...msg, fully_settings: settings }) : subscribe(msg))
+    const connect = (m: Record<string, unknown>) => keepLive<Command>(this.hass!, (cmd) => this.onCommand(cmd), m, (err) => {
       // Älterer Server (Update eingespielt, HA noch nicht neu gestartet) kennt „fully_settings“ nicht
-      .catch(() => (settings ? subscribe(msg) : undefined))
-      .catch(() => undefined);
+      if (!("fully_settings" in m) || err.code !== "invalid_format") return;
+      this.stopDisplay?.();
+      this.stopDisplay = connect(msg);
+    });
+    this.stopDisplay = connect(settings ? { ...msg, fully_settings: settings } : msg);
     this.heartbeat = window.setInterval(() => void this.report(), HEARTBEAT_MS);
   }
 
   private disconnectDisplay(): void {
     clearInterval(this.heartbeat);
-    void this.connection?.then((u) => u?.()).catch(() => undefined);
-    this.connection = undefined;
+    this.stopDisplay?.();
+    this.stopDisplay = undefined;
     this.connectedTo = "";
   }
 
@@ -593,13 +626,11 @@ class AmbiframeDisplayPanel extends LitElement {
   private mountGen = 0;
 
   /**
-   * Nach einem HA-Neustart erneuert die HA-Verbindung alle Abos genau einmal. War Ambiframe (oder das Wetter) da noch
-   * nicht geladen, sind sie für immer weg, obwohl die Verbindung steht. Dann alles neu abonnieren, ohne die Seite neu zu laden.
+   * HA kennt dieses Display nicht mehr (Integration neu geladen, die Verbindung steht noch): neu anmelden und die Anzeige
+   * frisch aufbauen, damit auch Kacheln neu fragen, deren Abruf beim Start von HA scheiterte.
    */
   private reconnect(): void {
     if (this.disp?.busy) return; // Klingel oder Bedienung läuft – der nächste Herzschlag versucht es wieder
-    void this.unsub?.then((u) => u?.()).catch(() => undefined);
-    this.unsub = undefined;
     this.disconnectDisplay();
     this.mountGen++;
     this.requestUpdate();
@@ -621,7 +652,7 @@ class AmbiframeDisplayPanel extends LitElement {
       let res: { version?: string; known?: boolean } | undefined;
       try {
         // „Warum diese Seite?“ reist im Gerätezustand mit – die Zustand-Seite im Studio zeigt es
-        res = await this.hass.callWS<{ version?: string; known?: boolean }>({ ...msg, health: { ...(await deviceHealth()), why: this.disp?.explain() } });
+        res = await this.hass.callWS<{ version?: string; known?: boolean }>({ ...msg, health: { ...(await deviceHealth()), saver: !!this.disp?.ctx?.saver, why: this.disp?.explain(), ...(this.inCard && { card: true }) } });
       } catch {
         // Älterer Server (z. B. nach Update noch nicht neu gestartet) kennt „health“ nicht – der Herzschlag muss trotzdem ankommen
         res = await this.hass.callWS<{ version?: string; known?: boolean }>(msg);
@@ -635,11 +666,16 @@ class AmbiframeDisplayPanel extends LitElement {
 
   private onPage = (): void => void this.report();
   private onVisibility = (): void => void this.report();
+  /** Am Display erledigt → HA sagt es den anderen Geräten (ältere Fassung ohne den Befehl: bleibt hier) */
+  private onDone = (e: Event): void => {
+    if (this.connectedTo) void this.hass?.callWS({ type: "ambiframe/display/done", display_id: this.connectedTo, client_id: CLIENT_ID, ids: (e as CustomEvent<string[]>).detail.slice(0, 50) }).catch(() => undefined);
+  };
 
   private onCommand(cmd: Command): void {
     const disp = this.disp;
     switch (cmd.command) {
       case "hello":
+        this.offlineSince = 0; // heal schaut nur jede Minute nach – ein kurzer Abriss genau dann ist kein langer Ausfall
         this.forcedSafe = !!(cmd as { safe?: boolean }).safe;
         this.paused = !!cmd.paused;
         disp?.setPaused(this.paused);
@@ -647,6 +683,8 @@ class AmbiframeDisplayPanel extends LitElement {
         disp?.setGuest(this.guest);
         this.kids = !!cmd.kids;
         disp?.setKids(this.kids);
+        this.pin = cmd.pin ?? 0;
+        if (disp) disp.pin.length = this.pin;
         this.checkVersion(cmd.version);
         void this.report();
         break;
@@ -658,8 +696,15 @@ class AmbiframeDisplayPanel extends LitElement {
         this.kids = cmd.on;
         disp?.setKids(cmd.on);
         break;
+      case "pin":
+        this.pin = cmd.length;
+        if (disp) disp.pin.length = cmd.length;
+        break;
+      case "photo":
+        disp?.photoHidden(cmd.id, cmd.hidden);
+        break;
       case "show_page":
-        disp?.showPage(cmd.page);
+        disp?.showPage(cmd.page, cmd.voice);
         break;
       case "next":
         disp?.next();
@@ -684,6 +729,9 @@ class AmbiframeDisplayPanel extends LitElement {
         // Benachrichtigung aus HA (notify.ambiframe_*, ambiframe.notify)
         disp?.showMessage(cmd);
         break;
+      case "done":
+        disp?.doneElsewhere(cmd.ids);
+        break;
       case "safe":
         this.forcedSafe = cmd.on;
         if (!cmd.on) this.leaveSafe();
@@ -694,14 +742,37 @@ class AmbiframeDisplayPanel extends LitElement {
 
   /** Neue Ambiframe-Version installiert → einmal neu laden (keine Endlosschleife, falls der Cache hängt). */
   private checkVersion(server?: string): void {
-    if (!server || server === VERSION) return;
+    if (!server || server === VERSION || server === this.wanted) return;
     try {
       if (sessionStorage.getItem("ambiframe-reloaded-for") === server) return;
-      sessionStorage.setItem("ambiframe-reloaded-for", server);
     } catch {
       /* ohne Speicher trotzdem versuchen */
     }
+    this.wanted = server;
     this.reloadWhenIdle();
+  }
+
+  /** Neue Version, auf die dieses Display gerade wartet */
+  private wanted = "";
+
+  private reloadNow(reason: string): void {
+    try {
+      if (this.wanted) sessionStorage.setItem("ambiframe-reloaded-for", this.wanted);
+    } catch {
+      /* privates Fenster */
+    }
+    markReload(reason);
+    location.reload();
+  }
+
+  /**
+   * Verbunden und fertig gestartet? Mitten im Neustart von HA bliebe das iPad auf einer halb geladenen Seite stehen.
+   * Länger als eine Minute ohne Verbindung: Dann ist das Neuladen gerade die Rettung (heal), es muss nur HA antworten.
+   */
+  private get haReady(): boolean {
+    const { connection, config } = this.hass ?? {};
+    if ((connection as { connected?: boolean } | undefined)?.connected === false) return !!this.offlineSince && Date.now() - this.offlineSince > 60e3;
+    return (config?.state ?? "RUNNING") === "RUNNING";
   }
 
   /** Nicht mitten in Klingel, Kamera oder Bedienung neu laden – und nie bei ausgeschaltetem Bildschirm */
@@ -723,16 +794,16 @@ class AmbiframeDisplayPanel extends LitElement {
       document.addEventListener("visibilitychange", onVisible);
       return;
     }
-    if (this.disp?.busy) {
-      this.reloadTimer = window.setTimeout(() => this.reloadWhenIdle(reason), 10e3);
-      return;
-    }
+    const later = () => (this.reloadTimer = window.setTimeout(() => this.reloadWhenIdle(reason), 10e3));
+    if (this.disp?.busy || !this.haReady) return void later();
     // HA liefert das Bundle ohne Cache-Vorgabe – erst frisch holen, sonst lädt der Browser evtl. die alte Fassung neu
     const fresh = fetch(import.meta.url, { cache: "reload" }).catch(() => undefined);
     const timeout = new Promise((r) => setTimeout(r, 8000));
-    void Promise.race([fresh, timeout]).then(() => {
-      markReload(reason);
-      location.reload();
+    void Promise.race([fresh, timeout]).then(async () => {
+      const up = await serverUp();
+      if (!this.isConnected) return;
+      if (up && this.haReady) this.reloadNow(reason);
+      else later();
     });
   }
 
@@ -763,7 +834,7 @@ class AmbiframeDisplayPanel extends LitElement {
       ${this.reloadOffer
         ? html`<div class="reload-offer" role="status">
             <span>${this.reloadOffer} – ${t("Ambiframe sollte neu geladen werden.")}</span>
-            <button @click=${() => { markReload(t("Am Gerät neu geladen")); location.reload(); }}>${t("Neu laden")}</button>
+            <button @click=${() => this.reloadNow(t("Am Gerät neu geladen"))}>${t("Neu laden")}</button>
             <button class="later" @click=${() => (this.reloadOffer = "")}>${t("Später")}</button>
           </div>`
         : nothing}

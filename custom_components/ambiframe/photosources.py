@@ -42,9 +42,10 @@ _NASA_TOPICS = ("webb nebula", "webb galaxy", "hubble nebula", "hubble galaxy", 
 # Keine Grafiken, Diagramme oder Logos – nur Aufnahmen
 _NASA_SKIP = re.compile(r"diagram|chart|graph|illustration|infographic|logo|poster|artist|concept|animation|render|map", re.I)
 
-# Geteiltes Google-Fotos-Album: Bildadressen stehen in der öffentlichen Albumseite als ["https://lh3…",Breite,Höhe,…]
+# Geteiltes Google-Fotos-Album: Bilder stehen in der öffentlichen Albumseite als ["AF1Qip…",["https://lh3…",Breite,Höhe,…]
+# (die Kennung davor bleibt gleich, auch wenn sich die Adresse ändert)
 _GOOGLE_LINK = re.compile(r"^https://(photos\.app\.goo\.gl/|photos\.google\.com/(u/\d+/)?share/)")
-_GOOGLE_PHOTO = re.compile(r'\["(https://lh3\.googleusercontent\.com/pw/[A-Za-z0-9_-]+)",(\d+),(\d+)')
+_GOOGLE_PHOTO = re.compile(r'(?:\["(AF1Qip[A-Za-z0-9_-]*)",)?\["(https://lh3\.googleusercontent\.com/pw/[A-Za-z0-9_-]+)",(\d+),(\d+)')
 # Ohne Browser-Kennung liefert Google nur eine leere JavaScript-Hülle statt der Albumseite
 _BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 MAX_GOOGLE = 300
@@ -79,16 +80,16 @@ def google_link(url: str | None) -> bool:
     return bool(_GOOGLE_LINK.match(url or ""))
 
 
-def parse_google_album(page: str) -> list[dict[str, str]]:
+def parse_google_album(page: str) -> list[dict[str, Any]]:
     """Fotos aus der HTML-Seite eines geteilten Albums (jede Adresse einmal)."""
     seen: set[str] = set()
-    photos: list[dict[str, str]] = []
-    for url, _width, _height in _GOOGLE_PHOTO.findall(page):
+    photos: list[dict[str, Any]] = []
+    for photo_id, url, width, height in _GOOGLE_PHOTO.findall(page):
         if url in seen:
             continue
         seen.add(url)
         # Größe an Google anhängen: höchstens 2560 × 1440, Seitenverhältnis bleibt
-        photos.append({"url": f"{url}=w2560-h1440", "credit": ""})
+        photos.append({"url": f"{url}=w2560-h1440", "credit": "", "w": int(width), "h": int(height)} | ({"id": photo_id} if photo_id else {}))
     # shortcut: nur die erste Seite des Albums (bis ~300 Fotos); für größere Alben Googles Blättern nachbauen
     return photos[:MAX_GOOGLE]
 
@@ -122,7 +123,7 @@ class PhotoSources:
         try:
             photos = await fetch(language)
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as err:
-            _LOGGER.debug("Ambiframe: Bilder von %s nicht abrufbar: %s", source, err)
+            _LOGGER.debug("Ambiframe: could not fetch pictures from %s: %s", source, err)
             return cached[1] if cached else []
         if photos:
             self._cache[key] = (time.monotonic(), photos)
@@ -232,7 +233,7 @@ class PhotoSources:
     async def async_google(self, url: str) -> list[dict[str, str]]:
         """Fotos eines geteilten Google-Fotos-Albums (Link mit „Teilen → Link erstellen“)."""
         if not google_link(url):
-            raise HomeAssistantError("Kein Link zu einem geteilten Google-Fotos-Album")
+            raise HomeAssistantError("not a link to a shared Google Photos album")
         cached = self._cache.get(url)
         if cached and time.monotonic() - cached[0] < GOOGLE_CACHE_SECONDS:
             return cached[1]
@@ -242,14 +243,14 @@ class PhotoSources:
                 resp.raise_for_status()
                 page = await resp.text()
         except (aiohttp.ClientError, TimeoutError) as err:
-            _LOGGER.warning("Ambiframe: Google-Fotos-Album nicht erreichbar: %s", err)
+            _LOGGER.warning("Ambiframe: could not reach the Google Photos album: %s", err)
             album_status(self.hass, "Google Photos", False)
             return cached[1] if cached else []
         photos = parse_google_album(page)
         album_status(self.hass, "Google Photos", bool(photos))
         if not photos:
             # Auch wenn Google die Seite umbaut: die letzten guten Fotos weiterzeigen
-            _LOGGER.warning("Ambiframe: Im Google-Fotos-Album wurden keine Fotos gefunden – ist der Link öffentlich geteilt?")
+            _LOGGER.warning("Ambiframe: no photos found in the Google Photos album – is the link shared publicly?")
             return cached[1] if cached else []
         self._cache[url] = (time.monotonic(), photos)
         return photos

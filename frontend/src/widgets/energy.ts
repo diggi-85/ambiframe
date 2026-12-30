@@ -1,5 +1,6 @@
 // Energie: Strompreis-Verlauf (Tibber) und Leistung (PV gegen Verbrauch)
-import { t } from "../i18n";
+import { addDays } from "../calendar";
+import { errText, t } from "../i18n";
 import { css, html, nothing, svg } from "lit";
 import { anyIcon } from "../icons";
 import { coinIcon, solarHouse } from "./scenes";
@@ -8,15 +9,15 @@ import type { Hass } from "../types";
 import { fmt, fmtTime, numberOf, stateOf, valueOf } from "../util";
 import { AfTickingWidget, DENSITY_LIMITS, define } from "./base";
 
-interface PricePoint {
+export interface PricePoint {
   start: Date;
   price: number;
 }
 
 /** Preise werden einmal pro Display geladen und 15 Minuten wiederverwendet. */
-const priceCache: { at: number; homes: Record<string, PricePoint[]>; loading?: Promise<void>; error?: string } = { at: 0, homes: {} };
+export const priceCache: { at: number; homes: Record<string, PricePoint[]>; loading?: Promise<void>; error?: string } = { at: 0, homes: {} };
 
-const loadPrices = (hass: Hass): Promise<void> => {
+export const loadPrices = (hass: Hass): Promise<void> => {
   if (priceCache.loading) return priceCache.loading;
   priceCache.loading = hass
     .callWS<{ homes: Record<string, { start: string; price: number }[]> }>({ type: "ambiframe/tibber/prices" })
@@ -26,8 +27,8 @@ const loadPrices = (hass: Hass): Promise<void> => {
       );
       priceCache.error = undefined;
     })
-    .catch((err: { message?: string }) => {
-      priceCache.error = err?.message ?? String(err);
+    .catch((err) => {
+      priceCache.error = errText(err);
     })
     .finally(() => {
       priceCache.at = Date.now();
@@ -36,7 +37,7 @@ const loadPrices = (hass: Hass): Promise<void> => {
   return priceCache.loading;
 };
 
-const ct = (eur: number, digits = 1) => `${fmt(eur * 100, digits)} ct`;
+export const ct = (eur: number, digits = 1) => `${fmt(eur * 100, digits)} ct`;
 export const watt = (w: number | null) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${fmt(w / 1000, 1)} kW` : `${fmt(w, 0)} W`);
 
 /** Stundenmittel aus Viertelstunden. */
@@ -197,11 +198,9 @@ class AfPrice extends AfTickingWidget {
     if (!all.length) {
       return html`${label}<div class="muted" style="margin-top:16px">${priceCache.error ?? (priceCache.at ? t("Keine Preisdaten") : t("Lädt …"))}</div>`;
     }
-    const startToday = new Date();
-    startToday.setHours(0, 0, 0, 0);
-    const endTomorrow = startToday.getTime() + 2 * 864e5;
-    const hours = hourly(all.filter((p) => p.start.getTime() >= startToday.getTime() && p.start.getTime() < endTomorrow));
-    const today = hours.filter((h) => h.start.getTime() < startToday.getTime() + 864e5);
+    const [midnight, tomorrow, after] = [0, 1, 2].map((n) => addDays(new Date(), n));
+    const hours = hourly(all.filter((p) => p.start >= midnight && p.start < after));
+    const today = hours.filter((h) => h.start < tomorrow);
     const shown = o.tomorrow === false ? today : hours;
     const nowQuarter = [...all].reverse().find((p) => p.start.getTime() <= Date.now());
     const current = o.entity ? numberOf(this.hass, o.entity) ?? nowQuarter?.price : nowQuarter?.price;

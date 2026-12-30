@@ -5,6 +5,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { t } from "../i18n";
 import "../display/display";
 import { BASE, GRID_STEP, cellRect, layoutOf, snap, type Orientation, type Pos } from "../display/grid";
+import { fixedFor, fixedPos, standing, within } from "../display/fixed";
 import type { Hass, AmbiframeConfig, WidgetConfig } from "../types";
 import { checkConditions } from "../util";
 import { define } from "../widgets/base";
@@ -31,6 +32,8 @@ export class AfCanvas extends LitElement {
     orientation: { attribute: false },
     scale: { state: true },
     grid: { type: Boolean },
+    zones: { attribute: false },
+    under: { state: true },
   };
 
   hass?: Hass;
@@ -42,6 +45,10 @@ export class AfCanvas extends LitElement {
   selection: string[] = [];
   orientation: Orientation = "landscape";
   grid = true;
+  /** Bereiche zeigen, die Laufband, Musik und Momente verdecken */
+  zones = true;
+  /** Kacheln, die unter dem Laufband liegen (das steht immer da, alles andere kommt und geht) */
+  private under = "";
   private scale = 0.5;
   private drag?: Drag;
   private resize = new ResizeObserver(() => this.measure());
@@ -62,6 +69,16 @@ export class AfCanvas extends LitElement {
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has("orientation")) this.measure();
+  }
+
+  /** Aus dem gezeichneten Display gemessen – nur dort steht die wirkliche Höhe der Bänder */
+  protected async updated(): Promise<void> {
+    const display = this.renderRoot.querySelector("af-display") as (HTMLElement & { updateComplete: Promise<unknown> }) | null;
+    await display?.updateComplete;
+    const top = display?.shadowRoot?.querySelector(".zones .dock")?.getBoundingClientRect().top;
+    // ein paar Pixel Rand der Kachel dürfen darunter liegen
+    const slack = 8 * this.scale;
+    this.under = top === undefined ? "" : [...this.renderRoot.querySelectorAll<HTMLElement>(".box")].filter((b) => b.getBoundingClientRect().bottom > top + slack).map((b) => b.dataset.id).join("|");
   }
 
   connectedCallback(): void {
@@ -117,17 +134,13 @@ export class AfCanvas extends LitElement {
   }
 
   /** Hilfslinien: Kanten und Mitten der gezogenen Widgets, die mit anderen bündig sind (in Pixeln der Bühne) */
-  private guides(layout: Record<string, Pos>): { v: number[]; h: number[] } {
+  private guides(rects: Map<string, ReturnType<typeof cellRect>>): { v: number[]; h: number[] } {
     const d = this.drag;
     if (!d) return { v: [], h: [] };
-    const g = this.stage;
     const moving = new Set(d.group.map((x) => x.id));
-    const edges = (p: Pos) => {
-      const r = cellRect(g, p);
-      return { v: [r.left, r.left + r.width / 2, r.left + r.width], h: [r.top, r.top + r.height / 2, r.top + r.height] };
-    };
-    const mine = Object.entries(layout).filter(([id]) => moving.has(id)).map(([, p]) => edges(p));
-    const others = Object.entries(layout).filter(([id]) => !moving.has(id)).map(([, p]) => edges(p));
+    const edges = (r: ReturnType<typeof cellRect>) => ({ v: [r.left, r.left + r.width / 2, r.left + r.width], h: [r.top, r.top + r.height / 2, r.top + r.height] });
+    const mine = [...rects].filter(([id]) => moving.has(id)).map(([, r]) => edges(r));
+    const others = [...rects].filter(([id]) => !moving.has(id)).map(([, r]) => edges(r));
     const hit = (a: number[], b: number[]) => a.filter((x) => b.some((y) => Math.abs(x - y) < 0.5));
     const v = new Set<number>();
     const h = new Set<number>();
@@ -143,6 +156,7 @@ export class AfCanvas extends LitElement {
     if (!this.drag) return;
     this.emit("move", { moves: [], done: true });
     this.drag = undefined;
+    this.requestUpdate();
   }
 
   render() {
@@ -150,11 +164,24 @@ export class AfCanvas extends LitElement {
     const s = this.scale;
     const g = this.stage;
     const layout = layoutOf(page?.widgets ?? [], this.orientation);
-    const guides = this.guides(layout);
+    // Feste Kacheln liegen als Sperrfläche über der Seite; rückt sie für eine zusammen, rücken die Rahmen mit
+    const stand = page && standing(fixedFor(this.config, this.displayId), page, g, this.orientation, { framed: page.background?.type === "photo" && !!page.background.layout });
+    const pillars = page ? fixedFor(this.config, this.displayId).filter((w) => !stand!.away[w.id]) : [];
+    for (const w of pillars) layout[w.id] = fixedPos(w, this.orientation);
+    const { g: inner, dx, dy } = stand?.room ? within(g, stand.room) : { g, dx: 0, dy: 0 };
+    const rects = new Map(
+      [...(page?.widgets ?? []), ...pillars].filter((w) => layout[w.id]).map((w) => {
+        if (pillars.includes(w)) return [w.id, cellRect(g, layout[w.id])];
+        const r = cellRect(inner, layout[w.id]);
+        return [w.id, { ...r, left: r.left + dx, top: r.top + dy }];
+      }),
+    );
+    const guides = this.guides(rects);
     const many = this.selection.length > 1;
     return html`<div class="frame" style="width:${g.w * s}px;height:${g.h * s}px">
       <af-display
         preview
+        ?zones=${this.zones || !!this.drag}
         .hass=${this.hass}
         .config=${this.config}
         display-id=${this.displayId}
@@ -164,24 +191,28 @@ export class AfCanvas extends LitElement {
       <div class="edit" @pointerdown=${() => this.emit("select", { id: null })} @pointermove=${this.move} @pointerup=${this.up} @pointercancel=${this.up}>
         ${this.grid
           ? Array.from({ length: g.cols * g.rows }, (_, i) => {
-              const r = cellRect(g, { x: i % g.cols, y: Math.floor(i / g.cols), w: 1, h: 1 });
-              return html`<i class="cell" style="left:${r.left * s}px;top:${r.top * s}px;width:${r.width * s}px;height:${r.height * s}px"
+              const r = cellRect(inner, { x: i % g.cols, y: Math.floor(i / g.cols), w: 1, h: 1 });
+              return html`<i class="cell" style="left:${(r.left + dx) * s}px;top:${(r.top + dy) * s}px;width:${r.width * s}px;height:${r.height * s}px"
                 ><b class="half v"></b><b class="half h"></b
               ></i>`;
             })
           : nothing}
-        ${(page?.widgets ?? []).map((w) => {
+        ${[...(page?.widgets ?? []), ...pillars].map((w) => {
           const pos = layout[w.id];
-          if (!pos) return nothing;
-          const r = cellRect(g, pos);
+          const r = rects.get(w.id);
+          if (!pos || !r) return nothing;
+          const fixed = pillars.includes(w);
           const sel = this.selected === w.id || this.selection.includes(w.id);
+          const under = this.under.split("|").includes(w.id);
           const hidden = !checkConditions(this.hass, w.show_if, { display: this.displayId, orientation: this.orientation });
           return html`<div
-            class="box ${sel ? "sel" : ""} ${hidden ? "hidden" : ""}"
+            class="box ${fixed ? "fixed" : ""} ${sel ? "sel" : ""} ${hidden ? "hidden" : ""} ${under ? "under" : ""}"
+            data-id=${w.id}
             style="left:${r.left * s}px;top:${r.top * s}px;width:${r.width * s}px;height:${r.height * s}px"
             @pointerdown=${(e: PointerEvent) => this.down(e, w, pos, "move", layout)}
           >
-            <span class="tag">${t(WIDGETS[w.type]?.name ?? w.type)}${hidden ? ` · ${t("bedingt")}` : ""}</span>
+            ${fixed && !sel ? html`<span class="tag pinned">${t("fest")}</span>` : nothing}
+            <span class="tag">${t(WIDGETS[w.type]?.name ?? w.type)}${fixed ? ` · ${t("auf allen Seiten")}` : ""}${hidden ? ` · ${t("bedingt")}` : ""}${under ? ` · ${t("ragt unter das Laufband")}` : ""}</span>
             ${sel && !many ? html`<span class="handle" @pointerdown=${(e: PointerEvent) => this.down(e, w, pos, "resize", layout)}></span>` : nothing}
           </div>`;
         })}
@@ -257,6 +288,23 @@ export class AfCanvas extends LitElement {
       border-style: dotted;
       background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 8px, transparent 8px 16px);
     }
+    /* Sperrfläche: hier steht auf jeder Seite dieselbe Kachel – schraffiert wie das Laufband */
+    .box.fixed {
+      border: 2px dashed #ff9d3c;
+      background: repeating-linear-gradient(45deg, rgba(255, 157, 60, 0.2) 0 8px, transparent 8px 16px);
+    }
+    .box.fixed.sel {
+      border: 2px solid var(--primary-color, #f4b14a);
+    }
+    .box.fixed .tag {
+      color: #ffc98f;
+    }
+    .box.fixed .pinned {
+      opacity: 1;
+    }
+    .box.fixed:hover .pinned {
+      opacity: 0;
+    }
     .tag {
       position: absolute;
       left: 6px;
@@ -271,6 +319,13 @@ export class AfCanvas extends LitElement {
       pointer-events: none;
       white-space: nowrap;
     }
+    .box.under {
+      border-color: #ff9d3c;
+    }
+    .box.under .tag {
+      color: #ffc98f;
+    }
+    .box.under .tag,
     .box:hover .tag,
     .box.sel .tag {
       opacity: 1;

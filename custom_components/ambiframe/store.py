@@ -20,37 +20,29 @@ from homeassistant.util import dt as dt_util
 from .const import BING_CACHE_SECONDS, BING_URL, PRICE_CACHE_SECONDS, SIGNAL_CONFIG_UPDATED, STORAGE_KEY, STORAGE_VERSION
 from .airplay import AirPlayCaster
 from .daily import DailyService
+from .holiday import HolidayService
 from .defaults import build_default_config
+from .family import Family
 from .fully import FullyLink
 from .stream import StreamManager
+from .hidden import HiddenPhotos
 from .hub import DisplayHub
 from .icloud import ICloudAlbum
+from .insights import Insights
 from .photosources import PhotoSources
+from .pin import Pin
+from .places import FolderInfo, PlaceNames
 from .routes import RouteService
 from .doorlog import DoorLog
 from .history import History
 from .news import NewsService
+from .stats import PageStats
 from .summary import SummaryService
 from .validation import validate_config
 from .versions import Versions
+from .voice import VoicePages
 
 _LOGGER = logging.getLogger(__name__)
-
-# Früherer Name „Wandbild“: dessen Daten einmalig übernehmen (die alten Dateien bleiben als Sicherung liegen)
-_LEGACY = "wandbild"
-_LEGACY_SUFFIXES = ("", ".previous", ".summary", ".devices")
-
-
-async def _async_migrate_legacy(hass: HomeAssistant) -> None:
-    for suffix in _LEGACY_SUFFIXES:
-        new: Store[Any] = Store(hass, STORAGE_VERSION, f"{STORAGE_KEY}{suffix}")
-        if await new.async_load() is not None:
-            continue
-        data = await Store[Any](hass, STORAGE_VERSION, f"{_LEGACY}{suffix}").async_load()
-        if data is not None:
-            await new.async_save(data)
-            _LOGGER.info("Ambiframe: Daten aus .storage/%s%s übernommen", _LEGACY, suffix)
-
 
 _BING_MARKETS = {"de": "de-DE", "en": "en-US", "fr": "fr-FR", "nl": "nl-NL", "it": "it-IT", "es": "es-ES"}
 
@@ -77,30 +69,42 @@ class AmbiframeStore:
         self.streams = StreamManager(hass, self)
         self.news = NewsService(hass)
         self.daily = DailyService(hass)
+        self.holidays = HolidayService(hass)
         self.airplay = AirPlayCaster(hass)
-        self.icloud = ICloudAlbum(hass)
+        names = PlaceNames(hass)
+        self.icloud = ICloudAlbum(hass, names)
+        self.folder_info = FolderInfo(hass, names)
         self.photo_sources = PhotoSources(hass)
         self.routes = RouteService(hass)
         self.doorlog = DoorLog(hass, self)
         self.history = History(hass, lambda: self.config)
+        self.insights = Insights(hass, lambda: self.config)
+        self.stats = PageStats(hass, lambda: self.config)
+        self.pin = Pin(hass)
+        self.family = Family(hass)
+        self.hidden = HiddenPhotos(hass)
+        self.voice = VoicePages(hass, self.hub)
         self.summarizer = SummaryService(hass, self)
 
     async def async_load(self) -> None:
-        await _async_migrate_legacy(self.hass)
         data = await self._store.async_load()
         self.previous = await self._previous.async_load()
         await self.fully.async_load()
         await self.history.async_load()
+        await self.stats.async_load()
+        await self.pin.async_load()
+        await self.family.async_load()
+        await self.hidden.async_load()
         if data is None:
             data = validate_config(build_default_config(self.hass))
             await self._store.async_save(data)
-            _LOGGER.info("Ambiframe: Startkonfiguration mit %d Seiten angelegt", len(data["pages"]))
+            _LOGGER.info("Ambiframe: created the starting configuration with %d pages", len(data["pages"]))
         else:
             try:
                 data = validate_config(data)
             except vol.Invalid as err:
                 # Lieber mit der gespeicherten Fassung starten als das Display leer zu lassen
-                _LOGGER.warning("Ambiframe: gespeicherte Konfiguration ist ungültig: %s", err)
+                _LOGGER.warning("Ambiframe: the stored configuration is invalid: %s", err)
         self.config = data
         await self.versions.async_load(data, self.previous)
 
@@ -129,7 +133,7 @@ class AmbiframeStore:
                 resp.raise_for_status()
                 data = await resp.json(content_type=None)
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            _LOGGER.debug("Ambiframe: Bing-Bilder nicht abrufbar: %s", err)
+            _LOGGER.debug("Ambiframe: could not fetch the Bing pictures: %s", err)
             return self._bing
         self._bing = [
             {

@@ -40,7 +40,7 @@ def clean(answer: Any, colors: list[str]) -> dict[str, Any] | None:
 async def async_suggest(hass: HomeAssistant, ai_task: str | None, colors: list[str], language: str) -> dict[str, Any] | None:
     """Vorschlag holen; None, wenn keine KI da ist oder die Antwort nicht passt."""
     if not ai_task:
-        _LOGGER.warning("Ambiframe: keine KI für den Look gefunden (ai_task mit Gemini einrichten)")
+        _LOGGER.warning("Ambiframe: no AI found for the look (set up ai_task, for example with Gemini)")
         return None
     themes = [t for t in THEMES if t not in _SKIP]
     instructions = (
@@ -65,9 +65,9 @@ async def async_suggest(hass: HomeAssistant, ai_task: str | None, colors: list[s
             return_response=True,
         )
     except HomeAssistantError as err:
-        _LOGGER.warning("Ambiframe: Look-Vorschlag fehlgeschlagen: %s", err)
+        _LOGGER.warning("Ambiframe: look suggestion failed: %s", err)
         return None
     result = clean((response or {}).get("data"), colors)
     if result is None:
-        _LOGGER.warning("Ambiframe: KI-Antwort zum Look nicht verwertbar: %s", str(response)[:200])
+        _LOGGER.warning("Ambiframe: unusable AI answer for the look: %s", str(response)[:200])
     return result

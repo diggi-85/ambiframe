@@ -124,8 +124,9 @@ def build_default_config(hass: HomeAssistant) -> dict[str, Any]:
             "widgets": [
                 _w("titel", "text", 0, 0, 6, 1, text=tr(lang, "Zuhause"), style="label"),
                 _w("uhr", "clock", 9, 0, 3, 1, align="end", size="small"),
-                _w("raeume", "rooms", 0, 1, 8, 7, rooms=rooms, cold=16, warm=25),
-                _w("status", "status", 8, 1, 4, 7, windows="auto", lights="auto", waste=waste),
+                # Ohne Raumsensoren bliebe die Raumkachel leer
+                *([_w("raeume", "rooms", 0, 1, 8, 7, rooms=rooms, cold=16, warm=25)] if rooms else []),
+                _w("status", "status", 8 if rooms else 0, 1, 4 if rooms else 12, 7, windows="auto", lights="auto", waste=waste),
             ],
         }
     )

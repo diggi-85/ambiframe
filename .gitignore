@@ -11,7 +11,7 @@ __pycache__/
 .claude/settings.local.json
 
 # Python-Testumgebung
-.venv/
+.venv*/
 .pytest_cache/
 
 # Bildschirmfotos vom Tablet (lokal)

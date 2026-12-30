@@ -5,12 +5,18 @@ import { dump, load } from "js-yaml";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import "./canvas";
 import "./form";
-import type { Field } from "./form";
-import { t } from "../i18n";
-import { ACTION_FORM, ALIGN_FIELDS, WIDGET_LOOK_FIELDS, PAGE_FIELDS, PAGE_TEMPLATES, WIDGET_FIELDS, defaultOptions, slug, uniqueId } from "./schemas";
-import { BASE, GRID_STEP, layoutOf, type Orientation, type Pos } from "../display/grid";
+import { getPath, type Field } from "./form";
+import { errText, t } from "../i18n";
+import { WHEN, applyPage, whenOf, type NewPage } from "./page-recipes";
+import "./page-wizard";
+import { pageMatches, SEARCH_FROM } from "./page-search";
+import { lookTargets, spreadLook } from "./tile-look";
+import { ACTION_FORM, ALIGN_FIELDS, WIDGET_LOOK_FIELDS, PAGE_FIELDS, WIDGET_FIELDS, defaultOptions, slug, uniqueId } from "./schemas";
+import { BASE, GRID_STEP, cellRect, layoutOf, type Orientation, type Pos } from "../display/grid";
+import { fixedFor, fixedPos, meets, standing } from "../display/fixed";
+import { FIXED_FIELDS, dropFixed, dropOwn, fixedReach, reachText, release, standFixed } from "./fixed-tiles";
 import { anyIcon, iconSvg } from "../icons";
-import type { AmbiframeConfig, Hass, PageConfig, WidgetConfig } from "../types";
+import type { AmbiframeConfig, FixedTile, Hass, PageConfig, WidgetConfig } from "../types";
 import { missingEntities, pickFile, replaceEntity, saveFile } from "../share";
 import { define } from "../widgets/base";
 import { WIDGETS } from "../widgets/registry";
@@ -22,20 +28,26 @@ export type Note = { kind: "ok" | "error"; text: string };
 /** Widget-Katalog nach Themen – leichter zu finden als eine lange Reihe; Unbekanntes landet unter „Weitere“ */
 const PALETTE: [string, string[]][] = [
   ["Zeit", ["clock", "date", "dayclock", "analog", "wordclock", "pixel", "countdown", "timer"]],
-  ["Wetter und Natur", ["weather", "radar", "sky", "air"]],
-  ["Zuhause", ["rooms", "status", "warnings", "activity", "covers", "vacuum", "batteries", "persons", "map", "pet", "camera", "doorlog", "notifications"]],
-  ["Energie und Auto", ["power", "energyflow", "price", "consumers", "balance", "appliances", "car", "commute"]],
-  ["Alltag", ["important", "today", "agenda", "calendar", "waste", "todo", "board", "departures", "qr", "job"]],
-  ["Medien und Inhalte", ["media", "news", "newsvideo", "daily", "summary", "infoline", "image", "text", "headline"]],
+  ["Wetter und Natur", ["weather", "radar", "sunlight", "sky", "air"]],
+  ["Zuhause", ["rooms", "status", "warnings", "unusual", "activity", "covers", "vacuum", "batteries", "persons", "map", "pet", "camera", "doorlog", "notifications"]],
+  ["Energie und Auto", ["power", "energyflow", "price", "consumers", "balance", "year", "appliances", "beststart", "car", "commute"]],
+  ["Alltag", ["important", "today", "agenda", "calendar", "timetable", "meals", "chores", "holidays", "waste", "todo", "board", "departures", "qr", "job"]],
+  ["Medien und Inhalte", ["media", "playlists", "news", "newsvideo", "daily", "summary", "infoline", "image", "text", "headline"]],
   ["Werte und Diagramme", ["value", "list", "gauge", "chart", "card"]],
 ];
 
-export const paletteGroups = (advanced: boolean): [string, string[]][] => {
-  const shown = (type: string) => !!WIDGETS[type] && (advanced || type !== "card");
+/** Seite wie Kachel: oben der Inhalt, darunter „Sichtbarkeit“ und „Darstellung“ */
+const WHEN_KEYS = ["show_if", "boost_if", "kids", "private", "no_fixed"];
+const isMain = (f: Field) => ["name", "duration", "tickers"].includes(f.key) || f.key.startsWith("background.");
+export const PAGE_MAIN = PAGE_FIELDS.filter(isMain);
+export const PAGE_WHEN = PAGE_FIELDS.filter((f) => WHEN_KEYS.includes(f.key));
+export const PAGE_LOOK = PAGE_FIELDS.filter((f) => !isMain(f) && !WHEN_KEYS.includes(f.key));
+
+export const paletteGroups = (): [string, string[]][] => {
   const listed = new Set(PALETTE.flatMap(([, types]) => types));
   const rest = Object.keys(WIDGETS).filter((type) => !listed.has(type));
   return [...PALETTE, ["Weitere", rest] as [string, string[]]]
-    .map(([label, types]) => [label, types.filter(shown)] as [string, string[]])
+    .map(([label, types]) => [label, types.filter((type) => !!WIDGETS[type])] as [string, string[]])
     .filter(([, types]) => types.length);
 };
 
@@ -60,18 +72,20 @@ export class AfPageEditor extends LitElement {
   static properties = {
     hoverWidget: { state: true },
     find: { state: true },
+    pageFind: { state: true },
     hass: { attribute: false },
     config: { attribute: false },
     pageId: { attribute: false },
     displayId: { attribute: false },
-    advanced: { attribute: false },
     widgetId: { state: true },
     multi: { state: true },
     clip: { state: true },
     pageImport: { state: true },
     remap: { state: true },
     menu: { state: true },
+    wizard: { state: true },
     layout: { state: true },
+    zones: { state: true },
   };
 
   hass?: Hass;
@@ -82,7 +96,10 @@ export class AfPageEditor extends LitElement {
   /** Widget-Typ unter der Maus (Vorschau in der Seite) und Suchtext der Widget-Liste */
   hoverWidget = "";
   find = "";
-  advanced = false;
+  /** Suchtext der Seitenliste */
+  pageFind = "";
+  /** Verdeckte Bereiche dauerhaft zeigen – beim Ziehen erscheinen sie von selbst */
+  private zones = false;
   private widgetId: string | null = null;
   /** weitere ausgewählte Widgets neben widgetId (Mehrfachauswahl) */
   private multi: string[] = [];
@@ -91,6 +108,8 @@ export class AfPageEditor extends LitElement {
   /** Nach dem Import: Entitäten, die es hier nicht gibt */
   private remap: { page: string; missing: string[] } | null = null;
   private menu: "" | "page" | "widget" = "";
+  /** Assistent „Neue Seite“ offen */
+  private wizard = false;
   /** Anordnung quer oder hoch bearbeiten */
   private layout: Orientation = "landscape";
 
@@ -131,12 +150,12 @@ export class AfPageEditor extends LitElement {
     if (changed.has("pageId") || changed.has("layout")) this.multi = [];
     // Seite gelöscht oder per Rückgängig verschwunden: erste Seite nehmen
     if (this.config && !this.config.pages.some((p) => p.id === this.pageId)) this.pageId = this.config.pages[0]?.id ?? "";
-    if (this.widgetId && !this.page?.widgets.some((w) => w.id === this.widgetId)) this.widgetId = null;
+    if (this.widgetId && !this.tiles.some((w) => w.id === this.widgetId)) this.widgetId = null;
   }
 
   /** Alle ausgewählten Widgets der aktuellen Seite (das zuletzt angeklickte zuerst) */
   private get selection(): string[] {
-    const ids = new Set(this.page?.widgets.map((w) => w.id));
+    const ids = new Set(this.tiles.map((w) => w.id));
     return this.widgetId ? [this.widgetId, ...this.multi.filter((id) => id !== this.widgetId && ids.has(id))] : [];
   }
 
@@ -169,7 +188,7 @@ export class AfPageEditor extends LitElement {
 
   private selectedWidgets(): WidgetConfig[] {
     const ids = this.selection;
-    return clone((this.page?.widgets ?? []).filter((w) => ids.includes(w.id)));
+    return clone(this.tiles.filter((w) => ids.includes(w.id)));
   }
 
   private async copyWidgets(widgets = this.selectedWidgets()): Promise<void> {
@@ -188,7 +207,7 @@ export class AfPageEditor extends LitElement {
   private pasteWidgets(widgets: WidgetConfig[]): void {
     const page = this.page;
     if (!page || !widgets.length) return;
-    const taken = page.widgets.map((x) => x.id);
+    const taken = this.tiles.map((x) => x.id);
     const ids: string[] = [];
     const { dx, dy } = this.pasteShift(page, widgets);
     const portrait = page.widgets.some((o) => o.portrait);
@@ -203,6 +222,9 @@ export class AfPageEditor extends LitElement {
         w.x = Math.min(Math.max(0, (w.x ?? 0) + dx), 12 - w.w);
         w.y = Math.min(Math.max(0, (w.y ?? 0) + dy), 8 - w.h);
         w.options ??= {};
+        // Kopie einer festen Kachel: hier ist sie eine gewöhnliche
+        delete (w as FixedTile).displays;
+        delete (w as FixedTile).private;
         if (!portrait) delete w.portrait;
         else if (!w.portrait) w.portrait = { x: 0, y: Math.max(0, BASE.portrait.rows - Math.min(w.h, BASE.portrait.rows)), w: BASE.portrait.cols, h: Math.min(w.h, BASE.portrait.rows) };
         p.widgets.push(w);
@@ -219,7 +241,7 @@ export class AfPageEditor extends LitElement {
     while (at(n)) n++;
     if (n) return { dx: n, dy: n };
     const free = (dx: number, dy: number) =>
-      widgets.every((w) => page.widgets.every((o) => w.x + dx >= o.x + o.w || w.x + dx + w.w <= o.x || w.y + dy >= o.y + o.h || w.y + dy + w.h <= o.y));
+      widgets.every((w) => [...page.widgets, ...this.pillars("landscape")].every((o) => w.x + dx >= o.x + o.w || w.x + dx + w.w <= o.x || w.y + dy >= o.y + o.h || w.y + dy + w.h <= o.y));
     if (free(0, 0)) return { dx: 0, dy: 0 };
     const [left, top] = [Math.min(...widgets.map((w) => w.x)), Math.min(...widgets.map((w) => w.y))];
     const [right, bottom] = [Math.max(...widgets.map((w) => w.x + w.w)), Math.max(...widgets.map((w) => w.y + w.h))];
@@ -320,7 +342,7 @@ export class AfPageEditor extends LitElement {
       const raw = load(text) as any;
       this.importPage(raw?.ambiframe_page ?? raw);
     } catch (err) {
-      this.message = { kind: "error", text: t("Import fehlgeschlagen: {error}", { error: String((err as Error)?.message ?? err) }) };
+      this.message = { kind: "error", text: t("Import fehlgeschlagen: {error}", { error: errText(err) }) };
     }
   }
 
@@ -334,6 +356,11 @@ export class AfPageEditor extends LitElement {
     });
     const missing = r.missing.filter((x) => x !== from);
     this.remap = missing.length ? { ...r, missing } : null;
+  }
+
+  /** Kachel auswählen (vom Studio aus) */
+  open(tile: string): void {
+    this.widgetId = tile;
   }
 
   /** Seite aus Vorlage oder Import anlegen (neue ID, in die Wiedergabe des aktuellen Displays) */
@@ -384,17 +411,18 @@ export class AfPageEditor extends LitElement {
         e.preventDefault();
         const [dx, dy] = step[e.key];
         const g = BASE[this.layout];
-        const ws = (this.page?.widgets ?? []).filter((w) => this.selection.includes(w.id));
+        const ws = this.tiles.filter((w) => this.selection.includes(w.id));
         const cur = ws.map((w) => ({ id: w.id, pos: this.posOf(w) }));
         if (!cur.length) return;
         if (e.shiftKey) {
           // Größe nur beim angeklickten Widget
           const c = cur[0].pos;
           const next = { ...c, w: Math.min(Math.max(q, c.w + dx), g.cols - c.x), h: Math.min(Math.max(q, c.h + dy), g.rows - c.y) };
-          this.updatePage((p) => this.setPos(p, cur[0].id, next), "keys");
+          if (!this.blocked([{ id: cur[0].id, pos: next }])) this.updatePage((p, d) => this.setPos(p, cur[0].id, next, d), "keys");
         } else {
           const fits = cur.every(({ pos }) => pos.x + dx >= 0 && pos.x + pos.w + dx <= g.cols && pos.y + dy >= 0 && pos.y + pos.h + dy <= g.rows);
-          if (fits) this.updatePage((p) => cur.forEach(({ id, pos }) => this.setPos(p, id, { ...pos, x: pos.x + dx, y: pos.y + dy })), "keys");
+          const next = cur.map(({ id, pos }) => ({ id, pos: { ...pos, x: pos.x + dx, y: pos.y + dy } }));
+          if (fits && !this.blocked(next)) this.updatePage((p, d) => next.forEach(({ id, pos }) => this.setPos(p, id, pos, d)), "keys");
         }
       } else if (mod && e.key.toLowerCase() === "d") {
         e.preventDefault();
@@ -409,20 +437,47 @@ export class AfPageEditor extends LitElement {
     return this.config?.pages.find((p) => p.id === this.pageId);
   }
 
-  private get widget(): WidgetConfig | undefined {
-    return this.page?.widgets.find((w) => w.id === this.widgetId);
+  /** Kacheln auf der Leinwand: die der Seite und die festen dieses Displays */
+  private get tiles(): WidgetConfig[] {
+    return [...(this.page?.widgets ?? []), ...fixedFor(this.config, this.displayId)];
   }
 
-  private updatePage(fn: (p: PageConfig) => void, coalesce = ""): void {
+  private get widget(): WidgetConfig | undefined {
+    return this.tiles.find((w) => w.id === this.widgetId);
+  }
+
+  private isFixed = (id: string | null | undefined): boolean => !!this.config?.fixed?.some((w) => w.id === id);
+
+  /**
+   * Sperrflächen dieser Seite (feste Kacheln, die hier wirklich stehen). Leer, wenn die Seite für sie zusammenrückt –
+   * dann liegt ihr ganzes Raster schon daneben und nichts kann mehr darunter geraten.
+   */
+  private pillars(o: Orientation = this.layout): Pos[] {
+    const page = this.page;
+    const all = fixedFor(this.config, this.displayId);
+    if (!page || !all.length) return [];
+    const { away, room } = standing(all, page, BASE[o], o);
+    return room ? [] : all.filter((w) => !away[w.id]).map((w) => fixedPos(w, o));
+  }
+
+  /** Würde eine Kachel der Seite auf einer Sperrfläche landen? */
+  private blocked(next: { id: string; pos: Pos }[]): boolean {
+    const g = BASE[this.layout];
+    const taken = this.pillars().map((p) => cellRect(g, p));
+    return next.some(({ id, pos }) => !this.isFixed(id) && taken.some((r) => meets(r, cellRect(g, pos))));
+  }
+
+  private updatePage(fn: (p: PageConfig, d: AmbiframeConfig) => void, coalesce = ""): void {
     const id = this.pageId;
     this.mutate((d) => {
       const p = d.pages.find((x) => x.id === id);
-      if (p) fn(p);
+      if (p) fn(p, d);
     }, coalesce);
   }
 
   /** Position eines Widgets in der gerade bearbeiteten Ausrichtung */
   private posOf(w: WidgetConfig): Pos {
+    if (this.isFixed(w.id)) return fixedPos(w, this.layout);
     if (this.layout === "landscape") return { x: w.x, y: w.y, w: w.w, h: w.h };
     return layoutOf(this.page?.widgets ?? [], "portrait")[w.id] ?? { x: 0, y: 0, w: BASE.portrait.cols, h: 1 };
   }
@@ -431,7 +486,13 @@ export class AfPageEditor extends LitElement {
    * Position setzen. Hochkant: Bei der ersten Änderung wird die automatische Anordnung für alle Widgets der Seite
    * festgeschrieben – so verschiebt sich nichts anderes, wenn man ein Widget bewegt.
    */
-  private setPos(p: PageConfig, id: string, pos: Pos): void {
+  private setPos(p: PageConfig, id: string, pos: Pos, d: AmbiframeConfig): void {
+    const fixed = d.fixed?.find((o) => o.id === id);
+    if (fixed) {
+      if (this.layout === "landscape") Object.assign(fixed, pos);
+      else fixed.portrait = { ...pos };
+      return;
+    }
     const wd = p.widgets.find((o) => o.id === id);
     if (!wd) return;
     if (this.layout === "landscape") {
@@ -447,24 +508,18 @@ export class AfPageEditor extends LitElement {
 
   private updateWidget(fn: (w: WidgetConfig) => void, coalesce = ""): void {
     const id = this.widgetId;
-    this.updatePage((p) => {
-      const w = p.widgets.find((x) => x.id === id);
+    this.updatePage((p, d) => {
+      const w = p.widgets.find((x) => x.id === id) ?? d.fixed?.find((x) => x.id === id);
       if (w) fn(w);
     }, coalesce);
   }
 
-  private addPage(templateId: string): void {
-    const tpl = PAGE_TEMPLATES.find((x) => x.id === templateId) ?? PAGE_TEMPLATES[0];
-    const name = tpl.id === "leer" ? t("Neue Seite") : t(tpl.name);
-    const id = uniqueId(slug(name), this.config?.pages.map((p) => p.id) ?? []);
-    this.mutate((d) => {
-      d.pages.push({ id, name, ...tpl.build(this.hass) });
-      const disp = d.displays.find((x) => x.id === this.displayId) ?? d.displays[0];
-      disp?.playlist.push({ page: id });
-    });
+  private addPage(n: NewPage): void {
+    this.wizard = false;
+    let id = "";
+    this.mutate((d) => (id = applyPage(d, n)));
     this.pageId = id;
     this.widgetId = null;
-    this.menu = "";
   }
 
   /** Display, von dem aus bearbeitet wird (sonst das erste) */
@@ -549,9 +604,11 @@ export class AfPageEditor extends LitElement {
     const page = this.page;
     if (!page) return null;
     const [w, h] = WIDGETS[type].size;
-    const taken = (x: number, y: number) => page.widgets.some((o) => x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y);
-    for (let y = 0; y + h <= 8; y++) for (let x = 0; x + w <= 12; x++) if (!taken(x, y)) return { id: uniqueId(type, page.widgets.map((o) => o.id)), type, x, y, w, h, options: defaultOptions(type, this.hass) };
-    return { id: uniqueId(type, page.widgets.map((o) => o.id)), type, x: 0, y: 0, w, h, options: defaultOptions(type, this.hass) };
+    const blocks = [...page.widgets, ...this.pillars("landscape")];
+    const taken = (x: number, y: number) => blocks.some((o) => x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y);
+    const at = (x: number, y: number) => ({ id: uniqueId(type, this.tiles.map((o) => o.id)), type, x, y, w, h, options: defaultOptions(type, this.hass) });
+    for (let y = 0; y + h <= 8; y++) for (let x = 0; x + w <= 12; x++) if (!taken(x, y)) return at(x, y);
+    return at(0, 0);
   }
 
   /** Entwurf mit dem Widget, über dessen Knopf die Maus steht – nur zum Ansehen, nichts wird geändert */
@@ -563,27 +620,16 @@ export class AfPageEditor extends LitElement {
 
   private addWidget(type: string): void {
     this.hoverWidget = "";
-    const page = this.page;
-    if (!page) return;
-    const [w, h] = WIDGETS[type].size;
-    const id = uniqueId(type, page.widgets.map((x) => x.id));
-    // erste freie Stelle suchen, sonst oben links
-    const taken = (x: number, y: number) => page.widgets.some((o) => x < o.x + o.w && x + w > o.x && y < o.y + o.h && y + h > o.y);
-    let pos = { x: 0, y: 0 };
-    outer: for (let y = 0; y + h <= 8; y++) {
-      for (let x = 0; x + w <= 12; x++) {
-        if (!taken(x, y)) {
-          pos = { x, y };
-          break outer;
-        }
-      }
-    }
+    const widget = this.place(type);
+    if (!widget) return;
+    const { w, h } = widget;
+    const pillars = this.pillars("portrait");
     this.updatePage((p) => {
-      const widget: WidgetConfig = { id, type, ...pos, w, h, options: defaultOptions(type, this.hass) };
       if (p.widgets.some((o) => o.portrait)) {
         const P = BASE.portrait;
         const pw = Math.min(P.cols, Math.max(2, Math.round((w * P.cols) / 12)));
-        const busy = (x: number, y: number) => p.widgets.some((o) => o.portrait && x < o.portrait.x + o.portrait.w && x + pw > o.portrait.x && y < o.portrait.y + o.portrait.h && y + h > o.portrait.y);
+        const blocks = [...p.widgets.flatMap((o) => (o.portrait ? [o.portrait] : [])), ...pillars];
+        const busy = (x: number, y: number) => blocks.some((o) => x < o.x + o.w && x + pw > o.x && y < o.y + o.h && y + h > o.y);
         let spot = { x: 0, y: Math.max(0, P.rows - h) };
         search: for (let y = 0; y + h <= P.rows; y++) {
           for (let x = 0; x + pw <= P.cols; x++) {
@@ -597,14 +643,14 @@ export class AfPageEditor extends LitElement {
       }
       p.widgets.push(widget);
     });
-    this.widgetId = id;
+    this.widgetId = widget.id;
     this.menu = "";
   }
 
   private duplicateWidget(): void {
     const widgets = this.selectedWidgets();
     if (!widgets.length) return;
-    const taken = this.page?.widgets.map((x) => x.id) ?? [];
+    const taken = this.tiles.map((x) => x.id);
     const ids: string[] = [];
     this.updatePage((p) => {
       for (const w of widgets) {
@@ -622,7 +668,12 @@ export class AfPageEditor extends LitElement {
   private removeWidget(): void {
     const ids = this.selection;
     if (!ids.length) return;
-    this.updatePage((p) => (p.widgets = p.widgets.filter((w) => !ids.includes(w.id))));
+    const fixed = ids.some(this.isFixed);
+    this.updatePage((p, d) => {
+      p.widgets = p.widgets.filter((w) => !ids.includes(w.id));
+      if (fixed) dropFixed(d, ids);
+    });
+    if (fixed) this.message = { kind: "ok", text: t("Feste Kachel gelöscht – auf allen Seiten. Mit ↶ zurückholen.") };
     this.widgetId = null;
     this.multi = [];
   }
@@ -634,13 +685,13 @@ export class AfPageEditor extends LitElement {
       return;
     }
     const changed = moves.filter((m) => {
-      const wd = this.page?.widgets.find((o) => o.id === m.id);
+      const wd = this.tiles.find((o) => o.id === m.id);
       if (!wd) return false;
       const cur = this.posOf(wd);
       return cur.x !== m.x || cur.y !== m.y || cur.w !== m.w || cur.h !== m.h;
     });
-    if (!changed.length) return;
-    this.updatePage((p) => changed.forEach(({ id, ...pos }) => this.setPos(p, id, pos)), `drag-${moves[0]?.id}-${this.layout}`);
+    if (!changed.length || this.blocked(changed.map(({ id, ...pos }) => ({ id, pos })))) return;
+    this.updatePage((p, d) => changed.forEach(({ id, ...pos }) => this.setPos(p, id, pos, d)), `drag-${moves[0]?.id}-${this.layout}`);
   }
 
   /* ───────── Darstellung ───────── */
@@ -648,7 +699,6 @@ export class AfPageEditor extends LitElement {
   private form(fields: Field[], value: Record<string, any>, onChange: (v: Record<string, any>) => void, coalesce: string): TemplateResult {
     return html`<af-form
       .hass=${this.hass}
-      .advanced=${this.advanced}
       .fields=${fields}
       .value=${value}
       @value-changed=${(e: CustomEvent) => {
@@ -660,20 +710,131 @@ export class AfPageEditor extends LitElement {
     ></af-form>`;
   }
 
+  /** Alles, was bestimmt, wann die Seite kommt – auch die Tageszeit aus der Wiedergabe dieses Displays */
+  private whenText(page: PageConfig): string {
+    const d = this.targetDisplay;
+    const entry = d?.playlist.find((e) => e.page === page.id && e.show_if?.length);
+    const when = WHEN.find((x) => x.id === whenOf(entry?.show_if))?.name ?? "eigene Bedingung";
+    return (
+      [
+        entry && t("auf „{name}“ {when}", { name: d!.name, when: t(when) }),
+        page.show_if?.length && t("{n} Bedingungen", { n: page.show_if.length }),
+        page.boost_if?.length && t("manchmal öfter"),
+        page.kids && t("Für Kinder"),
+        page.private && t("Privat"),
+        page.no_fixed && !!this.config?.fixed?.length && t("ohne feste Kacheln"),
+      ]
+        .filter(Boolean)
+        .join(" · ") || t("immer")
+    );
+  }
+
+  private pageForm(page: PageConfig, fields: Field[]): TemplateResult {
+    const key = `page-${this.pageId}`;
+    return this.form(this.config?.fixed?.length ? fields : fields.filter((f) => f.key !== "no_fixed"), page, (v) => this.updatePage((p) => Object.assign(p, v, { widgets: p.widgets, id: p.id }), key), key);
+  }
+
+  /** „Auf allen Seiten“: macht aus der Kachel eine feste (und zurück) – mit der Rechnung, was das für die anderen Seiten heißt */
+  private renderSpread(w: WidgetConfig) {
+    const n = lookTargets(this.config!, w).length;
+    if (!n) return nothing;
+    const name = t(WIDGETS[w.type]?.name ?? w.type);
+    return html`<p class="actions-row"><button class="small" @click=${() => this.spread(n)}>${t("Aussehen auf {n} weitere übertragen", { n })}</button></p>
+      <p class="hint">${t("Gilt für alle Kacheln „{name}“, auch auf anderen Seiten. Inhalt, Größe und Platz bleiben; Nachtseiten bleiben für sich.", { name })}</p>`;
+  }
+
+  private spread(n: number): void {
+    const [page, id] = [this.pageId, this.widgetId];
+    this.mutate((d) => {
+      const w = d.pages.find((p) => p.id === page)?.widgets.find((x) => x.id === id) ?? d.fixed?.find((x) => x.id === id);
+      if (w) spreadLook(d, w);
+    });
+    this.message = { kind: "ok", text: t("Aussehen auf {n} Kacheln übertragen. Mit ↶ zurückholen.", { n }) };
+  }
+
+  private renderFixed(w: WidgetConfig) {
+    const c = this.config!;
+    const on = this.isFixed(w.id);
+    const reach = on ? fixedReach(c, w as FixedTile, this.displayId) : undefined;
+    return html`<div class="everywhere">
+      <label>
+        <input
+          type="checkbox"
+          .checked=${on}
+          @change=${(e: Event) => {
+            const want = (e.target as HTMLInputElement).checked;
+            let id = "";
+            this.mutate((d) => (id = want ? standFixed(d, this.pageId, w.id) : release(d, this.pageId, w.id)));
+            this.widgetId = id || null;
+          }}
+        />
+        <span><b>${t("Auf allen Seiten zeigen")}</b>${on ? nothing : html`<small>${t("Bleibt stehen, während die Seiten wechseln. Ihr Platz ist dann überall gesperrt.")}</small>`}</span>
+      </label>
+      ${reach
+        ? html`<p>${reachText(reach, c.pages.length)}</p>
+            ${reach.own.length
+              ? html`<button class="small" @click=${() => {
+                  this.mutate((d) => dropOwn(d, w as FixedTile, reach.own));
+                  this.message = { kind: "ok", text: t("Auf {n} Seiten entfernt – dort steht jetzt die feste Kachel. Mit ↶ zurückholen.", { n: reach.own.length }) };
+                }}>${t("Dort die eigene entfernen")}</button>`
+              : nothing}
+            ${this.form(
+              c.displays.length > 1 ? FIXED_FIELDS : FIXED_FIELDS.filter((f) => f.key !== "displays"),
+              w,
+              (v) =>
+                this.updateWidget((x) => {
+                  const f = x as FixedTile;
+                  if (v.displays?.length) f.displays = v.displays;
+                  else delete f.displays;
+                  if (v.private) f.private = true;
+                  else delete f.private;
+                }, `fix-${w.id}`),
+              `fix-${w.id}`,
+            )}`
+        : nothing}
+    </div>`;
+  }
+
+  /** Warum eine feste Kachel hier fehlt oder die Seite kleiner ist – sonst rätselt man */
+  private renderFixedNote() {
+    const page = this.page;
+    const all = fixedFor(this.config, this.displayId);
+    if (!page || !all.length || this.isFixed(this.widgetId)) return nothing;
+    const { away, room } = standing(all, page, BASE[this.layout], this.layout, { framed: page.background?.type === "photo" && !!page.background.layout });
+    const name = (id: string) => t(WIDGETS[all.find((w) => w.id === id)!.type]?.name ?? "");
+    const why = { off: "", own: t("zeigt diese Seite selbst"), frame: t("fehlt neben gerahmten Fotos"), full: t("hat hier keinen Platz") };
+    const notes = Object.entries(away).filter(([, x]) => why[x]).map(([id, x]) => `${name(id)} ${why[x]}`);
+    if (room) {
+      const g = BASE[this.layout];
+      const taken = all.filter((w) => !away[w.id]).map((w) => cellRect(g, fixedPos(w, this.layout)));
+      const there = page.widgets.filter((w) => taken.some((r) => meets(r, cellRect(g, this.posOf(w))))).map((w) => t(WIDGETS[w.type]?.name ?? w.type));
+      notes.unshift(t("Die Seite rückt zusammen, weil am Platz der festen Kachel schon etwas steht: {list}", { list: [...new Set(there)].join(", ") }));
+    }
+    return notes.length ? html`<p class="hint fixednote">${notes.join(" · ")}</p>` : nothing;
+  }
+
   private renderPages() {
     const d = this.config!;
     const display = d.displays.find((x) => x.id === this.displayId);
     const inPlaylist = new Set(display?.playlist.map((x) => x.page));
     const w = this.widget;
-    return html`<h1 class="sr">${this.page?.name ?? t("Seiten")}</h1><div class="pages">
+    return html`<h1 class="sr">${this.page?.name ?? t("Seiten")}</h1>${this.wizard
+      ? html`<af-page-wizard
+          .hass=${this.hass}
+          .config=${d}
+          .displayId=${this.targetDisplay?.id ?? ""}
+          @page-wizard-close=${() => (this.wizard = false)}
+          @page-wizard-done=${(e: CustomEvent<{ result: NewPage }>) => this.addPage(e.detail.result)}
+        ></af-page-wizard>`
+      : nothing}<div class="pages">
       <aside class="list">
         <div class="head">
           <h2>${t("Seiten")}</h2>
           <span class="rel">
-            <button class="small" @click=${() => (this.menu = this.menu === "page" ? "" : "page")}>${t("+ Neu")}</button>
+            <button class="small" @click=${() => (this.wizard = true)}>${t("+ Neu")}</button>
+            <button class="small" aria-haspopup="menu" aria-expanded=${this.menu === "page" ? "true" : "false"} title=${t("Eigene Vorlagen und Import")} aria-label=${t("Eigene Vorlagen und Import")} @click=${() => (this.menu = this.menu === "page" ? "" : "page")}>⋯</button>
             ${this.menu === "page"
               ? html`<div class="menu">
-                  ${PAGE_TEMPLATES.map((tpl) => html`<button @click=${() => this.addPage(tpl.id)}>${t(tpl.name)}</button>`)}
                   ${d.templates?.pages?.length
                     ? html`<div class="sep">${t("Eigene Vorlagen")}</div>
                         ${d.templates.pages.map(
@@ -687,9 +848,8 @@ export class AfPageEditor extends LitElement {
                               ${iconSvg("close")}
                             </button>
                           </div>`,
-                        )}`
+                        )}<div class="sep"></div>`
                     : nothing}
-                  <div class="sep"></div>
                   <button @click=${() => ((this.pageImport = ""), (this.menu = ""))}>${t("Seite importieren …")}</button>
                   <button @click=${() => void this.importFile()}>${t("Seite aus Datei …")}</button>
                 </div>`
@@ -735,7 +895,7 @@ export class AfPageEditor extends LitElement {
                       const raw = load(this.pageImport ?? "") as any;
                       this.importPage(raw?.ambiframe_page ?? raw);
                     } catch (err) {
-                      this.message = { kind: "error", text: t("Import fehlgeschlagen: {error}", { error: String((err as Error)?.message ?? err) }) };
+                      this.message = { kind: "error", text: t("Import fehlgeschlagen: {error}", { error: errText(err) }) };
                     }
                   }}
                 >
@@ -747,9 +907,12 @@ export class AfPageEditor extends LitElement {
           : nothing}
         <details class="all-pages">
         <summary>${this.page?.name ?? t("Seiten")}</summary>
+        ${d.pages.length >= SEARCH_FROM
+          ? html`<input class="find" type="search" placeholder=${t("Seite suchen")} aria-label=${t("Seite suchen")} .value=${this.pageFind} @input=${(e: Event) => (this.pageFind = (e.target as HTMLInputElement).value)} />`
+          : nothing}
         <div class="entries">
-        ${d.pages.map(
-          (p) => html`<button class="entry ${p.id === this.pageId ? "on" : ""}" aria-current=${p.id === this.pageId ? "true" : "false"} @click=${(e: Event) => ((this.pageId = p.id), (this.widgetId = null), ((e.currentTarget as HTMLElement).closest("details")!.open = false))}>
+        ${d.pages.filter((p) => pageMatches(this.pageFind, p)).map(
+          (p) => html`<button class="entry ${p.id === this.pageId ? "on" : ""}" aria-current=${p.id === this.pageId ? "true" : "false"} @click=${(e: Event) => ((this.pageId = p.id), (this.widgetId = null), (this.pageFind = ""), ((e.currentTarget as HTMLElement).closest("details")!.open = false))}>
             <span class="name">${p.name}</span>
             <span class="meta"
               >${[p.background?.type === "photo" ? t("Foto") : "", p.palette === "night" ? t("Nacht") : "", p.show_if?.length ? t("bedingt") : "", inPlaylist.has(p.id) ? "" : t("nicht in Wiedergabe")]
@@ -774,7 +937,7 @@ export class AfPageEditor extends LitElement {
         />
         <p class="hint by-mouse">${t("Mit der Maus darüberfahren zeigt die Kachel in der Seite, Klicken fügt sie hinzu.")}</p>
         <div @mouseleave=${() => (this.hoverWidget = "")}>
-          ${paletteGroups(this.advanced)
+          ${paletteGroups()
             .map(([label, types]) => [label, types.filter((type) => t(WIDGETS[type].name).toLowerCase().includes(this.find.trim().toLowerCase()))] as [string, string[]])
             .filter(([, types]) => types.length)
             .map(
@@ -823,6 +986,12 @@ export class AfPageEditor extends LitElement {
               (o) => html`<button class="small ${this.layout === o ? "on" : ""}" aria-pressed=${this.layout === o ? "true" : "false"} @click=${() => (this.layout = o)}>${o === "landscape" ? t("Quer") : t("Hoch")}</button>`,
             )}
           </span>
+          <button
+            class="small ${this.zones ? "on" : ""}"
+            aria-pressed=${this.zones ? "true" : "false"}
+            title=${t("Zeigt, wo Laufband, Musik, Kamera und Erinnerungen über der Seite liegen. Laufbänder lassen sich je Seite ausblenden.")}
+            @click=${() => (this.zones = !this.zones)}
+          >${t("Verdeckte Bereiche")}</button>
           ${copied
             ? html`<button class="small" title=${t("Einfügen (⌘V)")} @click=${() => this.pasteWidgets(copied!)}>
                 ${t("Einfügen")} (${copied.length === 1 ? t(WIDGETS[copied[0].type]?.name ?? copied[0].type) : t("{n} Kacheln", { n: copied.length })})
@@ -843,11 +1012,13 @@ export class AfPageEditor extends LitElement {
           .pageId=${this.pageId}
           .displayId=${this.displayId}
           .orientation=${this.layout}
+          .zones=${this.zones}
           .selected=${this.widgetId}
           .selection=${this.selection}
           @select=${this.onSelect}
           @move=${this.onMove}
         ></af-canvas>
+        ${this.renderFixedNote()}
         <details class="keys">
           <summary title=${t("Tastenkürzel")} aria-label=${t("Tastenkürzel")}>?</summary>
           <dl>
@@ -872,14 +1043,13 @@ export class AfPageEditor extends LitElement {
                 <h2>${anyIcon(WIDGETS[w.type]?.icon)} ${t(WIDGETS[w.type]?.name ?? w.type)}</h2>
                 <span>
                   <button class="small" @click=${() => void this.copyWidgets()} title=${t("Kopieren (⌘C)")}>${t("Kopieren")}</button>
-                  ${this.advanced
-                    ? html`<button class="small" @click=${this.saveWidgetTemplate} title=${t("Als eigene Vorlage speichern")}>${t("Vorlage")}</button>`
-                    : nothing}
-                  <button class="small" @click=${this.duplicateWidget} title=${t("Duplizieren")}>${t("Duplizieren")}</button>
+                  <button class="small" @click=${this.saveWidgetTemplate} title=${t("Als eigene Vorlage speichern")}>${t("Vorlage")}</button>
+                  ${this.isFixed(w.id) ? nothing : html`<button class="small" @click=${this.duplicateWidget} title=${t("Duplizieren")}>${t("Duplizieren")}</button>`}
                   <button class="small danger" @click=${this.removeWidget} title=${t("Löschen")}>${t("Löschen")}</button>
                 </span>
               </div>
-              <div class="pos" ?hidden=${!this.advanced}>
+              ${this.renderFixed(w)}
+              <div class="pos">
                 ${(["x", "y", "w", "h"] as const).map((k) => {
                   const g = BASE[this.layout];
                   const pos = this.posOf(w);
@@ -892,15 +1062,13 @@ export class AfPageEditor extends LitElement {
                       .value=${String(pos[k])}
                       @input=${(e: Event) => {
                         const n = Number((e.target as HTMLInputElement).value);
-                        if (Number.isFinite(n)) this.updatePage((p) => this.setPos(p, w.id, { ...pos, [k]: n }), `pos-${k}-${this.layout}`);
+                        if (Number.isFinite(n)) this.updatePage((p, d) => this.setPos(p, w.id, { ...pos, [k]: n }, d), `pos-${k}-${this.layout}`);
                       }}
                   /></label>`;
                 })}
               </div>
-              ${this.form(ALIGN_FIELDS, w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
-              <h3>${t("Einstellungen")}</h3>
               ${this.form(WIDGET_FIELDS[w.type] ?? [], w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
-              <details class="sect" ?open=${!!w.show_if?.length}>
+              <details class="sect" open>
               <summary>${t("Sichtbarkeit")}<small>${w.show_if?.length ? t("{n} Bedingungen", { n: w.show_if.length }) : t("immer")}</small></summary>
               ${this.form(
                 [{ key: "show_if", label: "Nur anzeigen wenn …", type: "conditions" }],
@@ -909,8 +1077,9 @@ export class AfPageEditor extends LitElement {
                 `if-${w.id}`,
               )}
               </details>
-              <details class="sect">
-              <summary>${t("Darstellung")}<small>${w.look && Object.keys(w.look).length ? t("angepasst") : t("wie die Seite")}</small></summary>
+              <details class="sect" open>
+              <summary>${t("Darstellung")}<small>${(w.look && Object.keys(w.look).length) || ALIGN_FIELDS.some((f) => w.options?.[f.key]) ? t("angepasst") : t("wie die Seite")}</small></summary>
+              ${this.form(ALIGN_FIELDS, w.options, (v) => this.updateWidget((x) => (x.options = v), `opt-${w.id}`), `opt-${w.id}`)}
               ${this.form(
                 WIDGET_LOOK_FIELDS,
                 { look: w.look },
@@ -921,8 +1090,9 @@ export class AfPageEditor extends LitElement {
                   }, `look-${w.id}`),
                 `look-${w.id}`,
               )}
+              ${this.renderSpread(w)}
               </details>
-              <details class="sect">
+              <details class="sect" open>
               <summary>${t("Antippen")}<small>${w.tap_action?.action || w.hold_action?.action ? t("eigene Aktion") : t("Standard")}</small></summary>
               ${this.form(
                 ACTION_FORM,
@@ -941,11 +1111,9 @@ export class AfPageEditor extends LitElement {
             ? html`<div class="head">
                   <h2>${t("Seite")}</h2>
                   <span>
-                    ${this.advanced
-                      ? html`<button class="small" @click=${() => void this.exportPage()} title=${t("Als YAML kopieren")}>${t("Exportieren")}</button>
-                          <button class="small" @click=${() => saveFile(`ambiframe-${this.page!.id}.yaml`, dump({ ambiframe_page: this.page }, { lineWidth: 120 }))} title=${t("Als Datei speichern")}>${t("Datei")}</button>
-                          <button class="small" @click=${this.savePageTemplate} title=${t("Als eigene Seitenvorlage speichern")}>${t("Vorlage")}</button>`
-                      : nothing}
+                    <button class="small" @click=${() => void this.exportPage()} title=${t("Als YAML kopieren")}>${t("Exportieren")}</button>
+                    <button class="small" @click=${() => saveFile(`ambiframe-${this.page!.id}.yaml`, dump({ ambiframe_page: this.page }, { lineWidth: 120 }))} title=${t("Als Datei speichern")}>${t("Datei")}</button>
+                    <button class="small" @click=${this.savePageTemplate} title=${t("Als eigene Seitenvorlage speichern")}>${t("Vorlage")}</button>
                     ${this.targetDisplay && !this.targetDisplay.playlist.some((e) => e.page === this.page!.id)
                       ? html`<button class="small primary" @click=${this.showOnDisplay}>${t("Auf „{name}“ zeigen", { name: this.targetDisplay.name })}</button>`
                       : nothing}
@@ -953,7 +1121,15 @@ export class AfPageEditor extends LitElement {
                     <button class="small danger" @click=${this.removePage}>${t("Löschen")}</button>
                   </span>
                 </div>
-                ${this.form(PAGE_FIELDS, this.page, (v) => this.updatePage((p) => Object.assign(p, v, { widgets: p.widgets, id: p.id }), `page-${this.pageId}`), `page-${this.pageId}`)}
+                ${this.pageForm(this.page, PAGE_MAIN)}
+                <details class="sect" open>
+                  <summary>${t("Sichtbarkeit")}<small>${this.whenText(this.page)}</small></summary>
+                  ${this.pageForm(this.page, PAGE_WHEN)}
+                </details>
+                <details class="sect" open>
+                  <summary>${t("Darstellung")}<small>${PAGE_LOOK.some((f) => f.key !== "palette" && getPath(this.page as any, f.key) !== undefined) || this.page.palette === "night" ? t("angepasst") : t("wie das Display")}</small></summary>
+                  ${this.pageForm(this.page, PAGE_LOOK)}
+                </details>
                 <p class="hint">${t("Tipp: Eine Kachel anklicken, um sie zu bearbeiten.")}</p>`
             : html`<p class="hint">${t("Noch keine Seite – oben „+ Neu“.")}</p>`}
       </aside>
@@ -1012,6 +1188,40 @@ export class AfPageEditor extends LitElement {
       .by-mouse {
         display: none;
       }
+    }
+    .everywhere {
+      margin: 4px 0 12px;
+      padding: 12px;
+      border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+      border-radius: 10px;
+    }
+    .everywhere label {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      cursor: pointer;
+    }
+    .everywhere input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin: 1px 0 0;
+      accent-color: var(--primary-color, #f4b14a);
+    }
+    .everywhere b {
+      font-weight: 600;
+    }
+    .everywhere small {
+      display: block;
+      margin-top: 2px;
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .everywhere p {
+      margin: 8px 0;
+      color: var(--secondary-text-color);
+    }
+    .fixednote {
+      margin-top: 10px;
     }
     .sr {
       position: absolute;
@@ -1150,7 +1360,16 @@ export class AfPageEditor extends LitElement {
     .inspector {
       grid-area: inspector;
     }
-    @media (max-width: 1250px) {
+    @media (min-width: 1051px) and (max-width: 1250px) {
+      /* Einstellungen bleiben neben dem Bild, der Katalog rückt darunter */
+      .pages {
+        grid-template: "stage inspector" auto "list inspector" auto "catalog inspector" 1fr / minmax(0, 1fr) 340px;
+      }
+      .stage {
+        position: static;
+      }
+    }
+    @media (max-width: 1050px) {
       .pages {
         grid-template: "list stage" auto "catalog stage" auto "catalog inspector" 1fr / 230px minmax(0, 1fr);
       }
@@ -1178,6 +1397,19 @@ export class AfPageEditor extends LitElement {
       gap: 8px;
       font-weight: 500;
       margin-bottom: 8px;
+    }
+    /* Viele Knöpfe neben „Seite“ oder dem Namen der Kachel: in eigener Zeile darunter */
+    .inspector > .head {
+      flex-wrap: wrap;
+    }
+    .inspector > .head > span {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .row-head > .on {
+      border-color: #ff9d3c;
+      color: #ff9d3c;
     }
     .rel {
       position: relative;

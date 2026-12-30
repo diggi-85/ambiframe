@@ -2,15 +2,17 @@
 import type { Hass } from "./types";
 
 /** Teile des Designs, die zum Haus gehören statt zum Aussehen – nie mit dem Stil teilen oder überschreiben */
-export const HOUSE_KEYS = ["presets", "home_ticker", "home_ticker_speed", "news_band", "ticker_detail", "ticker_look", "cover_players", "language"];
+export const HOUSE_KEYS = ["presets", "home_ticker", "home_ticker_speed", "home_ticker_flow", "home_ticker_interval", "news_band", "ticker_detail", "ticker_look", "ticker_size", "cover_players", "language"];
 
 export const lookOnly = (design: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(design).filter(([k]) => !HOUSE_KEYS.includes(k)));
 
 /** Text als Datei herunterladen */
-export const saveFile = (name: string, text: string): void => {
+export const saveFile = (name: string, text: string): void => saveBlob(name, new Blob([text], { type: "text/yaml" }));
+
+export const saveBlob = (name: string, blob: Blob): void => {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/yaml" }));
+  a.href = URL.createObjectURL(blob);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

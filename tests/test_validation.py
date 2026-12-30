@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import ast
 import copy
+from pathlib import Path
+import re
 from typing import Any
 
 import pytest
 import voluptuous as vol
 
-from custom_components.ambiframe.validation import validate_config
+from custom_components.ambiframe import validation
+from custom_components.ambiframe.const import all_tiles
+from custom_components.ambiframe.validation import localize_error, validate_config
 
 from .conftest import minimal_config
 
@@ -273,6 +278,32 @@ def test_errors_in_english() -> None:
     with pytest.raises(vol.Invalid) as err:
         validate_config(raw, "en")
     assert str(err.value) == "Display “kueche”: Page “gibtsnicht” does not exist"
+    raw = minimal_config()
+    raw["displays"][0]["presence"] = {"idle": "page", "wake_page": "gibtsnicht"}
+    raw["displays"][0]["night"] = {"page": "gibtsnicht"}
+    with pytest.raises(vol.Invalid) as err:
+        validate_config(raw, "en")
+    assert str(err.value) == (
+        "Display “kueche”: night page “gibtsnicht” does not exist; Display “kueche”: page on waking “gibtsnicht” does not exist; "
+        "Display “kueche”: “Show page” while resting needs a resting page"
+    )
+
+
+def test_every_error_has_an_english_text() -> None:
+    assert localize_error("Helligkeit: „hellste“ muss größer sein als „dunkelste“", "en") == "brightness: “brightest” must be higher than “darkest”"
+    source = ast.parse(Path(validation.__file__).read_text(encoding="utf-8"))
+    texts = [k.value for n in ast.walk(source) if isinstance(n, ast.Call) for k in n.keywords if k.arg == "msg"]
+    texts += [a for n in ast.walk(source) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Invalid" for a in n.args]
+    texts += [n.args[2] for n in ast.walk(source) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_ordered"]
+    checks = [n for n in source.body if isinstance(n, ast.FunctionDef) and n.name in ("_validate", "_event_errors")]
+    texts += [n for f in checks for n in ast.walk(f) if isinstance(n, ast.JoinedStr)]
+    german = re.compile(r"[äöüß„]|\b(aus|beim|braucht|das|der|die|eine[mnrs]?|es|fehlt|gibt|ist|mit|nicht|nur|oder|Seite|Uhrzeit|wie|z\. B\.)\b")
+    checked = 0
+    for text in texts:
+        plain = "".join(p.value if isinstance(p, ast.Constant) else "x" for p in getattr(text, "values", [text]) if not isinstance(p, ast.Name | ast.Call))
+        checked += len(plain) > 3
+        assert not german.search(localize_error(plain, "en")), localize_error(plain, "en")
+    assert checked > 25
 
 
 def test_language_setting() -> None:
@@ -462,8 +493,14 @@ def test_new_styles_backgrounds_and_cover_colors() -> None:
     """Neue Stile und Hintergründe, Cover-Farben global und pro Display."""
     for theme in ("pixel", "arcade", "cockpit", "wohnapp", "daheim", "klartext", "fallblatt"):
         assert validate_config(minimal_config(design={"theme": theme}))["design"]["theme"] == theme
-    for ambient in ("snow", "stars", "glitter", "hue", "aurora"):
+    for ambient in ("snow", "stars", "glitter", "hue", "aurora", "scene", "cutout", "gauge"):
         validate_config(minimal_config(design={"ambient": {"type": ambient}}))
+    # bewegte Bilder gibt es auch je Seite, aber nicht als Effekt eines Moments
+    paged = minimal_config()
+    paged["pages"][0]["background"] = {"type": "none", "ambient": "enso"}
+    assert validate_config(paged)["pages"][0]["background"]["ambient"] == "enso"
+    with pytest.raises(vol.Invalid):
+        validate_config(minimal_config(events=[{"id": "a", "name": "A", "kind": "info", "effect": "enso"}]))
     config = minimal_config(design={"cover_colors": True, "cover_players": ["media_player.kueche"]})
     config["displays"][0]["design"] = {"cover_colors": False}
     out = validate_config(config)
@@ -483,6 +520,13 @@ def test_palettes_effects_and_transitions() -> None:
     assert validate_config(minimal_config(events=[event]))["events"][0]["effect"] == "confetti"
     with pytest.raises(vol.Invalid):
         validate_config(minimal_config(design={"palette": "regenbogen"}))
+    own = {"palette": "eigen", "tone": "#3f7d8c", "motif": "none", "colors": {"dark": {"art": "#223344", "art_2": "#556677"}}}
+    displays = [{**minimal_config()["displays"][0], "design": {"palette": "stil", "motif": "dye"}}]
+    out = validate_config(minimal_config(design=own, displays=displays))
+    assert out["design"]["tone"] == "#3f7d8c" and out["design"]["colors"]["dark"]["art_2"] == "#556677"
+    assert out["displays"][0]["design"] == {"palette": "stil", "motif": "dye"}
+    with pytest.raises(vol.Invalid):
+        validate_config(minimal_config(design={"motif": "bunt"}))
 
 
 def test_placeholder_sources_and_migration() -> None:
@@ -554,6 +598,16 @@ def test_page_can_hide_tickers() -> None:
     raw["pages"][0]["tickers"] = "none"
     assert validate_config(raw)["pages"][0]["tickers"] == "none"
     raw["pages"][0]["tickers"] = "manchmal"
+    with pytest.raises(vol.Invalid):
+        validate_config(raw)
+
+
+def test_page_topic_and_icon_for_the_page_chooser() -> None:
+    raw = minimal_config()
+    raw["pages"][0] |= {"topic": "energy", "icon": "mdi:flash"}
+    page = validate_config(raw)["pages"][0]
+    assert (page["topic"], page["icon"]) == ("energy", "mdi:flash")
+    raw["pages"][0]["topic"] = "quatsch"
     with pytest.raises(vol.Invalid):
         validate_config(raw)
 
@@ -669,6 +723,19 @@ def test_photo_tint_and_smart_place() -> None:
         _invalid(bad)
 
 
+def test_photo_layout() -> None:
+    raw = minimal_config()
+    raw["pages"][0]["background"] = {"type": "photo", "layout": "collage", "place_date": True, "photo_mood": True}
+    out = validate_config(raw)["pages"][0]["background"]
+    assert (out["layout"], out["place_date"], out["photo_mood"]) == ("collage", True, True)
+    raw["pages"][0]["background"] = {"type": "photo"}
+    assert "layout" not in validate_config(raw)["pages"][0]["background"]
+    raw["pages"][0]["background"] = {"type": "photo", "layout": "mix", "mix": ["live", "mat"], "pace": "calm"}
+    assert validate_config(raw)["pages"][0]["background"]["mix"] == ["live", "mat"]
+    raw["pages"][0]["background"] = {"type": "photo", "layout": "wild"}
+    _invalid(raw)
+
+
 def test_look_clean() -> None:
     from custom_components.ambiframe.look import clean
 
@@ -765,7 +832,7 @@ def test_weather_art_background() -> None:
 
 def test_new_styles_night_tone_and_quick_moments() -> None:
     raw = minimal_config()
-    for theme in ("roehre", "japandi", "liquid", "nachtwache"):
+    for theme in ("roehre", "japandi", "liquid", "nachtwache", "farbfeld", "papierschnitt", "sternkarte"):
         raw.setdefault("design", {})["theme"] = theme
         assert validate_config(raw)["design"]["theme"] == theme
     raw["design"]["moments"] = {"enter": "quick"}
@@ -780,7 +847,7 @@ def test_presence_brightness_offline_notify_target() -> None:
     raw = minimal_config()
     page = raw["pages"][0]["id"]
     d = raw["displays"][0]
-    d["presence"] = {"entities": ["binary_sensor.kueche_praesenz"], "idle_after": 10, "idle": "page", "idle_page": page, "wake_page": page, "wake_seconds": 30}
+    d["presence"] = {"entities": ["binary_sensor.kueche_praesenz"], "idle_after": 10, "idle": "page", "idle_page": page, "wake_page": page, "wake_seconds": 30, "wake_touch": True}
     d["brightness"] = {"entity": "sensor.kueche_lux", "min": 15, "max": 90, "dark_lux": 3, "bright_lux": 250, "hardware": True}
     d["offline"] = {"look": "calm", "after": 20, "keep": 30}
     raw["notify"] = {"duration": 30, "layout": "headline", "target": "present", "reminder": "off"}
@@ -809,3 +876,92 @@ def test_event_target_wave() -> None:
     assert validate_config(raw)["events"][-1]["target"] == "wave"
     raw["events"][-1]["target"] = "irgendwo"
     _invalid(raw)
+
+
+def test_pages_by_voice() -> None:
+    raw = minimal_config()
+    assert "voice_pages" not in validate_config(raw)
+    raw["voice_pages"] = True
+    raw["pages"][0]["say"] = "Vorhersage, Regen"
+    checked = validate_config(raw)
+    assert (checked["voice_pages"], checked["pages"][0]["say"]) == (True, "Vorhersage, Regen")
+
+
+def test_touch_level() -> None:
+    raw = minimal_config()
+    assert "touch" not in validate_config(raw)["displays"][0]
+    raw["displays"][0].update({"touch": "control", "touch_idle": 45})
+    assert validate_config(raw)["displays"][0]["touch"] == "control"
+    raw["displays"][0]["touch_ground"] = "plain"
+    assert validate_config(raw)["displays"][0]["touch_ground"] == "plain"
+    raw["displays"][0].update({"touch_order": "used", "intro": False})
+    checked = validate_config(raw)["displays"][0]
+    assert (checked["touch_order"], checked["intro"]) == ("used", False)
+    raw["displays"][0]["travel_hours"] = 0
+    assert validate_config(raw)["displays"][0]["travel_hours"] == 0
+    voice = {"enabled": True, "pipeline": "abc", "speak": True, "button": False}
+    raw["displays"][0]["voice"] = voice
+    assert validate_config(raw)["displays"][0]["voice"] == voice
+    raw["displays"][0]["touch_ground"] = "bunt"
+    _invalid(raw)
+    del raw["displays"][0]["touch_ground"]
+    raw["displays"][0]["touch"] = "alles"
+    _invalid(raw)
+
+
+def test_rooms() -> None:
+    raw = minimal_config()
+    assert "rooms" not in validate_config(raw)
+    raw["displays"][0].update({"touch": "view", "room": "kueche"})
+    raw["rooms"] = [{"id": "kueche", "name": "Küche", "entities": ["light.kueche"], "skip": ["cover.tor"]}]
+    config = validate_config(raw)
+    assert config["rooms"] == raw["rooms"]
+    assert (config["displays"][0]["touch"], config["displays"][0]["room"]) == ("view", "kueche")
+    raw["rooms"][0]["entities"] = ["kein gerät"]
+    _invalid(raw)
+
+
+def test_news_band_keeps_tips() -> None:
+    config = validate_config(minimal_config(design={"news_band": {"enabled": True, "tips": True, "tips_every": 10}}))
+    assert config["design"]["news_band"] == {"enabled": True, "tips": True, "tips_every": 10}
+
+
+@pytest.mark.parametrize("kind", ["morph", "depth", "light", "cascade"])
+def test_signature_background_and_new_transitions(kind: str) -> None:
+    """Signatur des Stils (überall wählbar, je Seite abschaltbar) und die neuen Seitenwechsel."""
+    config = minimal_config(design={"transition": {"type": kind}, "ambient": {"type": "signature"}})
+    config["pages"][0]["background"] = {"ambient": "none"}
+    out = validate_config(config)
+    assert out["design"]["transition"]["type"] == kind
+    assert out["design"]["ambient"]["type"] == "signature"
+    assert out["pages"][0]["background"]["ambient"] == "none"
+
+
+def test_moment_looks() -> None:
+    """Auftritt und Zeichnung der Momente – alte Konfigurationen bleiben, wie sie sind."""
+    for look in ("edge", "stage", "urgent", "card", "headline"):
+        config = validate_config(minimal_config(events=[_event(info_layout=look, art="washer")], notify={"layout": look}))
+        assert config["events"][0]["info_layout"] == look
+        assert config["events"][0]["art"] == "washer"
+        assert config["notify"]["layout"] == look
+    config = validate_config(minimal_config(design={"moments": {"look": "classic"}}, events=[_event()]))
+    assert config["design"]["moments"] == {"look": "classic"}
+    assert "info_layout" not in config["events"][0] and "art" not in config["events"][0]
+    _invalid(minimal_config(design={"moments": {"look": "neu"}}))
+    _invalid(minimal_config(events=[_event(art="../x")]))
+
+
+def test_fixed_tiles() -> None:
+    """Feste Kacheln: dieselben Regeln wie auf einer Seite, dazu Displays und „nicht für Gäste“."""
+    config = minimal_config()
+    tile = {"id": "fest_uhr", "type": "clock", "x": 9, "y": 0, "w": 3, "h": 1.5}
+    config["fixed"] = [{**tile, "displays": ["kueche"], "private": True}]
+    config["pages"][0]["no_fixed"] = True
+    result = validate_config(config)
+    assert result["fixed"][0]["options"] == {} and result["fixed"][0]["displays"] == ["kueche"]
+    assert "fest_uhr" in [w["id"] for w in all_tiles(result)]
+    assert "fixed" not in validate_config(minimal_config())
+    config["fixed"] = [tile, tile]
+    _invalid(config, "Feste Kacheln: Widget „fest_uhr“ gibt es doppelt")
+    config["fixed"] = [{**tile, "x": 10}]
+    _invalid(config, "Feste Kacheln, Widget „fest_uhr“: ragt rechts aus dem Raster")

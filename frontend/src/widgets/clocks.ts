@@ -74,6 +74,15 @@ class AfAnalog extends AfTickingWidget {
       .bahnhof .sh {
         animation-name: sweep;
       }
+      .held .hand {
+        animation: none;
+      }
+      .held .hh {
+        transform: rotate(var(--rh));
+      }
+      .held .mh {
+        transform: rotate(var(--rm));
+      }
       @keyframes spin {
         to {
           transform: rotate(360deg);
@@ -95,16 +104,18 @@ class AfAnalog extends AfTickingWidget {
   render() {
     const o = this.options;
     const face = (["bahnhof", "schlicht", "elegant", "punkte"].includes(o.face as string) ? o.face : "schlicht") as Face;
-    const seconds = o.seconds !== false;
+    const seconds = o.seconds !== false && this.ctx?.at == null;
     const numbers = (o.numbers as boolean | undefined) ?? face === "elegant";
-    const now = inZone(new Date(), o.timezone);
+    const now = inZone(this.now, o.timezone);
     const city = (o.timezone as string | undefined)?.split("/").pop()?.replace(/_/g, " ");
     const p = handPhases(now);
-    const style = `--dh:-${p.h}s;--dm:-${p.m}s;--ds:-${p.s}s`;
+    // Zeitreise: die Zeiger stehen auf dem Augenblick, statt von dort weiterzulaufen
+    const held = this.ctx?.at != null;
+    const style = held ? `--rh:${p.h / 120}deg;--rm:${p.m / 10}deg` : `--dh:-${p.h}s;--dm:-${p.m}s;--ds:-${p.s}s`;
     const ink = face === "bahnhof" ? "#111" : "var(--af-ink)";
     const sec = face === "bahnhof" ? "#d62d20" : "var(--af-accent)";
     const ticks = Array.from({ length: 60 }, (_, i) => i);
-    return html`<svg viewBox=${city ? "0 0 200 226" : "0 0 200 200"} class=${face} style=${style} role="img" aria-label=${[city, now.toLocaleTimeString()].filter(Boolean).join(" ")}>
+    return html`<svg viewBox=${city ? "0 0 200 226" : "0 0 200 200"} class="${face} ${held ? "held" : ""}" style=${style} role="img" aria-label=${[city, now.toLocaleTimeString()].filter(Boolean).join(" ")}>
       ${face === "bahnhof"
         ? svg`<circle cx="100" cy="100" r="98" fill="#f7f7f4" stroke="#d8d8d4" stroke-width="2" />`
         : face === "elegant"
@@ -228,15 +239,21 @@ export class AfFlap extends LitElement {
     }
     .half span {
       position: absolute;
-      left: 0;
-      right: 0;
+      /* breiter als das Blatt: sonst ragt ein „W“ nur nach rechts heraus, statt mittig zu stehen */
+      left: -0.3em;
+      right: -0.3em;
       height: 1.18em;
       line-height: 1.18em;
       text-align: center;
     }
     /* breite Buchstaben schmaler, damit sie aufs Blatt passen (wie bei echten Fallblattschriften) */
     .c.wide .half span {
-      transform: scaleX(0.78);
+      transform: scaleX(0.68);
+    }
+    /* Umlaute niedriger, damit die Punkte aufs Blatt passen; die Schriftlinie bleibt */
+    .c.dots .half span {
+      transform: scale(0.84, 0.87);
+      transform-origin: 50% 80%;
     }
     .top {
       top: 0;
@@ -322,7 +339,7 @@ export class AfFlap extends LitElement {
 
   render() {
     return this.cells.map(
-      (c) => html`<span class="c ${"MWÄÖ".includes(c.cur) || "MWÄÖ".includes(c.prev) ? "wide" : ""}">
+      (c) => html`<span class="c ${/[MW]/.test(c.cur + c.prev) ? "wide" : /[ÄÖÜ]/.test(c.cur + c.prev) ? "dots" : ""}">
         <span class="half top"><span>${c.cur}</span></span>
         <span class="half bot"><span>${c.prev}</span></span>
         ${c.n

@@ -106,7 +106,7 @@ class AfClock extends AfTickingWidget {
   }
 
   render() {
-    const now = new Date();
+    const now = this.now;
     const [h, m] = fmtTime(now).split(":");
     const small = this.options.size === "small";
     // Auch die kleine Uhr in der Schrift des Stils für Uhr und Titel – nur „font: sans“ nimmt die Textschrift
@@ -145,7 +145,7 @@ class AfDate extends AfTickingWidget {
   ];
 
   render() {
-    const now = new Date();
+    const now = this.now;
     if (this.options.style === "card") {
       return html`<div class="card" style="width:100%">
         <div class="label">${now.toLocaleDateString(locale(), { weekday: "long" })}</div>
@@ -219,7 +219,7 @@ class AfDayClock extends AfTickingWidget {
   ];
 
   render() {
-    const now = new Date();
+    const now = this.now;
     const o = this.options;
     const name = now.toLocaleDateString(locale(), { weekday: "long" });
     // Als Überschrift groß – Französisch und Niederländisch schreiben Wochentage sonst klein
@@ -240,7 +240,7 @@ class AfDayClock extends AfTickingWidget {
 }
 
 const TEXT_STYLES: Record<string, string> = {
-  label: "font-size: calc(16px * var(--af-fs, 1));letter-spacing:.16em;text-transform:uppercase;font-weight:500;color:var(--af-ink-3)",
+  label: "font-size: calc(16px * var(--af-fs, 1));letter-spacing:var(--af-label-track,.16em);text-transform:var(--af-label-case,uppercase);font-weight:var(--af-label-weight,500);color:var(--af-ink-3)",
   title: "font-size:44px;line-height:1.05",
   body: "font-size: calc(21px * var(--af-fs, 1));line-height:1.45;color:var(--af-ink-2)",
   big: "font-size:84px;line-height:1",

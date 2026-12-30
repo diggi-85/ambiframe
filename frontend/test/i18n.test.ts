@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Jeder Text muss eine englische, niederländische und französische Übersetzung haben – sonst erscheint Deutsch
 import { describe, expect, it, vi } from "vitest";
-import { lang, locale, resolveLang, setLang, t } from "../src/i18n";
+import { errText, lang, locale, resolveLang, setLang, t } from "../src/i18n";
 import { EN } from "../src/i18n-en";
 import { FR } from "../src/i18n-fr";
 import { NL } from "../src/i18n-nl";
@@ -48,6 +48,15 @@ describe("Übersetzung", () => {
     expect(t("vor {n} min", { n: 5 })).toBe("5 min ago");
     setLang("de");
     expect(t("vor {n} min", { n: 5 })).toBe("vor 5 min");
+  });
+
+  it("übersetzt Fehler vom Server und versteht eine abgerissene Verbindung", async () => {
+    await setLang("en");
+    expect(errText({ code: "pin", message: "Die PIN fehlt oder stimmt nicht" })).toBe("The PIN is missing or wrong");
+    expect(errText(new Error("Entity not found"))).toBe("Entity not found");
+    expect(errText({ code: "unknown_error" })).toBe("unknown_error");
+    for (const lost of [3, { type: "result", success: false, error: { code: 3, message: "Connection lost" } }]) expect(errText(lost)).toBe("Connection to Home Assistant lost");
+    setLang("de");
   });
 
   it("zeichnet nach dem Laden eines Wörterbuchs alles neu, auch in Shadow-Roots", async () => {

@@ -23,7 +23,7 @@ class DisplayNotify(AmbiframeEntity, NotifyEntity):
 
     _attr_supported_features = NotifyEntityFeature.TITLE
 
-    async def async_send_message(self, message: str, title: str | None = None) -> None:
+    async def async_send_message(self, message: str, title: str | None = None, **_: Any) -> None:
         self.hub.message([self.display_id], message, title)
 
 

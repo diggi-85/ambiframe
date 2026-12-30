@@ -9,13 +9,15 @@ from __future__ import annotations
 from collections import Counter
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
-from . import AmbiframeConfigEntry
-from .const import DOMAIN
+from .const import DOMAIN, all_tiles
+
+if TYPE_CHECKING:
+    from . import AmbiframeConfigEntry
 
 REDACTED = "**REDACTED**"
 # Zugänge, Orte und frei geschriebene Texte (auch Vorlagen und eingebettete Karten können Persönliches enthalten)
@@ -42,7 +44,7 @@ def scrub(value: Any, keys: set[str] = _KEYS, key: str = "") -> Any:
     return _PRIVATE.sub(REDACTED, value) if isinstance(value, str) else value
 
 
-def _missing(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, str]:
+def missing_entities(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, str]:
     """Entitäten der Konfiguration, die es nicht gibt oder die nichts melden."""
     domains = {s.domain for s in hass.states.async_all()}
     found = {m for m in re.findall(r'"([a-z_]+\.[a-z0-9_]+)"', json.dumps(config)) if m.split(".")[0] in domains}
@@ -60,8 +62,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Ambifra
     return {
         "version": str((await async_get_integration(hass, DOMAIN)).version),
         "frontend": await store.hub.async_frontend_version(),
-        "widgets": dict(Counter(w["type"] for p in config.get("pages", []) for w in p.get("widgets", []))),
-        "unavailable_entities": _missing(hass, config),
+        "widgets": dict(Counter(w["type"] for w in all_tiles(config))),
+        "unavailable_entities": missing_entities(hass, config),
         # Das Protokoll der Geräte bleibt lesbar (Fehlermeldungen, Neustart-Gründe), nur Adressen fallen heraus
         "displays": scrub(store.hub.status(), {"why"}),
         "config": scrub(config),

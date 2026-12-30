@@ -110,7 +110,7 @@ class DoorLog:
         try:
             image = await self.async_shot(ev["camera"])
         except HomeAssistantError as err:
-            _LOGGER.debug("Ambiframe: kein Standbild von %s: %s", ev["camera"], err)
+            _LOGGER.debug("Ambiframe: no snapshot from %s: %s", ev["camera"], err)
             return
         now = dt_util.utcnow()
         name = f"{int(now.timestamp())}-{re.sub(r'[^a-z0-9_]', '_', str(ev['id']).lower())}.jpg"

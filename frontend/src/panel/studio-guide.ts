@@ -59,6 +59,10 @@ const TRANS_NAME: Record<string, string> = {
   curtain: "Vorhang",
   circle: "Kreis aus der Mitte",
   rise: "Aufsteigen (Karten nacheinander)",
+  morph: "Verwandeln (gleiche Kacheln gleiten an ihren neuen Platz)",
+  depth: "Tiefe (alt tritt zurück, neu kommt nach vorn)",
+  light: "Lichtkante (weicher Schein deckt auf)",
+  cascade: "Kaskade (Karten kommen einzeln)",
   random: "Zufällig – jedes Mal anders",
 };
 
@@ -126,6 +130,8 @@ export const EVENT_GROUPS: { id: string; title: string; keys: string[] }[] = [
       "style",
       "mini_layout",
       "mini_full",
+      "cover_style",
+      "cover_next",
       "mini_position",
       "mini_size",
       "mini_cover",
@@ -148,6 +154,9 @@ export const EVENT_GROUPS: { id: string; title: string; keys: string[] }[] = [
       "pip_layout",
       "pip_snooze",
       "info_layout",
+      "art",
+      "reply_select",
+      "answers",
     ],
   },
   { id: "time", title: "Dauer und Erinnerung", keys: ["duration", "max", "hold_after", "cooldown", "interval", "mini_duration", "mini_paused", "reminder", "chip", "reminder_clear"] },
@@ -166,7 +175,7 @@ export const LOOK_GROUPS: { id: string; title: string; keys: string[] }[] = [
   { id: "type", title: "Schrift und Lesbarkeit", keys: ["design.fonts.display", "design.fonts.text", "design.type_breathe", "design.text_size", "design.contrast", "design.language"] },
   { id: "color", title: "Farben im Detail", keys: ["design.accent", "design.evening", "design.cover_players", "design.photo_colors", "design.photo_tint", "design.data_color.entity", "design.data_color.scale", "design.data_color.low", "design.data_color.high"] },
   { id: "tiles", title: "Kacheln", keys: ["design.glass"] },
-  { id: "ambient", title: "Atmosphäre im Detail", keys: ["design.ambient.strength", "design.ambient.speed", "design.ambient.color"] },
+  { id: "ambient", title: "Hintergrund-Animation im Detail", keys: ["design.ambient.strength", "design.ambient.speed", "design.ambient.color"] },
 ];
 
 /** Gruppe eines Aussehen-Feldes (für die Suche); „motion“ = Bewegung → Anpassen */

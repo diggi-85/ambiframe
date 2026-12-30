@@ -12,7 +12,8 @@ describe("Geräte-Zeichnungen", () => {
     expect(deviceOf("mdi:doorbell-video")).toBe("cam");
     expect(deviceOf("mdi:doorbell")).toBe("bell");
     expect(deviceOf("mdi:fire")).toBe("flame");
-    for (const no of ["mdi:firework", "mdi:pumpkin", "mdi:dumbbell", "mdi:fan-off", "mdi:account", "mdi:spoon-sugar", undefined]) expect(deviceOf(no)).toBeUndefined();
+    for (const [icon, key] of [["dumbbell", "sport"], ["kettle-steam", "kettle"], ["robot-vacuum", "vacuum"], ["router-wireless", "router"], ["printer-3d-nozzle", "printer3d"], ["fridge-outline", "fridge"], ["fishbowl", "aquarium"]]) expect(deviceOf(`mdi:${icon}`)).toBe(key);
+    for (const no of ["mdi:firework", "mdi:pumpkin", "mdi:fan-off", "mdi:wifi-off", "mdi:wifi", "mdi:paw", "mdi:bullhorn", "mdi:scooter", "mdi:fish", "mdi:projector-screen", "mdi:mailbox-open-up", "mdi:account", "mdi:spoon-sugar", undefined]) expect(deviceOf(no)).toBeUndefined();
   });
   it("bewegt sich nur, solange das Gerät arbeitet", () => {
     expect(isRunning(ent("fan.a", "on"))).toBe(true);

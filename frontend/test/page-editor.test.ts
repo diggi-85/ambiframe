@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Seiteneditor: jedes Verhalten einzeln – Änderungen gehen als „change“ ans Studio und werden hier wie dort angewendet
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/editor/page-editor";
 import type { AmbiframeConfig, WidgetConfig } from "../src/types";
 
@@ -234,10 +234,9 @@ describe("Widget-Katalog", () => {
   it("führt jedes Widget in genau einer Gruppe, „HA-Karte“ nur mit Erweitert", async () => {
     const { paletteGroups } = await import("../src/editor/page-editor");
     const { WIDGETS } = await import("../src/widgets/registry");
-    const all = paletteGroups(true).flatMap(([, types]) => types);
+    const all = paletteGroups().flatMap(([, types]) => types);
     expect(all.sort()).toEqual(Object.keys(WIDGETS).sort());
     expect(new Set(all).size).toBe(all.length);
-    expect(paletteGroups(false).flatMap(([, types]) => types)).not.toContain("card");
   });
 });
 
@@ -299,12 +298,4 @@ describe("Widget-Liste: Suche und Vorschau", () => {
     await el.updateComplete;
     expect(page().widgets).toHaveLength(2);
   });
-});
-
-// Späte Zeitgeber (Foto, Seitenwechsel) zeichnen nicht mehr neu, wenn die Testumgebung weg ist
-afterAll(async () => {
-  document.body.replaceChildren();
-  const display = customElements.get("af-display");
-  if (display) display.prototype.requestUpdate = () => undefined;
-  await new Promise((r) => setTimeout(r, 50));
 });

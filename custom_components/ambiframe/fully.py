@@ -213,8 +213,8 @@ class FullyLink:
                 # Werte noch nicht gemerkt hat: dann bleibt das Zurückstellen bei dir (siehe README)
                 if info.get("applied", {}).get("mode") == "screensaver":
                     _LOGGER.warning(
-                        "Ambiframe: Die früheren Fully-Einstellungen für „%s“ sind unbekannt – bitte Start-URL und "
-                        "Bildschirmschoner in Fully von Hand zurückstellen",
+                        "Ambiframe: the earlier Fully settings for “%s” are unknown – please reset the start URL and "
+                        "the screensaver in Fully by hand",
                         name,
                     )
                 info["applied"] = want
@@ -226,8 +226,8 @@ class FullyLink:
                 current = self._current(display_id)
                 if current is None:
                     _LOGGER.warning(
-                        "Ambiframe: Fully für „%s“ bleibt unverändert – die aktuellen Einstellungen lassen sich nicht "
-                        "lesen (in Fully „JavaScript-Schnittstelle aktivieren“ einschalten, siehe README)",
+                        "Ambiframe: Fully for “%s” stays as it is – its current settings cannot be read "
+                        "(switch on “Enable JavaScript Interface” in Fully, see README)",
                         name,
                     )
                     return
@@ -256,9 +256,9 @@ class FullyLink:
             if mode == "embedded" and (switch := self.screensaver_switch(display_id)):
                 await self.hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
         except (HomeAssistantError, ValueError) as err:
-            _LOGGER.warning("Ambiframe: Fully für „%s“ ließ sich nicht umstellen: %s", name, err)
+            _LOGGER.warning("Ambiframe: could not change Fully for “%s”: %s", name, err)
             return
-        _LOGGER.info("Ambiframe: Fully für „%s“ auf Bedienmodus „%s“ gestellt", name, mode)
+        _LOGGER.info("Ambiframe: Fully for “%s” set to operating mode “%s”", name, mode)
         if mode == "embedded":
             info.pop("original", None)  # zurückgestellt – beim nächsten Wechsel neu merken
         info["applied"] = want
@@ -278,7 +278,7 @@ class FullyLink:
             if url := original.get("startURL"):
                 await self.hass.services.async_call(FULLY, "load_url", {"device_id": device.id, "url": url}, blocking=True)
         except (HomeAssistantError, ValueError) as err:
-            _LOGGER.warning("Ambiframe: Fully für „%s“ ließ sich nicht zurückstellen: %s", display_id, err)
+            _LOGGER.warning("Ambiframe: could not restore Fully for “%s”: %s", display_id, err)
 
     async def async_restore_all(self) -> None:
         """Ambiframe wird entfernt: jedes Fully, das noch im Bildschirmschoner-Modus steht, genau zurückstellen."""

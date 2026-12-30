@@ -35,8 +35,9 @@ export const paletteFromPixels = (data: Uint8ClampedArray | number[]): Hsl[] => 
     if (picked.length === 3) break;
   }
   if (!picked.length) return grey.w ? [0, 1, 2].map(() => ({ h: 0, s: 0, l: grey.l / grey.w })) : [];
-  // Weniger als drei Töne (z. B. einfarbiges Cover): mit verschobenen Varianten auffüllen
-  while (picked.length < 3) picked.push({ ...picked[0], h: (picked[0].h + 25 * picked.length) % 360 });
+  // Weniger als drei Töne (z. B. einfarbiges Cover): mit verschobenen Varianten auffüllen – Gelb Richtung Rot, nicht Richtung Limette
+  const step = picked[0].h >= 20 && picked[0].h <= 80 ? -25 : 25;
+  while (picked.length < 3) picked.push({ ...picked[0], h: (picked[0].h + step * picked.length + 360) % 360 });
   return picked;
 };
 
@@ -57,17 +58,15 @@ export const rgbToHsl = (r: number, g: number, b: number): Hsl => {
 const hsl = (c: Hsl, s: number, l: number, a = 1) =>
   `hsl(${Math.round(c.h)} ${Math.round(Math.min(c.s, s) * 100)}% ${Math.round(l * 100)}% / ${a})`;
 
-/** Stil-Werte aus der Palette – im Dunkeln heller Akzent auf fast schwarzem Grund, im Hellen umgekehrt */
+/** Kartenhauch und drei weiche Schimmer aus der Palette (den Stil selbst färbt styles.ts, tint) */
 export const coverTokens = (pal: Hsl[], mode: "light" | "dark"): Record<string, string> => {
   const [a, b, c] = pal;
   const dark = mode === "dark";
   return {
-    "--af-accent": hsl(a, 0.8, dark ? 0.7 : 0.38),
-    "--af-bg": hsl(a, 0.45, dark ? 0.07 : 0.94),
-    "--af-cover-tint": hsl(b, 0.5, dark ? 0.5 : 0.6, dark ? 0.1 : 0.12),
-    "--af-cover-1": hsl(a, 0.8, dark ? 0.45 : 0.68, dark ? 0.42 : 0.5),
-    "--af-cover-2": hsl(b, 0.8, dark ? 0.42 : 0.7, dark ? 0.36 : 0.45),
-    "--af-cover-3": hsl(c, 0.8, dark ? 0.4 : 0.72, dark ? 0.32 : 0.42),
+    "cover-tint": hsl(a, 0.5, dark ? 0.5 : 0.6, dark ? 0.1 : 0.12),
+    "cover-1": hsl(a, 0.8, dark ? 0.45 : 0.68, dark ? 0.42 : 0.5),
+    "cover-2": hsl(b, 0.8, dark ? 0.42 : 0.7, dark ? 0.36 : 0.45),
+    "cover-3": hsl(c, 0.8, dark ? 0.4 : 0.72, dark ? 0.32 : 0.42),
   };
 };
 

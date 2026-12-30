@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FONTS } from "../src/fonts";
-import { MERGED_THEMES, THEME_DEFS, THEMES, haThemeLook, haThemeName, liquidCard, sunLight } from "../src/styles";
+import { CARD_STYLES, CARD_TOKENS, MERGED_THEMES, THEME_DEFS, THEMES, haThemeLook, haThemeName, liquidCard, sunLight } from "../src/styles";
 import { themeGroups } from "../src/panel/studio";
 import { AMBIENT_OPTIONS, PLACEHOLDER_OPTIONS } from "../src/editor/schemas";
 
@@ -50,7 +50,7 @@ describe("Stile insgesamt", () => {
   });
 
   it("jede Animation der Auswahl ist im Backend erlaubt", () => {
-    const allowed = new Set(pyTuple("AMBIENTS"));
+    const allowed = new Set([...pyTuple("AMBIENTS"), ...pyTuple("SCENES")]);
     for (const [id] of AMBIENT_OPTIONS) if (id) expect(allowed.has(id as string), String(id)).toBe(true);
   });
 
@@ -89,9 +89,10 @@ describe("Ränder pro Stil", () => {
     expect(airOf("leitsystem")).toBeLessThan(1);
     expect(airOf("ruhig")).toBe(1);
     expect(airOf("gold")).toBe(1); // zusammengelegt → Ruhig
-    const g = { padX: 40, padY: 20, w: 1280 };
+    const g = { padX: 40, padY: 20, gap: 16, w: 1280 };
     expect(withAir(g, 1)).toBe(g);
-    expect(withAir(g, 1.5)).toEqual({ padX: 60, padY: 30, w: 1280 });
+    expect(withAir(g, 1.5)).toEqual({ padX: 60, padY: 30, gap: 16, w: 1280 });
+    expect(withAir(g, 0)).toEqual({ padX: 0, padY: 0, gap: 0, w: 1280 });
   });
 });
 
@@ -253,8 +254,8 @@ describe("Liquid Glass", () => {
   it("setzt Lichtkante und Sättigung nur bei Milchglas-Karten", () => {
     const glass = THEME_DEFS.find((x) => x.id === "glass")!.dark;
     const v = liquidCard(glass["card-filter"], glass["card-shadow"], "dark", sunLight(180, 60));
-    expect(v["--af-card-filter"]).toBe("blur(24px) saturate(1.8) saturate(1.25)");
-    expect(v["--af-card-shadow"]).toMatch(/^inset 0px 1.5px 0 rgba\(255, 255, 255, 0.55\)/);
+    expect(v["--af-card-filter"]).toBe("blur(26px) saturate(1.25) saturate(1.05)");
+    expect(v["--af-card-shadow"]).toMatch(/^inset 0px 1.5px 0 rgba\(255, 255, 255, 0.36\)/);
     // äußerer Schatten des Stils bleibt, seine feste Lichtkante weicht der wandernden
     expect(v["--af-card-shadow"]).toContain("0 20px 50px rgba(0, 0, 30, 0.3)");
     expect(v["--af-card-shadow"]).not.toContain("inset 0 1px 0");
@@ -271,7 +272,8 @@ describe("Seitenwechsel und Momente je Stil", () => {
     expect(themeMoment("roehre")).toBe("glow");
     expect(themeMoment("gibtsnicht")).toBe("rise");
     expect(themeTransition("papier")).toEqual({ type: "page", duration: 1.8 });
-    expect(themeTransition("signature")).toEqual({});
+    expect(themeTransition("signature")).toEqual({ type: "morph", duration: 2 });
+    expect(themeTransition("gibtsnicht")).toEqual({});
     for (const t of THEMES) expect(typeof themeMoment(t.id)).toBe("string");
   });
 
@@ -283,4 +285,8 @@ describe("Seitenwechsel und Momente je Stil", () => {
     expect(roehre.dark.glow).toBeTruthy();
     expect(roehre.light.glow).toBeTruthy();
   });
+});
+
+it("„ohne Fläche“ und „nur Umriss“ lassen auch vom Glanz des Stils nichts stehen", () => {
+  for (const style of ["none", "outline"] as const) for (const token of CARD_TOKENS) expect(CARD_STYLES[style][token], `${style} ${token}`).toBeTruthy();
 });

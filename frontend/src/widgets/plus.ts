@@ -69,6 +69,7 @@ export const timerLeft = (s: HassEntity | undefined, now = Date.now()): number |
  * Antippen einer Vorgabe startet den Timer; laufende lassen sich anhalten, fortsetzen und abbrechen.
  */
 class AfTimer extends AfWidget {
+  protected grows = true;
   static styles = [
     widgetStyles,
     css`
@@ -174,7 +175,7 @@ class AfTimer extends AfWidget {
   /** Knöpfe im Widget: Klick nicht an die Anzeige weitergeben (sonst würde z. B. das Dashboard aufgehen) */
   private act(e: Event, service: string, entity: string, data: Record<string, unknown> = {}): void {
     e.stopPropagation();
-    void this.hass?.callService("timer", service, { entity_id: entity, ...data });
+    this.hass?.callService("timer", service, { entity_id: entity, ...data }).catch(() => undefined); // lehnt HA ab, meldet es das selbst
   }
 
   render() {
@@ -662,6 +663,7 @@ export const readDepartures = (s: HassEntity | undefined, attribute?: string, no
  */
 class AfDepartures extends AfWidget {
   protected dropRows = true;
+  protected grows = true;
 
   static styles = [
     widgetStyles,
@@ -1004,22 +1006,36 @@ class AfRadar extends AfWidget {
 
 /* ───────── Sonne & Mond ───────── */
 
-/** Sonnenauf- und -untergang (NOAA-Näherung, auf etwa eine Minute genau); null bei Polartag/-nacht */
-export const sunTimes = (day: Date, lat: number, lon: number): { rise: Date; set: Date } | null => {
-  const rad = Math.PI / 180;
-  const start = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
-  const n = Math.round((start - Date.UTC(2000, 0, 1, 12)) / 864e5);
+const RAD = Math.PI / 180;
+
+/** Sonne an einem Tag (n = Tage seit dem 1.1.2000): Deklination (rad) und Höchststand (Julianisches Datum) */
+export const solarDay = (n: number, lon: number): { decl: number; transit: number } => {
   const jStar = n - lon / 360;
   const m = (357.5291 + 0.98560028 * jStar) % 360;
-  const cEq = 1.9148 * Math.sin(m * rad) + 0.02 * Math.sin(2 * m * rad) + 0.0003 * Math.sin(3 * m * rad);
-  const lambda = (m + cEq + 180 + 102.9372) % 360;
-  const jTransit = 2451545 + jStar + 0.0053 * Math.sin(m * rad) - 0.0069 * Math.sin(2 * lambda * rad);
-  const decl = Math.asin(Math.sin(lambda * rad) * Math.sin(23.4397 * rad));
-  const cosH = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(decl)) / (Math.cos(lat * rad) * Math.cos(decl));
+  const cEq = 1.9148 * Math.sin(m * RAD) + 0.02 * Math.sin(2 * m * RAD) + 0.0003 * Math.sin(3 * m * RAD);
+  // Das Perihel wandert 1,7° im Jahrhundert – ohne das läge der längste Tag heute einen Tag zu spät
+  const lambda = (m + cEq + 180 + 102.9372 + 4.71e-5 * jStar) % 360;
+  return {
+    decl: Math.asin(Math.sin(lambda * RAD) * Math.sin(23.4397 * RAD)),
+    transit: 2451545 + jStar + 0.0053 * Math.sin(m * RAD) - 0.0069 * Math.sin(2 * lambda * RAD),
+  };
+};
+
+/** Tage seit dem 1.1.2000 für solarDay */
+export const solarNo = (day: Date): number => Math.round((Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) - Date.UTC(2000, 0, 1, 12)) / 864e5);
+
+export const julianDate = (j: number): Date => new Date((j - 2440587.5) * 864e5);
+
+/** Uhrzeit auf die nächste Minute gerundet – fmtTime schneidet die Sekunden ab */
+export const sunClock = (d: Date): string => fmtTime(new Date(Math.round(d.getTime() / 60e3) * 60e3));
+
+/** Sonnenauf- und -untergang (NOAA-Näherung, auf etwa eine Minute genau); null bei Polartag/-nacht */
+export const sunTimes = (day: Date, lat: number, lon: number): { rise: Date; set: Date } | null => {
+  const { decl, transit } = solarDay(solarNo(day), lon);
+  const cosH = (Math.sin(-0.833 * RAD) - Math.sin(lat * RAD) * Math.sin(decl)) / (Math.cos(lat * RAD) * Math.cos(decl));
   if (cosH < -1 || cosH > 1) return null;
-  const h = Math.acos(cosH) / rad / 360;
-  const toDate = (j: number) => new Date((j - 2440587.5) * 864e5);
-  return { rise: toDate(jTransit - h), set: toDate(jTransit + h) };
+  const h = Math.acos(cosH) / RAD / 360;
+  return { rise: julianDate(transit - h), set: julianDate(transit + h) };
 };
 
 const MOON = ["Neumond", "Zunehmende Sichel", "Erstes Viertel", "Zunehmender Mond", "Vollmond", "Abnehmender Mond", "Letztes Viertel", "Abnehmende Sichel"];
@@ -1081,6 +1097,10 @@ class AfSky extends AfWidget {
         font-size: min(calc(40px * var(--af-fs, 1)), 3.6cqw);
         line-height: 1.05;
       }
+      /* „Abnehmend, noch fast voll“ bräche sonst um und schöbe die Zeile darunter aus der Kachel */
+      .v.long {
+        font-size: min(calc(28px * var(--af-fs, 1)), 2.6cqw);
+      }
       .s {
         font-size: min(calc(17px * var(--af-fs, 1)), 2.5cqw);
         color: var(--af-ink-3);
@@ -1132,7 +1152,7 @@ class AfSky extends AfWidget {
     const yesterday = home ? sunTimes(new Date(now.getTime() - 864e5), home.lat, home.lon) : null;
     const len = (s: { rise: Date; set: Date } | null) => (s ? s.set.getTime() - s.rise.getTime() : 0);
     const diffMin = Math.round((len(today) - len(yesterday)) / 60e3);
-    const dayLen = len(today);
+    const dayLen = Math.round(len(today) / 60e3) * 60e3; // sonst stünde dort „7 h 60 min“
     const moon = moonPhase(now);
     return html`${label(this.options, t("Sonne & Mond"))}
       <div class="grid">
@@ -1140,9 +1160,9 @@ class AfSky extends AfWidget {
           ? html`<div class="big">
                 ${iconSvg("sun")}
                 <div>
-                  <div class="v display num">${fmtTime(today.rise)} – ${fmtTime(today.set)}</div>
+                  <div class="v display num">${sunClock(today.rise)} – ${sunClock(today.set)}</div>
                   <div class="s num">
-                    ${t("{h} h {m} min Tageslicht", { h: Math.floor(dayLen / 3600e3), m: Math.round((dayLen % 3600e3) / 60e3) })}
+                    ${t("{h} h {m} min Tageslicht", { h: Math.floor(dayLen / 3600e3), m: (dayLen % 3600e3) / 60e3 })}
                     · ${diffMin === 0 ? t("wie gestern") : t("{n} min zu gestern", { n: `${diffMin > 0 ? "+" : "−"}${Math.abs(diffMin)}` })}
                   </div>
                 </div>
@@ -1152,7 +1172,7 @@ class AfSky extends AfWidget {
           ? html`<div class="big">
               ${this.moonSvg(moon.phase, (home?.lat ?? 1) < 0)}
               <div>
-                <div class="v display">${t(moon.name)}</div>
+                <div class="v display ${t(moon.name).length > 22 ? "long" : ""}">${t(moon.name)}</div>
                 <div class="s num">
                   ${t("{n} % beleuchtet", { n: Math.round(moon.lit * 100) })} · ${t("Vollmond {when}", {
                     when: moon.next_full.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" }),
@@ -1217,6 +1237,7 @@ const AIR_LEVELS = ["gut", "mäßig", "schlecht", "sehr schlecht"];
  * Optionen: entities [{entity, name, kind, scale}] (leer = automatisch), only_elevated (nur ab „gering“/„mäßig“), max, label.
  */
 class AfAir extends AfWidget {
+  protected grows = true;
   protected dropRows = true;
 
   static styles = [

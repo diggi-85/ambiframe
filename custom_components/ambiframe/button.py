@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import AmbiframeConfigEntry
 from .entity import AmbiframeEntity, async_setup_display_entities, hub_device
+from .lang import fail
 from .summary import SummaryService
 
 
@@ -34,7 +35,7 @@ class GenerateSummaryButton(ButtonEntity):
 
     async def async_press(self) -> None:
         if await self.summarizer.async_generate() is None:
-            raise HomeAssistantError("Zusammenfassung konnte nicht erstellt werden – Details im Log")
+            raise fail("summary_failed", HomeAssistantError)
 
 
 class NextButton(AmbiframeEntity, ButtonEntity):

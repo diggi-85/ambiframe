@@ -4,12 +4,24 @@ import { isAllDay, type CalEvent, type Forecast } from "./data";
 import { t } from "./i18n";
 import { weatherIcon, weatherLabel } from "./icons";
 import type { AmbiframeConfig, Hass, PageConfig, WidgetConfig } from "./types";
-import { checkConditions, dayDiff, dueWithin, fmt, fmtTime, fmtUnit, isAvailable, nameOf, numberOf, parseDate, stateOf, valueOf, warningLevel, warningsOf } from "./util";
+import { allTiles, checkConditions, dayDiff, dueWithin, fmt, fmtTime, fmtUnit, isAvailable, nameOf, numberOf, parseDate, SOON, stateOf, valueOf, warningLevel, warningsOf } from "./util";
 import { wasteGroups } from "./widgets/home";
 import { isDryer } from "./widgets/machine";
 import { applianceOf } from "./widgets/devices";
 
 export type Topic = "danger" | "warning" | "window" | "lock" | "waste" | "event" | "done" | "rain" | "running";
+
+export interface Run {
+  name: string;
+  icon: string;
+  machine?: "washer" | "dryer";
+  /** Gerät mit eigener Zeichnung (devices.ts) */
+  device?: string;
+  end?: Date;
+  progress?: number;
+  /** Leistung und Kosten – nur nebenbei */
+  facts: string;
+}
 
 export interface Statement {
   /** Eine Zahl oder Uhrzeit, die riesig vor dem Satz steht („14°“, „11:45“) */
@@ -18,10 +30,8 @@ export interface Statement {
   sub?: string;
   icon: string;
   tone?: "bad" | "warn";
-  /** Gezeichnete Maschine statt des Symbols (Wäsche-Seite) */
-  machine?: "washer" | "dryer";
-  /** laufendes Gerät mit eigener Zeichnung (devices.ts) */
-  device?: string;
+  /** Laufende Geräte, das früheste Ende zuerst: jedes bekommt sein Bullauge */
+  runs?: Run[];
   /** Der Termin beginnt gleich: die Ecke des Kalenderblatts wippt */
   soon?: boolean;
 }
@@ -30,8 +40,6 @@ export interface Important extends Statement {
   /** 0–100: höher steht vorn; ab URGENT auch als Zeile in der Fernansicht */
   weight: number;
 }
-/** „Gleich“ für Termine: 90 Minuten */
-export const SOON = 90 * 60e3;
 export const startsSoon = (events: CalEvent[] | undefined, now = new Date()): boolean => {
   const next = upcoming(events, now)[0];
   const left = next ? parseDate(next.start)!.getTime() - now.getTime() : -1;
@@ -84,7 +92,7 @@ export const rainOf = (hours: Hour[], raining: boolean, threshold = 40): { title
 };
 
 /** Fällige Tonnen (heute = 0, morgen = 1) aus Tage-Sensoren oder einem Müllkalender */
-const binsDue = (hass: Hass | undefined, days: number, own?: { name?: string; entity: string }[]): string[] => {
+export const binsDue = (hass: Hass | undefined, days: number, own?: { name?: string; entity: string }[]): string[] => {
   const group = wasteGroups(hass, { bins: own, days: 1 }).find((g) => g.days === days);
   if (group) return group.bins.map((b) => b.name);
   if (own?.length) return [];
@@ -108,7 +116,7 @@ interface Appliance {
 }
 /** Geräte aus allen „Geräte“-Kacheln der Konfiguration, jedes einmal */
 const appliancesOf = (config?: AmbiframeConfig): Appliance[] => {
-  const all = (config?.pages ?? []).flatMap((p) => p.widgets ?? []).filter((w) => w.type === "appliances").flatMap((w) => (w.options?.items ?? []) as Appliance[]);
+  const all = allTiles(config).filter((w) => w.type === "appliances").flatMap((w) => (w.options?.items ?? []) as Appliance[]);
   return all.filter((a, i) => a.running && all.findIndex((b) => b.running === a.running) === i);
 };
 const endOf = (hass: Hass | undefined, a: Appliance): Date | null => parseDate(valueOf(hass, a.end));
@@ -258,31 +266,25 @@ export const farOf = (hass: Hass | undefined, w: WidgetConfig, d: StatementData 
     };
   }
   if (w.type === "appliances") {
-    const run = ((o.items ?? []) as Appliance[])
+    const runs = ((o.items ?? []) as Appliance[])
       .filter((a) => stateOf(hass, a.running)?.state === "on")
-      .map((a) => ({ a, end: endOf(hass, a) }))
+      .map((a): Run => {
+        const watts = numberOf(hass, a.power);
+        const cost = numberOf(hass, a.cost);
+        return {
+          name: a.name,
+          icon: a.icon ?? "washer",
+          device: applianceOf(a),
+          machine: isDryer(a) ? "dryer" : /wasch|wash|\bwama\b/i.test(`${a.icon ?? "washer"} ${a.name}`) && !/dish|spül/i.test(`${a.icon} ${a.name}`) ? "washer" : undefined,
+          end: endOf(hass, a) ?? undefined,
+          progress: numberOf(hass, a.progress) ?? undefined,
+          facts: [watts != null ? `${fmt(watts, 0)} W` : "", cost != null && cost > 0 ? t("bisher {cost}", { cost: `${fmt(cost, 2)} €` }) : ""].filter(Boolean).join(" · "),
+        };
+      })
       .sort((x, y) => (x.end?.getTime() ?? Infinity) - (y.end?.getTime() ?? Infinity));
-    if (!run.length) return;
-    const [{ a, end }, ...rest] = run;
-    const progress = numberOf(hass, a.progress);
-    const watts = numberOf(hass, a.power);
-    const cost = numberOf(hass, a.cost);
-    const power = watts != null ? `${fmt(watts, 0)} W` : undefined;
-    const big = end ? fmtTime(end) : progress != null ? `${fmt(progress, 0)} %` : power;
-    return {
-      big,
-      icon: a.icon ?? "washer",
-      device: applianceOf(a),
-      machine: isDryer(a) ? "dryer" : /wasch|wash|\bwama\b/i.test(`${a.icon ?? "washer"} ${a.name}`) && !/dish|spül/i.test(`${a.icon} ${a.name}`) ? "washer" : undefined,
-      text: end ? t("{name} fertig", { name: a.name }) : t("{name} läuft", { name: a.name }),
-      sub: [
-        power !== big ? power : "",
-        cost != null && cost > 0 ? t("bisher {cost}", { cost: `${fmt(cost, 2)} €` }) : "",
-        ...rest.map((r) => (r.end ? `${r.a.name} ${fmtTime(r.end)}` : t("{name} läuft", { name: r.a.name }))),
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    };
+    if (!runs.length) return;
+    const [{ name, icon, end, progress }] = runs;
+    return { big: end ? fmtTime(end) : progress != null ? `${fmt(progress, 0)} %` : undefined, icon, text: end ? t("{name} fertig", { name }) : t("{name} läuft", { name }), runs };
   }
   if (w.type === "today") {
     const bins = binsDue(hass, 1, o.bins);

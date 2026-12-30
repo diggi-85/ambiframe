@@ -203,7 +203,7 @@ export const FX: Record<string, Fx> = {
   fireworks: {
     counts: [3, 5, 7],
     trails: 0.12,
-    init: (c, n) => ({ max: n, rockets: [] as Spark[], sparks: [] as Spark[], next: 0 }),
+    init: (_c, n) => ({ max: n, rockets: [] as Spark[], sparks: [] as Spark[], next: 0 }),
     draw: (c, s: { max: number; rockets: Spark[]; sparks: Spark[]; next: number }) => {
       const { ctx } = c;
       if (c.t > s.next && s.rockets.length < s.max) {

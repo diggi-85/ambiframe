@@ -22,10 +22,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
+from .photosources import USER_AGENT
+
 _LOGGER = logging.getLogger(__name__)
 
 # Wikimedia bittet um eine erkennbare Kennung
-HEADERS = {"User-Agent": "Ambiframe/0.6.1 (Home Assistant integration; https://github.com/diggi-85/ambiframe)"}
+HEADERS = {"User-Agent": USER_AGENT}
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 
@@ -52,6 +54,8 @@ def parse_wikiquote(page_html: str) -> dict[str, str] | None:
 
 # Quellen für das Zitat: Wikiquote (Deutsch, wechselt wöchentlich) oder ZenQuotes (Englisch, täglich)
 QUOTE_SOURCES = ("wikiquote", "zenquotes")
+WIKIQUOTE = "https://de.wikiquote.org/w/api.php?action=parse&format=json&formatversion=2"
+FIRST_QUOTE = re.compile(r"^\|\s*\d+\s*=\s*(\{\{Zitat des Tages/Zitat\|.*\}\})\s*$", re.M)
 # Wikipedia-Sprachen mit „Artikel des Tages“ im Featured-Feed
 ARTICLE_LANGUAGES = ("de", "en", "sv")
 
@@ -82,7 +86,7 @@ class DailyService:
             try:
                 result = await (self._article(lang, today) if kind == "article" else self._quote(source or "zenquotes"))
             except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, IndexError) as err:
-                _LOGGER.warning("Ambiframe: %s des Tages nicht abrufbar: %s", "Artikel" if kind == "article" else "Zitat", err)
+                _LOGGER.warning("Ambiframe: could not fetch the %s of the day: %s", "article" if kind == "article" else "quote", err)
                 result = None
             # Alte Tage vergessen
             self._cache = {k: v for k, v in self._cache.items() if k[2] == today.isoformat()}
@@ -134,9 +138,14 @@ class DailyService:
 
     async def _quote(self, source: str) -> dict[str, Any] | None:
         if source == "wikiquote":
-            data = await self._json(
-                "https://de.wikiquote.org/w/api.php?action=parse&page=Vorlage:Zitat_des_Tages&prop=text&format=json&formatversion=2"
-            )
+            page = f"{WIKIQUOTE}&page=Vorlage:Zitat_des_Tages&prop="
+            if found := parse_wikiquote((await self._json(f"{page}text"))["parse"]["text"]):
+                return found
+            # Für KW 53 steht nichts in der Vorlage, sie zeigt dann nur ihre Anleitung – dafür das erste Zitat des Jahres
+            entry = FIRST_QUOTE.search((await self._json(f"{page}wikitext"))["parse"]["wikitext"])
+            if not entry:
+                return None
+            data = await self._json(f"{WIKIQUOTE}&prop=text&contentmodel=wikitext&text={quote(entry.group(1), safe='')}")
             return parse_wikiquote(data["parse"]["text"])
         data = await self._json("https://zenquotes.io/api/today")
         first = data[0] if isinstance(data, list) and data else {}

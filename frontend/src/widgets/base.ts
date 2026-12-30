@@ -13,6 +13,17 @@ const FIT_STEPS: [number, number][] = [
   [0.35, 0.88],
   [0.3, 0.82],
 ];
+/** … und umgekehrt, wenn in einer Karte viel leer bleibt: lange nur Luft zwischen den Zeilen, erst dann größere Schrift */
+const GROW_STEPS: [number, number][] = [
+  [1.3, 1],
+  [1.6, 1],
+  [1.6, 1.1],
+  [1.9, 1.1],
+  [1.9, 1.2],
+  [2.2, 1.2],
+  [2.2, 1.3],
+  [2.6, 1.3],
+];
 
 /**
  * Zahl in einem Text – für „Zahlen, die sich bewegen“: Vorspann, Wert, Nachkommastellen, Trennzeichen, Rest.
@@ -53,8 +64,8 @@ export const DENSITY_LIMITS: Record<string, DensityLimits> = {
   value: { compact: [140, 80] },
   // Preis, Einordnung und Balken brauchen ~4 Spalten × 4 Zeilen – darunter nur Preis und Ampelfarbe
   price: { compact: [330, 300] },
-  // unter ~2½ Zeilen nur der nächste Termin
-  agenda: { compact: [260, 200] },
+  // unter ~2½ Zeilen nur der nächste Termin; ausführlich ab ~6½ Spalten × 4 Zeilen (hochkant: volle Breite): großes Kalenderblatt, Schrift nach Inhalt
+  agenda: { compact: [260, 200], full: [600, 330] },
   // das Raster mit großen Zahlen braucht ~4 Spalten × 4 Zeilen – darunter eine kompakte Liste
   rooms: { compact: [330, 300] },
   // Erzeugung/Verbrauch ohne Quellen-Zeilen und Balken unter ~3 Zeilen
@@ -76,6 +87,13 @@ export const densityOf = (w: number, h: number, limits: DensityLimits, option?: 
 /** Zustände, die „an“ bedeuten – darauf pulsiert die Kachel, sonst hüpft sie einmal */
 const ACTIVE = new Set(["on", "open", "opening", "playing", "home", "detected", "unlocked", "heat", "cool", "cleaning", "active", "triggered", "running"]);
 
+/** Was eine Kachel ihrer Großansicht mitgibt: je Eintrag die Optionen (zum Durchwischen), type = andere Ansicht als die Kachel */
+export interface BigView {
+  type?: string;
+  items: Record<string, unknown>[];
+  index: number;
+}
+
 export abstract class AfWidget extends LitElement {
   static properties = {
     hass: { attribute: false },
@@ -88,6 +106,12 @@ export abstract class AfWidget extends LitElement {
   hass?: Hass;
   options: Record<string, any> = {};
   ctx?: DisplayContext;
+
+  /** Inhalt der Großansicht (path = Weg des Klicks); undefined = gerade gibt es nichts zu zeigen */
+  bigView?(path: EventTarget[]): BigView | undefined;
+
+  /** Antippen in der Kachel selbst behandeln (path = Weg des Klicks); true = erledigt, der Tipp geht nicht weiter */
+  pickItem?(path: EventTarget[]): boolean;
 
   private sizeWatch?: ResizeObserver;
   private stage?: Density;
@@ -278,35 +302,111 @@ export abstract class AfWidget extends LitElement {
     }
   }
 
+  /** Wartet schon auf die Schrift */
+  private fontWait = false;
+
   protected fitToBox(): void {
-    this.style.removeProperty("--af-dense");
-    this.style.removeProperty("--af-fs");
-    this.removeAttribute("tight");
-    this.removeAttribute("bare");
+    // Mit der Ersatzschrift gemessen? Dann noch einmal, sobald die richtige da ist – sonst bleibt der Text zu klein oder zu groß
+    if (document.fonts?.status === "loading" && !this.fontWait) {
+      this.fontWait = true;
+      document.fonts.addEventListener(
+        "loadingdone",
+        () => {
+          this.fontWait = false;
+          this.grown.key = ""; // gleiche Höhe, andere Breiten: die gemerkte Stufe gilt für die richtige Schrift nicht
+          if (this.isConnected) this.fitToBox();
+        },
+        { once: true },
+      );
+    }
+    const reset = () => {
+      for (const name of ["--af-dense", "--af-fs"]) this.style.removeProperty(name);
+      for (const name of ["tight", "bare"]) this.removeAttribute(name);
+    };
+    reset();
     for (const r of this.fitRows()) r.style.removeProperty("display");
-    if (!this.clientHeight || this.scrollHeight <= this.clientHeight + 2) return;
+    if (!this.clientHeight) return;
+    const base = parseFloat(getComputedStyle(this).getPropertyValue("--af-fs")) || 1;
+    const set = ([dense, scale]: [number, number]) => {
+      this.style.setProperty("--af-dense", String(dense));
+      this.style.setProperty("--af-fs", String(base * scale));
+    };
+    const over = () => this.scrollHeight - this.clientHeight;
+    let spare = 2;
+    // Zierde und die Unterlänge von Riesenziffern ragen auf jeder Stufe gleich weit hinaus – das ist kein Platzmangel
+    if (over() > spare && !this.dropRows) {
+      this.setAttribute("bare", "");
+      this.setAttribute("tight", "");
+      set(FIT_STEPS.at(-1)!);
+      spare = Math.max(spare, over());
+      reset();
+    }
+    if (this.grows) this.growToBox(base);
+    if (over() <= spare) return;
     // Bei Platzmangel: erst Abstände enger, dann geht der Schmuck (Fahrbahn, Saugspur), erst danach wird Text kleiner
     for (const [dense, scale] of FIT_STEPS) {
       if (scale !== 1) break;
       this.style.setProperty("--af-dense", String(dense));
-      if (this.scrollHeight <= this.clientHeight + 2) return;
+      if (over() <= spare) return;
     }
     this.style.removeProperty("--af-dense");
     this.setAttribute("bare", "");
-    if (this.scrollHeight <= this.clientHeight + 2) return;
-    const base = parseFloat(getComputedStyle(this).getPropertyValue("--af-fs")) || 1;
+    if (over() <= spare) return;
     // reicht das nicht: Zweitzeilen weglassen (tight) und noch einmal von vorn – lieber weniger als zu klein
     for (const tight of [false, true]) {
       this.toggleAttribute("tight", tight);
-      for (const [dense, scale] of FIT_STEPS) {
-        this.style.setProperty("--af-dense", String(dense));
-        this.style.setProperty("--af-fs", String(base * scale));
-        if (this.scrollHeight <= this.clientHeight + 2) return;
+      for (const step of FIT_STEPS) {
+        set(step);
+        if (over() <= spare) return;
       }
     }
     // … und zuletzt ganze Zeilen von unten – nie eine halb abgeschnittene
     const rows = this.fitRows();
-    while (rows.length > 1 && this.scrollHeight > this.clientHeight + 2) rows.pop()!.style.display = "none";
+    while (rows.length > 1 && over() > spare) rows.pop()!.style.display = "none";
+  }
+
+  /** Kachel mit Zeilen: Bleibt in ihrer Karte viel leer, wächst der Inhalt – „free“ auch ohne Karte (growToBox) */
+  protected grows: boolean | "free" = false;
+  /** Zuletzt gefundene Stufe (Luft, Schrift) – gilt, solange Kasten und Inhalt gleich groß bleiben (sonst würde jeder Messwert neu messen) */
+  private grown = { key: "", dense: 1, scale: 1, base: 1 };
+
+  private grow(dense: number, scale: number): void {
+    dense !== 1 ? this.style.setProperty("--af-dense", String(dense)) : this.style.removeProperty("--af-dense");
+    scale !== 1 ? this.style.setProperty("--af-fs", String(this.grown.base * scale)) : this.style.removeProperty("--af-fs");
+  }
+
+  private growToBox(base: number): void {
+    const cell = this.parentElement;
+    if (this.grows !== "free" && !cell?.classList.contains("boxed")) return;
+    const natural = () => {
+      Object.assign(this.style, { height: "auto", alignSelf: "flex-start" });
+      const h = this.offsetHeight;
+      Object.assign(this.style, { height: "", alignSelf: "" });
+      return h;
+    };
+    const rest = natural();
+    const room = this.clientHeight * 0.96;
+    const key = [this.clientWidth, this.clientHeight, rest, base, this.renderRoot.textContent?.length].join();
+    if (this.grown.key !== key) {
+      this.grown = { key, dense: 1, scale: 1, base };
+      const cut = () => [...this.renderRoot.querySelectorAll("*")].reduce((n, e) => n + (e.clientWidth ? Math.max(0, e.scrollWidth - e.clientWidth - 1) : 0), 0);
+      const before = cut();
+      let max = Infinity;
+      for (const [dense, want] of rest && rest < room * 0.86 ? GROW_STEPS : []) {
+        let scale = Math.min(want, max);
+        this.grow(dense, scale);
+        // „Wohnzim…“ wäre schlechter als kleinere Schrift: würde mehr abgeschnitten, bleibt die Schrift, nur die Luft wächst weiter
+        if (cut() > before) this.grow(dense, (scale = max = this.grown.scale));
+        if (natural() > room) break;
+        Object.assign(this.grown, { dense, scale });
+      }
+    }
+    // Alle Karten einer Seite schreiben gleich groß: Es gilt die kleinste Schriftstufe, den Rest füllt die Luft
+    const page = [...(cell?.parentElement?.querySelectorAll(":scope > .cell.boxed > *") ?? [])].filter((e): e is AfWidget => e instanceof AfWidget && !!e.grows && !!e.grown.key);
+    if (!page.includes(this)) page.push(this);
+    const scale = Math.min(...page.map((e) => e.grown.scale));
+    // volle Karten bleiben, wie sie sind (sie können gerade verkleinert sein)
+    for (const e of page) if (e === this || e.grown.dense > 1) e.grow(e.grown.dense, scale);
   }
 
   /** Dürfen bei Platzmangel Zeilen von unten entfallen? Nur, wo die letzten die unwichtigsten sind – nie Timer, Geräte, Warnungen */
@@ -314,6 +414,11 @@ export abstract class AfWidget extends LitElement {
 
   private fitRows(): HTMLElement[] {
     return !this.dropRows ? [] : [...this.renderRoot.querySelectorAll<HTMLElement>(".row")];
+  }
+
+  /** Der Augenblick, den die Kachel zeigt: jetzt – oder der gewählte der Zeitreise */
+  protected get now(): Date {
+    return new Date(this.ctx?.at ?? Date.now());
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {

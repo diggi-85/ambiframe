@@ -6,7 +6,7 @@ import re
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
-from custom_components.ambiframe.routes import RouteService, thin
+from custom_components.ambiframe.routes import RouteService, matches, thin
 
 OSRM = re.compile(r"https://router\.project-osrm\.org/.*")
 NOMINATIM = re.compile(r"https://nominatim\.openstreetmap\.org/.*")
@@ -69,3 +69,51 @@ async def test_unknown_start_address_starts_at_home(hass: HomeAssistant, aioclie
     aioclient_mock.get(OSRM, json={"routes": [{"geometry": {"coordinates": [[7.0, 51.5], [7.2, 51.4]]}}]})
     result = await RouteService(hass).async_route("sensor.weg")
     assert result and result["start"] == [51.5, 7.0]
+
+
+def _way(*roads: tuple[str, str, str, float]) -> dict:
+    steps = [
+        {"ref": ref, "name": name, "distance": m, "maneuver": {"modifier": turn}, "geometry": {"coordinates": [[7.0, 51.5], [7.1, 51.5 + i / 100], [7.2, 51.4]]}}
+        for i, (ref, name, turn, m) in enumerate(roads)
+    ]
+    return {"geometry": {"coordinates": [[7.0, 51.5], [7.2, 51.4]]}, "legs": [{"steps": steps}]}
+
+
+async def test_route_describes_the_way_the_sensor_names(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Von den Alternativen gilt die, die der Sensor nennt; gleiche Straßen werden zusammengefasst, namenlose entfallen."""
+    _sensor(hass, origin="51.5,7.0", destination="51.4,7.2")
+    a42 = _way(("", "Ostring", "left", 800), ("", "", "right", 200), ("A 42; E 34", "", "slight right", 9000), ("A 42", "", "straight", 3000), ("", "Hafenstraße", "right", 700))
+    aioclient_mock.get(OSRM, json={"routes": [_way(("A 40", "", "right", 15000)), a42]})
+    routes = RouteService(hass)
+    state = hass.states.get("sensor.weg")
+    assert state
+    hass.states.async_set("sensor.weg", "28", {**state.attributes, "route": "A42"})
+    result = await routes.async_route("sensor.weg")
+    assert result
+    assert [(s["road"], s["turn"], s["km"]) for s in result["steps"]] == [("Ostring", "straight", 0.8), ("A42", "slight right", 12.0), ("Hafenstraße", "right", 0.7)]
+    assert len(result["others"]) == 1
+    # Waze lenkt um: aus dem Zwischenspeicher gilt sofort die andere Strecke
+    hass.states.async_set("sensor.weg", "35", {**state.attributes, "route": "A40"})
+    result = await routes.async_route("sensor.weg")
+    assert result and result["steps"][0]["road"] == "A40"
+    assert aioclient_mock.call_count == 1
+
+
+def test_matches_needs_the_whole_road() -> None:
+    assert matches([{"road": "A1", "km": 5}], "A12") == 0
+    assert matches([{"road": "A12", "km": 5}, {"road": "Nordring", "km": 2}], "A 12 / Nordring Neustadt") == 7
+
+
+async def test_cache_stays_small_on_the_road(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Unterwegs ändert sich der Start laufend – es bleiben nur die neuesten Strecken."""
+    from custom_components.ambiframe.routes import MAX_ROUTES
+
+    aioclient_mock.get(OSRM, json={"routes": [{"geometry": {"coordinates": [[7.0, 51.5], [7.2, 51.4]]}}]})
+    routes = RouteService(hass)
+    for i in range(MAX_ROUTES + 5):
+        hass.states.async_set("sensor.weg", "10", {"origin": f"51.{100 + i},7.0", "destination": "51.4,7.2"})
+        await routes.async_route("sensor.weg")
+    assert len(routes._routes) == MAX_ROUTES
+    calls = aioclient_mock.call_count
+    await routes.async_route("sensor.weg")  # die letzte ist noch da
+    assert aioclient_mock.call_count == calls

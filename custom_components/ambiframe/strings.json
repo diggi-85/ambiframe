@@ -99,7 +99,7 @@
         },
         "layout": {
           "name": "Optik",
-          "description": "Karte oder große Schlagzeile."
+          "description": "Leise am Rand, groß mit Zeichnung, dringend, Schlagzeile oder Karte."
         },
         "target": {
           "name": "Wo?",
@@ -140,6 +140,9 @@
       },
       "summary": {
         "name": "Zusammenfassung"
+      },
+      "unusual": {
+        "name": "Auffälligkeiten"
       }
     },
     "switch": {
@@ -215,8 +218,11 @@
   "selector": {
     "notify_layout": {
       "options": {
-        "card": "Karte",
-        "headline": "Schlagzeile"
+        "edge": "Leise am Rand",
+        "stage": "Groß mit Zeichnung",
+        "urgent": "Dringend",
+        "headline": "Schlagzeile",
+        "card": "Karte"
       }
     },
     "notify_target": {
