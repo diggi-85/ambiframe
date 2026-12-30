@@ -10,6 +10,10 @@ hassil
 # Damit in scripts/fresh_install.py die Oberfläche von Home Assistant startet (zieht die Sprachsteuerung mit)
 home-assistant-intents
 ha-ffmpeg
+gazetteer-matcher
+# nicht in der Versionsliste; Stand aus requirements_all.txt derselben Fassung
+infrared-protocols==10.1.0
+rf-protocols==4.3.0
 mutagen
 pymicro-vad
 pyspeex-noise

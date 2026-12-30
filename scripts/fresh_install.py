@@ -132,6 +132,9 @@ async def running(config: Path, port: int, tokens: dict[str, Any], log: Path) ->
                 break
             await asyncio.sleep(0.25)
         yield ha
+    except Exception:
+        print("\n".join(log.read_text().splitlines()[-40:]))
+        raise
     finally:
         await session.close()
         if proc.returncode is None:
@@ -333,7 +336,8 @@ async def main() -> int:
             check(not left, f"danach bleibt nichts in der Oberfläche zurück {left or ''}")
             check(not (await ha.ws("ambiframe/config"))["success"], "ohne Integration antwortet sie mit einer Meldung statt abzustürzen")
             await ha.add_ambiframe()
-            check(not lost(after["pages"], (await ha.ws("ambiframe/config"))["result"]["pages"]), "wieder eingerichtet sind die eigenen Seiten noch da")
+            # Löschen nimmt alles Gespeicherte mit (Deaktivieren behält es)
+            check(lost(after["displays"], (await ha.ws("ambiframe/config"))["result"]["displays"]), "wieder eingerichtet beginnt Ambiframe von vorn")
         check(not complaints(log), "keine Fehler im Protokoll" + "".join(f"\n    {x}" for x in complaints(log)[:5]))
     print(f"\n{len(failures)} Fehler" if failures else "\nAlles in Ordnung")
     return bool(failures)

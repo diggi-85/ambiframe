@@ -906,7 +906,7 @@ class AfBatteries extends AfTickingWidget {
     return html`<div class="row ${warn ? "lowrow" : ""}">
       ${(warn || b.kind === "other") && b.level != null ? batteryIcon(b.level, low || warn) : anyIcon(warn || b.kind === "other" ? "battery" : b.kind)}
       <div class="grow">
-        <div class="a">${b.name}${b.charging ? anyIcon("bolt", "bolt") : nothing}</div>
+        <div class="a">${b.name}${b.charging ? anyIcon("charge", "bolt") : nothing}</div>
         ${b.level != null
           ? html`<div class="meter"><i class=${b.charging ? "charging" : low || warn ? "low sc sc-low" : ""} style="width:${Math.max(2, Math.min(100, b.level))}%"></i></div>`
           : nothing}

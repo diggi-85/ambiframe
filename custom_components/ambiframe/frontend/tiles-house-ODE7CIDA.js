@@ -1317,7 +1317,7 @@ import{a as _t,b as St,c as Mt}from"./chunk-6XIRLU3M.js";import{a as Et}from"./c
       </div>`}return s`<div class="row ${t?"lowrow":""}">
       ${(t||e.kind==="other")&&e.level!=null?Ve(e.level,a||t):y(t||e.kind==="other"?"battery":e.kind)}
       <div class="grow">
-        <div class="a">${e.name}${e.charging?y("bolt","bolt"):d}</div>
+        <div class="a">${e.name}${e.charging?y("charge","bolt"):d}</div>
         ${e.level!=null?s`<div class="meter"><i class=${e.charging?"charging":a||t?"low sc sc-low":""} style="width:${Math.max(2,Math.min(100,e.level))}%"></i></div>`:d}
       </div>
       <div class="end pct num">${e.level!=null?`${v(e.level,0)} %`:o("schwach")}</div>
