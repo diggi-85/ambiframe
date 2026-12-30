@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from homeassistant import config_entries
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 
@@ -232,7 +232,13 @@ async def test_reload_keeps_panels_and_updates_open_displays(hass: HomeAssistant
 
     hass_storage[DOMAIN]["data"]["displays"][0]["name"] = "Bad"
     seen: list[bool] = []
-    hass.bus.async_listen("panels_updated", lambda _: seen.append("ambiframe-display" in hass.data["frontend_panels"]))
+
+    @callback
+    def ask(_: Any) -> None:
+        # Offene Displays fragen erst, wenn sie die Nachricht haben – frühestens im nächsten Durchlauf der Schleife
+        hass.loop.call_soon(lambda: seen.append("ambiframe-display" in hass.data["frontend_panels"]))
+
+    hass.bus.async_listen("panels_updated", ask)
     assert await hass.config_entries.async_reload(setup_ambiframe.entry_id)
     await hass.async_block_till_done()
     assert seen and all(seen)

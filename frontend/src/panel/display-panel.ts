@@ -393,6 +393,7 @@ class AmbiframeDisplayPanel extends LitElement {
     this.healTimer = window.setInterval(this.heal, 60e3);
     window.addEventListener("pagehide", this.onPageHide);
     logStart();
+    this.requestUpdate(); // wieder eingehängt: neu anmelden, auch wenn sich im Haus gerade nichts ändert
   }
 
   private onPageHide = (): void => markAlive(true);
@@ -554,6 +555,8 @@ class AmbiframeDisplayPanel extends LitElement {
   }
 
   protected updated(): void {
+    // Ausgehängt (HA baut die Ansicht neu auf) – sonst meldet sich die alte hier wieder an und läuft unsichtbar weiter
+    if (!this.isConnected) return;
     if (this.hass)
       this.stopConfig ??= keepLive<{ config: AmbiframeConfig }>(
         this.hass,

@@ -238,6 +238,17 @@ describe("Nach einem HA-Neustart", () => {
     await settle();
     expect(count("ambiframe/display/connect")).toBe(2);
     expect(el.disp).not.toBe(before);
+    // Ausgehängt, während noch gebündelte Änderungen warten: Die alte Ansicht darf sich nicht wieder anmelden
+    for (let n = 0; n < 3; n++) ((el.hass = { ...el.hass, n }), await el.updateComplete);
+    el.remove();
+    await new Promise((r) => setTimeout(r, 300));
+    el.hass = { ...el.hass, n: 9 };
+    await settle();
+    expect([count("ambiframe/config/subscribe"), count("ambiframe/display/connect")]).toEqual([1, 2]);
+    // Wieder eingehängt: meldet sich von selbst an
+    document.body.appendChild(el);
+    await settle();
+    expect([count("ambiframe/config/subscribe"), count("ambiframe/display/connect")]).toEqual([2, 3]);
     el.remove();
   });
 });

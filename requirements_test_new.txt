@@ -9,6 +9,7 @@ holidays>=0.63
 hassil
 # Damit in scripts/fresh_install.py die Oberfläche von Home Assistant startet (zieht die Sprachsteuerung mit)
 home-assistant-intents
+ha-ffmpeg
 mutagen
 pymicro-vad
 pyspeex-noise

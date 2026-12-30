@@ -55,10 +55,11 @@ def free_port() -> int:
 class Ha:
     """Ein laufendes Home Assistant mit angemeldetem Konto."""
 
-    def __init__(self, port: int, session: aiohttp.ClientSession, tokens: dict[str, Any]) -> None:
+    def __init__(self, port: int, session: aiohttp.ClientSession, tokens: dict[str, Any], log: Path) -> None:
         self.base = f"http://127.0.0.1:{port}"
         self.session = session
         self.tokens = tokens
+        self.log = log
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._id = 0
 
@@ -108,7 +109,7 @@ async def running(config: Path, port: int, tokens: dict[str, Any], log: Path) ->
     with log.open("w") as out:
         proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "homeassistant", "-c", str(config), "--skip-pip", stdout=out, stderr=out, cwd=config)
     session = aiohttp.ClientSession()
-    ha = Ha(port, session, tokens)
+    ha = Ha(port, session, tokens, log)
     try:
         for _ in range(240):
             if proc.returncode is not None:
@@ -217,6 +218,7 @@ async def look(ha: Ha, label: str, display: str, shots: Path | None) -> None:
     if not (await ha.ws("get_services"))["success"]:
         # requirements_test.txt installiert alles; lokal fehlt oft hassil – auf GitHub darf das nicht still durchgehen
         print("– die Oberfläche von Home Assistant startet hier nicht (Pakete aus requirements_test.txt fehlen): Studio und Display ungeprüft")
+        print("".join(f"    {x}\n" for x in dict.fromkeys(re.findall(r"^\w*Error: .*", ha.log.read_text(), re.M))), end="")
         if os.environ.get("CI"):
             failures.append("Oberfläche von Home Assistant")
         return
